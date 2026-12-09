@@ -89,3 +89,13 @@ jobs:
           PYTHON
           databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
           databricks bundle summary -t "$BUNDLE_TARGET"
+
+          app_source=$(databricks bundle summary -t "$BUNDLE_TARGET" -o json |
+            python -c 'import json,sys; print(json.load(sys.stdin)["workspace"]["file_path"])')
+          app_compute=$(databricks apps get retail-ai-platform -o json |
+            python -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')
+          if [[ "$app_compute" != ACTIVE ]]; then
+            databricks apps start retail-ai-platform --timeout 5m
+          fi
+          databricks apps deploy retail-ai-platform --mode SNAPSHOT \
+            --source-code-path "$app_source/extensions/app" --timeout 5m
