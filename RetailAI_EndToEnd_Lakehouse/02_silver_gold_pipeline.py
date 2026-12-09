@@ -45,7 +45,7 @@ SELECT cast(date_format(d,'yyyyMMdd') as int) as date_key, d as full_date,
             WHEN month(d) IN (6,7,8) THEN 'Summer' ELSE 'Autumn' END as season
 FROM (SELECT explode(sequence(add_months(current_date(),-120), date_add(current_date(),730), interval 1 day)) as d)
 """)
-print(f"dim_date: {spark.table(f'{CAT}.retail_silver.dim_date').count()}")
+print("Created: dim_date")
 
 # COMMAND ----------
 
@@ -58,12 +58,12 @@ SELECT customer_id, first_name, last_name, concat(first_name,' ',last_name) as f
        true as is_current, _batch_id, _run_id
 FROM {CAT}.retail_bronze.customers
 """)
-print(f"dim_customers: {spark.table(f'{CAT}.retail_silver.dim_customers').count()}")
+print("Created: dim_customers")
 
 # COMMAND ----------
 
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_silver.dim_products AS SELECT p.product_id, p.name as product_name, p.category_id, c.name as category_name, p.supplier_id, p.price, p.cost, p.price-p.cost as gross_margin, round((p.price-p.cost)/p.price*100,2) as margin_pct, p.sku, p.weight_kg, p.status FROM {CAT}.retail_bronze.products p LEFT JOIN {CAT}.retail_bronze.categories c ON p.category_id=c.category_id")
-print(f"dim_products: {spark.table(f'{CAT}.retail_silver.dim_products').count()}")
+print("Created: dim_products")
 
 # COMMAND ----------
 
@@ -79,7 +79,7 @@ SELECT supplier_id, name as supplier_name, country, contact_email, rating, lead_
        CASE WHEN rating>=4.5 THEN 'Tier1' WHEN rating>=3.5 THEN 'Tier2' ELSE 'Tier3' END as tier
 FROM {CAT}.retail_bronze.suppliers
 """)
-print(f"dim_stores: {spark.table(f'{CAT}.retail_silver.dim_stores').count()}, dim_suppliers: {spark.table(f'{CAT}.retail_silver.dim_suppliers').count()}")
+print("Created: dim_stores, dim_suppliers")
 
 # COMMAND ----------
 
@@ -105,12 +105,12 @@ FROM {CAT}.retail_bronze.orders o
 LEFT JOIN approved_refunds r ON o.order_id=r.order_id
 WHERE o.customer_id IS NOT NULL AND o.order_total>0
 """)
-print(f"fact_orders: {spark.table(f'{CAT}.retail_silver.fact_orders').count()}")
+print("Created: fact_orders")
 
 # COMMAND ----------
 
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_silver.fact_order_items AS SELECT item_id, order_id, product_id, quantity, unit_price, line_total, discount_pct, round(line_total*(1-discount_pct),2) as net_line_total FROM {CAT}.retail_bronze.order_items WHERE quantity>0 AND unit_price>0")
-print(f"fact_order_items: {spark.table(f'{CAT}.retail_silver.fact_order_items').count()}")
+print("Created: fact_order_items")
 
 # COMMAND ----------
 
@@ -129,7 +129,7 @@ SELECT shipment_id, order_id, carrier, tracking_number, status as shipment_statu
             WHEN to_date(actual_delivery)<=to_date(estimated_delivery) THEN true ELSE false END as delivered_on_time
 FROM {CAT}.retail_bronze.shipments
 """)
-print(f"fact_payments: {spark.table(f'{CAT}.retail_silver.fact_payments').count()}, fact_shipments: {spark.table(f'{CAT}.retail_silver.fact_shipments').count()}")
+print("Created: fact_payments, fact_shipments")
 
 # COMMAND ----------
 
@@ -152,7 +152,7 @@ SELECT product_id, warehouse_id, to_date(event_date) as snapshot_date,
 FROM {CAT}.retail_bronze.inventory_events
 GROUP BY product_id, warehouse_id, to_date(event_date)
 """)
-print(f"fact_returns: {spark.table(f'{CAT}.retail_silver.fact_returns').count()}, fact_inventory_daily_movement: {spark.table(f'{CAT}.retail_silver.fact_inventory_daily_movement').count()}")
+print("Created: fact_returns, fact_inventory_daily_movement")
 
 # COMMAND ----------
 
@@ -169,7 +169,7 @@ SELECT order_date, channel,
        COUNT(CASE WHEN order_status='Cancelled' THEN 1 END) AS cancelled_orders
 FROM {CAT}.retail_silver.fact_orders GROUP BY order_date, channel
 """)
-print(f"daily_sales_summary: {spark.table(f'{CAT}.retail_gold.daily_sales_summary').count()}")
+print("Created: daily_sales_summary")
 
 # COMMAND ----------
 
@@ -185,7 +185,7 @@ SELECT c.customer_id, c.full_name, c.customer_segment, c.country, c.status, c.re
 FROM {CAT}.retail_silver.dim_customers c LEFT JOIN {CAT}.retail_silver.fact_orders o ON c.customer_id=o.customer_id
 GROUP BY c.customer_id,c.full_name,c.customer_segment,c.country,c.status,c.registration_date,c.loyalty_points
 """)
-print(f"customer_kpis: {spark.table(f'{CAT}.retail_gold.customer_kpis').count()}")
+print("Created: customer_kpis")
 
 # COMMAND ----------
 
@@ -197,12 +197,12 @@ SELECT customer_id, full_name, customer_segment, total_revenue as historical_rev
        CASE WHEN total_revenue>=5000 THEN 'Platinum' WHEN total_revenue>=2000 THEN 'Gold' WHEN total_revenue>=500 THEN 'Silver' ELSE 'Bronze' END as clv_tier
 FROM {CAT}.retail_gold.customer_kpis
 """)
-print(f"customer_lifetime_value: {spark.table(f'{CAT}.retail_gold.customer_lifetime_value').count()}")
+print("Created: customer_lifetime_value")
 
 # COMMAND ----------
 
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.customer_360 AS SELECT ck.customer_id, ck.full_name, ck.customer_segment, ck.country, ck.status, ck.total_orders, ck.total_revenue, ck.avg_order_value, ck.days_since_last_order, ck.tenure_days, ck.loyalty_points, clv.baseline_3yr_clv, clv.clv_tier, CASE WHEN ck.days_since_last_order>365 THEN 'High' WHEN ck.days_since_last_order>180 THEN 'Medium' ELSE 'Low' END as recency_risk FROM {CAT}.retail_gold.customer_kpis ck LEFT JOIN {CAT}.retail_gold.customer_lifetime_value clv ON ck.customer_id=clv.customer_id")
-print(f"customer_360: {spark.table(f'{CAT}.retail_gold.customer_360').count()}")
+print("Created: customer_360")
 
 # COMMAND ----------
 
@@ -235,7 +235,7 @@ LEFT JOIN sales s ON p.product_id=s.product_id
 LEFT JOIN refunds rf ON p.product_id=rf.product_id
 LEFT JOIN reviews r ON p.product_id=r.product_id
 """)
-print(f"product_kpis: {spark.table(f'{CAT}.retail_gold.product_kpis').count()}")
+print("Created: product_kpis")
 
 # COMMAND ----------
 
@@ -252,17 +252,17 @@ LEFT JOIN {CAT}.retail_silver.fact_orders o ON s.store_id=o.store_id
 GROUP BY s.store_id,s.store_name,s.city,s.state,s.store_type
 """)
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.supplier_performance AS SELECT s.supplier_id, s.supplier_name, s.country, s.tier, s.rating, s.lead_time_days, COUNT(DISTINCT p.product_id) as product_count FROM {CAT}.retail_silver.dim_suppliers s LEFT JOIN {CAT}.retail_bronze.products p ON s.supplier_id=p.supplier_id GROUP BY s.supplier_id,s.supplier_name,s.country,s.tier,s.rating,s.lead_time_days")
-print(f"store_performance: {spark.table(f'{CAT}.retail_gold.store_performance').count()}, supplier_performance: {spark.table(f'{CAT}.retail_gold.supplier_performance').count()}")
+print("Created: store_performance, supplier_performance")
 
 # COMMAND ----------
 
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.inventory_health AS SELECT i.product_id, p.product_name, p.category_name, i.warehouse_id, SUM(i.net_quantity) as current_stock, SUM(i.total_sold) as total_sold, CASE WHEN SUM(i.net_quantity)<=0 THEN 'Out of Stock' WHEN SUM(i.net_quantity)<=10 THEN 'Critical' WHEN SUM(i.net_quantity)<=50 THEN 'Low' WHEN SUM(i.net_quantity)<=200 THEN 'Normal' ELSE 'Overstocked' END as stock_status, CASE WHEN SUM(i.net_quantity)<=10 THEN true ELSE false END as reorder_flag FROM {CAT}.retail_silver.fact_inventory_daily_movement i LEFT JOIN {CAT}.retail_silver.dim_products p ON i.product_id=p.product_id GROUP BY i.product_id,p.product_name,p.category_name,i.warehouse_id")
-print(f"inventory_health: {spark.table(f'{CAT}.retail_gold.inventory_health').count()}")
+print("Created: inventory_health")
 
 # COMMAND ----------
 
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.support_operations AS SELECT category, priority, status as ticket_status, COUNT(*) as ticket_count, round(AVG(satisfaction_score),2) as avg_satisfaction, COUNT(CASE WHEN resolved_date IS NOT NULL THEN 1 END) as resolved_count, round(COUNT(CASE WHEN resolved_date IS NOT NULL THEN 1 END)*100.0/COUNT(*),2) as resolution_rate_pct FROM {CAT}.retail_bronze.support_tickets GROUP BY category,priority,status")
-print(f"support_operations: {spark.table(f'{CAT}.retail_gold.support_operations').count()}")
+print("Created: support_operations")
 
 # COMMAND ----------
 
