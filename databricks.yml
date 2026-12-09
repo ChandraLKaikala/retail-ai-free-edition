@@ -13,9 +13,8 @@ bundle:
 #   - 1 active Lakeflow pipeline per pipeline type (one pipeline defined here)
 #   - 1 SQL warehouse, 2X-Small (the standalone sql/maintenance.sql can
 #     be run manually there; the DAB job runs maintenance itself as its
-#     9th task, so the bundle provisions no warehouse)
+#     final task, so the bundle provisions no warehouse)
 #   - Python / PySpark only — no R / Scala, no provisioned model serving
-#   - no schedule is left running: the daily schedule is deployed PAUSED
 
 include:
   - resources/*.yml
@@ -38,8 +37,10 @@ targets:
 
   free:
     mode: development
-    # Second target for the Free Edition workspace. Also mode: development:
-    # production mode is not used here, and the job schedule is PAUSED in
-    # every target (see resources/job.yml), so nothing runs unattended.
+    resources:
+      jobs:
+        retail_ai_e2e_job:
+          schedule:
+            pause_status: UNPAUSED
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

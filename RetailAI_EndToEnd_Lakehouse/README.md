@@ -191,7 +191,7 @@ databricks bundle validate -t free
 # Deploy the job + pipeline definitions to the workspace.
 databricks bundle deploy -t free
 
-# Run the end-to-end job on demand (its daily schedule is deployed PAUSED).
+# Run the end-to-end job on demand outside its daily 10 p.m. Central run.
 databricks bundle run -t free retail_ai_e2e_job
 ```
 
@@ -199,7 +199,7 @@ What those commands create:
 
 | Resource | Name | Behaviour |
 |---|---|---|
-| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). Daily 03:00 UTC schedule is deployed **PAUSED** — run it manually with `bundle run` unless a daily unattended run is wanted. |
+| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → Lakeflow refresh → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). The `free` target runs daily at 10 p.m. Central. |
 | Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
 
 `06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, then `databricks bundle deploy -t free` and run `databricks bundle run -t free retail_ai_realtime_pipeline`.

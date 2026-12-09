@@ -30,17 +30,14 @@ resources:
   jobs:
     retail_ai_e2e_job:
       name: retail_ai_e2e_job
-      description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow), validation, maintenance. Sequential, serverless, manual/triggered."
+      description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow and Lakeflow), validation, maintenance. Sequential and serverless."
       max_concurrent_runs: 1
       queue:
         enabled: true
-      # PAUSED daily schedule (03:00 UTC). The job is deployed paused and
-      # is normally run on demand with `databricks bundle run -t free retail_ai_e2e_job`.
-      # Unpause only if a daily unattended run is wanted; Free Edition
-      # quota is the reason it ships paused.
+      # The free target enables this schedule. The dev target stays paused.
       schedule:
-        quartz_cron_expression: "0 0 3 * * ?"
-        timezone_id: "UTC"
+        quartz_cron_expression: "0 0 22 * * ?"
+        timezone_id: America/Chicago
         pause_status: PAUSED
       tasks:
         - task_key: setup
@@ -97,18 +94,24 @@ resources:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py
             base_parameters:
               catalog: ${var.target_catalog}
-        - task_key: runtime_validation
+        - task_key: refresh_realtime_lakeflow
           depends_on:
             - task_key: realtime_streaming
+          max_retries: 1
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.retail_ai_realtime_pipeline.id}
+            full_refresh: false
+        - task_key: runtime_validation
+          depends_on:
+            - task_key: refresh_realtime_lakeflow
           max_retries: 0
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
             base_parameters:
               catalog: ${var.target_catalog}
-        # 9th task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
+        # Final task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
         # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
         # (OPTIMIZE then VACUUM RETAIN 168 HOURS, catalog-parameterised).
-        # No sql_task is used: this bundle's job tasks are all notebook_task.
         - task_key: maintenance
           depends_on:
             - task_key: runtime_validation
