@@ -54,7 +54,7 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DATABRICKS_AUTH_TYPE: pat
           GH_TOKEN: ${{ github.token }}
-          BUNDLE_TARGET: dev
+          BUNDLE_TARGET: free
         run: |
           : "${DATABRICKS_HOST:?Set the Databricks workspace URL in the databricks-free environment}"
           : "${DATABRICKS_TOKEN:?Set the Databricks deployment credential in the databricks-free environment}"
