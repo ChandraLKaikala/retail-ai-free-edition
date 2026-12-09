@@ -4,13 +4,13 @@
 
 # MAGIC %md
 # MAGIC # 08 · Declarative Automation Bundle (DAB) Deployment Guide
-# MAGIC The DBC and DAB serve different purposes: **DBC = notebook import**, **DAB = resource deployment**. Use the companion ZIP `retail-ai-free-edition-dab-v4.0.zip` when you want Databricks to create/update Jobs and the Lakeflow pipeline automatically.
+# MAGIC The DBC and DAB serve different purposes: **DBC = notebook import**, **DAB = resource deployment**. Use the committed bundle at the repo root (`databricks.yml` plus `resources/job.yml` and `resources/pipeline.yml`) when you want Databricks to create/update Jobs and the Lakeflow pipeline automatically. There is no longer a separate DAB zip to unzip — the earlier companion ZIP `retail-ai-free-edition-dab-v4.0.zip` is retired and is not the source of truth; the repo-root bundle files are.
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ## Deploy
-# MAGIC From a machine with a current Databricks CLI, authenticate to your Free Edition workspace, unzip the bundle, then run:
+# MAGIC From the repo root, on a machine with a current Databricks CLI, authenticate to your Free Edition workspace, then run:
 # MAGIC 
 # MAGIC ```bash
 # MAGIC databricks bundle validate -t free
