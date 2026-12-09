@@ -51,6 +51,7 @@ except Exception:
 _default_experiment = f"/Users/{_current_user}/retail-ai-free-edition"
 dbutils.widgets.text("mlflow_experiment", _default_experiment, "MLflow experiment")
 MLFLOW_EXPERIMENT = dbutils.widgets.get("mlflow_experiment").strip() or _default_experiment
+mlflow.set_registry_uri("databricks-uc")
 mlflow.set_experiment(MLFLOW_EXPERIMENT)
 
 def log_sklearn_model(model, model_name, input_example):
