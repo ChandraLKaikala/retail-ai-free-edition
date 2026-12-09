@@ -443,3 +443,18 @@ def test_genai_uses_500_word_chunking():
         "05_genai_agent.py must implement 500-word chunking: expected "
         "'500-word'/'500 words' or a 500 constant near the chunking logic"
     )
+
+
+def test_maintenance_sql_uses_retain_168_hours():
+    """Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS.
+
+    Live failure 2026-12-09 (JohnSnow maintenance Cell 4):
+    [PARSE_SYNTAX_ERROR] Syntax error at or near 'DAYS' for
+    VACUUM ... RETAIN 7 DAYS. 168 HOURS is exactly 7 days.
+    """
+    sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
+    assert "RETAIN 7 DAYS" not in sql
+    assert sql.count("RETAIN 168 HOURS") == 13  # 11 statements + 2 header comments
+    assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM") and "RETAIN 168 HOURS" in line) == 11
+    assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM")) == 11
+    assert sum(1 for line in sql.splitlines() if line.strip().startswith("OPTIMIZE")) == 11

@@ -212,14 +212,14 @@ Use `-t dev` instead of `-t free` for a development deployment; both targets use
 Every push and pull request runs the project's CI workflow (`.github/workflows/static-checks.yml`):
 
 - **Bundle validation** — `databricks bundle validate -t free` (and `-t dev`) so a broken `databricks.yml` / `resources/*.yml` never reaches the main branch.
-- **Tests** — the test suite under `tests/` (run with `pytest`), covering the parts that can be checked without a workspace: SQL rule patterns (including the `NOT EXISTS` referential-integrity rules), bundle YAML structure, and maintenance-SQL conventions such as `RETAIN 7 DAYS`.
+- **Tests** — the test suite under `tests/` (run with `pytest`), covering the parts that can be checked without a workspace: SQL rule patterns (including the `NOT EXISTS` referential-integrity rules), bundle YAML structure, and maintenance-SQL conventions such as `RETAIN 168 HOURS`.
 - **Notebook smoke checks** — Python syntax checks over the notebook source files, so a syntax error in a `.py` notebook is caught in CI rather than at job-run time.
 
 CI validates; it does not deploy. Deployment stays a deliberate manual step (`databricks bundle deploy -t free`) from a trusted machine, and no workspace credentials are stored in the repo.
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-`sql/maintenance.sql` is a **manual / weekly step, not part of the daily job**. It runs `OPTIMIZE` and then `VACUUM RETAIN 7 DAYS` on the main Bronze, Silver, Gold, and ML tables:
+`sql/maintenance.sql` is a **manual / weekly step, not part of the daily job**. It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`
@@ -228,7 +228,7 @@ CI validates; it does not deploy. Deployment stays a deliberate manual step (`da
 
 Run it weekly (or after a large ingestion / realtime run) on the 2X-Small SQL warehouse. Before running, replace the `workspace.` catalog prefix in the file with your target catalog.
 
-**Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 7 DAYS` — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
+**Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
 ## Getting Started
 
