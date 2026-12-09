@@ -47,7 +47,7 @@ NOTEBOOKS = [
 # does not depend on the sibling draft's exact notebook filename suffixes.
 EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "05", "06", "07", "09"]
 
-# The 9 E2E task keys, in run order (maintenance is the 9th, last task).
+# The 10 E2E task keys, in run order.
 EXPECTED_JOB_TASK_KEYS = [
     "setup",
     "bronze_ingestion",
@@ -56,6 +56,7 @@ EXPECTED_JOB_TASK_KEYS = [
     "ml_training",
     "genai_agent",
     "realtime_streaming",
+    "refresh_realtime_lakeflow",
     "runtime_validation",
     "maintenance",
 ]
@@ -161,11 +162,13 @@ def test_bundle_and_job_contract():
         tasks = job.get("tasks", [])
         ids = [
             short_task_id((t.get("notebook_task") or {}).get("notebook_path", ""))
-            for t in tasks
+            for t in tasks if "notebook_task" in t
         ]
         if ids == EXPECTED_JOB_TASKS:
             matching.append(job_name)
             for task in tasks:
+                if "pipeline_task" in task:
+                    continue
                 assert "notebook_task" in task, (
                     f"job {job_name!r}: task {task.get('task_key')!r} "
                     "has no notebook_task"
@@ -552,9 +555,9 @@ def test_genai_uses_500_word_chunking():
 
 
 def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
-    """The E2E job is 9 tasks, strictly sequential, maintenance last.
+    """The E2E job is 10 tasks, strictly sequential, maintenance last.
 
-    Maintenance (OPTIMIZE + VACUUM) runs as the 9th task of
+    Maintenance (OPTIMIZE + VACUUM) runs as the final task of
     retail_ai_e2e_job, not as a manual weekly step: it must depend on
     runtime_validation, point at the 09_maintenance notebook, and the job
     must stay paused with max_concurrent_runs 1 (Free Edition).
@@ -563,8 +566,8 @@ def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
     jobs = job_doc.get("resources", {}).get("jobs", {})
     job = jobs["retail_ai_e2e_job"]
     tasks = job.get("tasks", [])
-    assert len(tasks) == 9, (
-        "retail_ai_e2e_job must have 9 tasks (8 pipeline tasks + "
+    assert len(tasks) == 10, (
+        "retail_ai_e2e_job must have 10 tasks (9 processing tasks + "
         f"maintenance); found {len(tasks)}"
     )
     assert [t.get("task_key") for t in tasks] == EXPECTED_JOB_TASK_KEYS, (
@@ -580,6 +583,13 @@ def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
             f"{task.get('depends_on')!r}"
         )
     assert not tasks[0].get("depends_on"), "first task must have no depends_on"
+    refresh = next(t for t in tasks if t["task_key"] == "refresh_realtime_lakeflow")
+    assert refresh["pipeline_task"] == {
+        "pipeline_id": "${resources.pipelines.retail_ai_realtime_pipeline.id}",
+        "full_refresh": False,
+    }
+    target_job = load_yaml(ROOT / "databricks.yml")["targets"]["free"]["resources"]["jobs"]["retail_ai_e2e_job"]
+    assert target_job["schedule"]["pause_status"] == "UNPAUSED"
     maintenance = tasks[-1]
     assert maintenance["task_key"] == "maintenance"
     assert (maintenance.get("notebook_task") or {}).get("notebook_path") == (

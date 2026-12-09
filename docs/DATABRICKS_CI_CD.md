@@ -51,5 +51,6 @@ CI reuses target `free` and its existing workspace root. Run
 
 If a resource is unbound and no other bundle owns it, adopt it with
 `databricks bundle deployment bind <key> <workspace-id> -t free`. Then run
-`databricks bundle plan -t free`. The end-to-end job schedule stays paused. Start the triggered serverless
-Lakeflow pipeline directly with `databricks bundle run -t free retail_ai_realtime_pipeline`.
+`databricks bundle plan -t free`. The existing end-to-end job runs daily at 10 p.m. America/Chicago and triggers the
+serverless Lakeflow pipeline. Run an individual update with
+`databricks bundle run -t free retail_ai_realtime_pipeline`.
