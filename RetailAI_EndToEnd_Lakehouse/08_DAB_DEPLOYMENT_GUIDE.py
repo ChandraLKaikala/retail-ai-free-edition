@@ -18,7 +18,7 @@
 # MAGIC databricks bundle run -t free retail_ai_e2e_job
 # MAGIC ```
 # MAGIC 
-# MAGIC The E2E Job runs the project sequentially and includes one AvailableNow streaming increment plus a triggered Lakeflow pipeline refresh before runtime validation.
+# MAGIC The E2E Job runs the project sequentially and includes one AvailableNow streaming increment plus a triggered Lakeflow pipeline refresh before runtime validation and a final maintenance task (OPTIMIZE + VACUUM, 09_maintenance.py).
 # MAGIC 
 # MAGIC The bundle also deploys `retail_ai_continuous_pipeline_job` in **PAUSED** state. Unpause it only when you specifically want an always-on managed stream and have enough Free Edition quota.
 
