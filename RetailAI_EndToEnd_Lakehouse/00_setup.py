@@ -100,7 +100,7 @@ print(f"quality_rules: {len(rules)}")
 
 # DBTITLE 1,Monitoring Tables
 spark.sql(f"""
-CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs (
+CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.pipeline_runs (
   run_id STRING, notebook STRING, layer STRING, status STRING, rows_written LONG,
   start_time TIMESTAMP, end_time TIMESTAMP, duration_seconds DOUBLE, 
   project_version STRING, environment STRING, error_message STRING
