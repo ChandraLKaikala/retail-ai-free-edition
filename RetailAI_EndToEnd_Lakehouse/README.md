@@ -113,7 +113,7 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 ### Machine Learning & MLflow
 
-`04_ml_training.py` demonstrates retail-oriented ML workflows including customer churn, segmentation, anomaly detection, demand-related modeling, and MLflow experiment tracking.
+`04_ml_training.py` classifies the synthetic churn label in the current customer snapshot, and demonstrates segmentation, anomaly detection, a demand baseline, and MLflow tracking. Churn candidates are selected on a stratified validation set, then the chosen model is refitted and evaluated on a separate customer holdout. Features and labels come from the same snapshot, so these metrics do not estimate future churn.
 
 **Demand forecast — read this before quoting it:** the demand output in `04_ml_training.py` (`retail_ml.demand_forecast`) is a deterministic **90-day daily-average baseline**, not a calibrated forecast. For each product it takes total units over the last 90 days, divides by 90, and projects that daily average over the next 30 days (`forecast_method = '90d_calendar_daily_average_baseline'`, `forecast_period = 'next_30d_baseline'`), with a stability score based on how many of those 90 days had orders and how variable daily units were. It has no seasonality, trend, price/promotion, or uncertainty modelling, and it must not be presented as a predictive forecast or used for ordering decisions without a real forecasting model.
 
