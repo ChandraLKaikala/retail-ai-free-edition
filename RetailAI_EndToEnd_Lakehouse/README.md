@@ -201,7 +201,7 @@ What those commands create:
 |---|---|---|
 | Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). Daily 03:00 UTC schedule is deployed **PAUSED** — run it manually with `bundle run` unless a daily unattended run is wanted. |
 | Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
-| Job (paused) | `retail_ai_continuous_pipeline_job` | **Paused by design.** Runs the Lakeflow pipeline. Do not unpause it without also setting `continuous: true` in `resources/pipeline.yml` and checking Free Edition pipeline quota. The default realtime path remains `06_realtime_streaming`. |
+| Job (paused) | `retail_ai_continuous_pipeline_job` | **Paused by design.** Run it on demand for one triggered Lakeflow pipeline update. The default realtime path remains `06_realtime_streaming`. |
 
 `06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, then `databricks bundle deploy -t free` and trigger the pipeline (or the paused continuous job, once enabled).
 

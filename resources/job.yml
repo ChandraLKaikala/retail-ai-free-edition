@@ -118,22 +118,12 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
 
-    # ------------------------------------------------------------------
-    # Paused continuous-pipeline job (disabled by design).
-    #
-    # This job runs the Lakeflow pipeline defined in resources/pipeline.yml
-    # (retail_ai_realtime_pipeline). It is deployed PAUSED and has no
-    # active schedule effect: do NOT unpause it without also reviewing
-    # the pipeline definition. The pipeline itself is triggered-only
-    # (continuous: false); making it continuous would require setting
-    # continuous: true in resources/pipeline.yml AND checking the Free
-    # Edition limit of 1 active Lakeflow pipeline per pipeline type.
-    # The default realtime path is 06_realtime_streaming (AvailableNow),
-    # run as part of retail_ai_e2e_job above — not this job.
-    # ------------------------------------------------------------------
+    # Keep the resource key and name stable for the existing deployment.
+    # Each job run requests one triggered pipeline update. The schedule is
+    # paused on Free Edition so this refresh remains on demand by default.
     retail_ai_continuous_pipeline_job:
       name: retail_ai_continuous_pipeline_job
-      description: "PAUSED by design. Runs the Lakeflow realtime pipeline (retail_ai_realtime_pipeline). Do not unpause without setting continuous: true in resources/pipeline.yml and checking Free Edition pipeline quota."
+      description: "Runs one triggered Lakeflow realtime pipeline update. The schedule is paused for Free Edition."
       max_concurrent_runs: 1
       queue:
         enabled: true
