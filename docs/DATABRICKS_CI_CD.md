@@ -41,16 +41,15 @@ changes into those folders.
 
 ## Verify the existing Retail deployment
 
-CI reuses target `dev` and its existing workspace root. Run
-`databricks bundle summary -t dev` and check these mappings.
+CI reuses target `free` and its existing workspace root. Run
+`databricks bundle summary -t free` and check these mappings.
 
 | Resource key | Workspace ID |
 | --- | --- |
 | `retail_ai_e2e_job` | `811838708955398` |
-| `retail_ai_continuous_pipeline_job` | `893992356417805` |
 | `retail_ai_realtime_pipeline` | `1db25312-b953-48a5-8a4f-93911b371c9d` |
 
 If a resource is unbound and no other bundle owns it, adopt it with
-`databricks bundle deployment bind <key> <workspace-id> -t dev`. Then run
-`databricks bundle plan -t dev`. Both schedules stay paused. The Lakeflow
-pipeline stays triggered and serverless.
+`databricks bundle deployment bind <key> <workspace-id> -t free`. Then run
+`databricks bundle plan -t free`. The end-to-end job schedule stays paused. Start the triggered serverless
+Lakeflow pipeline directly with `databricks bundle run -t free retail_ai_realtime_pipeline`.
