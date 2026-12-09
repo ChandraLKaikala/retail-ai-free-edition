@@ -19,7 +19,7 @@ resources:
   jobs:
     retail_ai_e2e_job:
       name: retail_ai_e2e_job
-      description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow), validation. Sequential, serverless, manual/triggered."
+      description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow), validation, maintenance. Sequential, serverless, manual/triggered."
       max_concurrent_runs: 1
       # PAUSED daily schedule (03:00 UTC). The job is deployed paused and
       # is normally run on demand with `databricks bundle run -t free retail_ai_e2e_job`.
@@ -90,6 +90,18 @@ resources:
           max_retries: 0
           notebook_task:
             notebook_path: RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        # 9th task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
+        # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
+        # (OPTIMIZE then VACUUM RETAIN 168 HOURS, catalog-parameterised).
+        # No sql_task is used: this bundle's job tasks are all notebook_task.
+        - task_key: maintenance
+          depends_on:
+            - task_key: runtime_validation
+          max_retries: 0
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/09_maintenance.py
             base_parameters:
               catalog: ${var.target_catalog}
 
