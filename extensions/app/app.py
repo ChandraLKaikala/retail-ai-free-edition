@@ -3,6 +3,7 @@ import json
 from functools import lru_cache
 from flask import Flask, request, jsonify
 from databricks.sdk import WorkspaceClient
+from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout
 
 app = Flask(__name__)
 w = WorkspaceClient()
@@ -29,7 +30,7 @@ def run_sql(sql):
             statement=sql,
             catalog=CATALOG,
             wait_timeout="50s",
-            on_wait_timeout="CANCEL",
+            on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CANCEL,
         )
         state = getattr(response.status.state, "value", response.status.state)
         if state != "SUCCEEDED":
