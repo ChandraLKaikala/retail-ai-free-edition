@@ -24,6 +24,11 @@ variables:
     description: Writable catalog for isolated project tables; never the Marketplace catalog
     default: workspace
 
+# This dashboard has an existing standalone Workspace instance.
+sync:
+  exclude:
+    - dashboards/retail_gold_explorer.lvdash.json
+
 targets:
   dev:
     default: true
