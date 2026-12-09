@@ -32,6 +32,8 @@ resources:
       name: retail_ai_e2e_job
       description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow), validation, maintenance. Sequential, serverless, manual/triggered."
       max_concurrent_runs: 1
+      queue:
+        enabled: true
       # PAUSED daily schedule (03:00 UTC). The job is deployed paused and
       # is normally run on demand with `databricks bundle run -t free retail_ai_e2e_job`.
       # Unpause only if a daily unattended run is wanted; Free Edition
@@ -133,6 +135,8 @@ resources:
       name: retail_ai_continuous_pipeline_job
       description: "PAUSED by design. Runs the Lakeflow realtime pipeline (retail_ai_realtime_pipeline). Do not unpause without setting continuous: true in resources/pipeline.yml and checking Free Edition pipeline quota."
       max_concurrent_runs: 1
+      queue:
+        enabled: true
       schedule:
         quartz_cron_expression: "0 0 3 * * ?"
         timezone_id: "UTC"

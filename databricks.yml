@@ -1,5 +1,6 @@
 bundle:
   name: retail_ai_free_edition
+  engine: direct
 
 # Databricks Asset Bundle (DAB) for the RetailAI End-to-End Lakehouse.
 #

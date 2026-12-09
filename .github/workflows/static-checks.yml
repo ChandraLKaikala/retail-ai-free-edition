@@ -1,5 +1,6 @@
 name: RetailAI validation
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -25,3 +26,67 @@ jobs:
         run: python -c "import pytest, yaml, pyspark; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
         run: python -m pytest tests/test_contract.py -q
+
+  deploy-databricks:
+    name: Deploy Databricks jobs and pipelines
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.DATABRICKS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: databricks-free
+    concurrency:
+      group: databricks-free-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: databricks/setup-cli@1bca69a5e7bb003a1e8185ee32366bf05d3acbad # v1.30.0
+        with:
+          version: 1.30.0
+      - name: Validate, plan and apply the bundle
+        shell: bash
+        env:
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_AUTH_TYPE: pat
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_TARGET: dev
+        run: |
+          : "${DATABRICKS_HOST:?Set the Databricks workspace URL in the databricks-free environment}"
+          : "${DATABRICKS_TOKEN:?Set the Databricks deployment credential in the databricks-free environment}"
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+            echo "This run has been superseded by $main_sha."
+            exit 0
+          fi
+          plan_path="$RUNNER_TEMP/databricks-bundle-plan.json"
+          databricks bundle validate -t "$BUNDLE_TARGET"
+          databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
+          python - "$plan_path" <<'PYTHON'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as plan_file:
+              plan = json.load(plan_file)
+          if plan.get("plan_version") != 2:
+              sys.exit("Unexpected Databricks deployment plan version.")
+          existing = {
+              "resources.jobs.retail_ai_e2e_job",
+              "resources.jobs.retail_ai_continuous_pipeline_job",
+              "resources.pipelines.retail_ai_realtime_pipeline",
+          }
+          for resource, entry in sorted((plan.get("plan") or {}).items()):
+              action = entry.get("action", "")
+              if action not in {"", "skip", "create", "update", "update_id", "resize"}:
+                  sys.exit(f"Review required for {action} on {resource}.")
+              if action == "create" and resource in existing:
+                  sys.exit(f"Existing workspace resource needs adoption before deployment: {resource}")
+              if action and action != "skip":
+                  print(f"{action} {resource}")
+          PYTHON
+          databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
+          databricks bundle summary -t "$BUNDLE_TARGET"

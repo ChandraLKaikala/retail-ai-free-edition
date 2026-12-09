@@ -284,3 +284,7 @@ This repository is a portfolio/demo implementation intended to demonstrate how m
 ---
 
 Built as an end-to-end demonstration of modern retail data engineering, analytics, ML, GenAI, and realtime processing on Databricks.
+
+## GitHub Actions deployment
+
+See the [Databricks deployment runbook](../docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
