@@ -695,3 +695,9 @@ def test_notebook_agent_routes_evaluation_queries():
         safe, _ = scope["safety_check"](question)
         actual = router.route(question) if safe else "safety_filter"
         assert actual == expected, (category, expected, actual)
+
+
+def test_setup_preserves_pipeline_run_history():
+    setup = (ROOT / "RetailAI_EndToEnd_Lakehouse" / "00_setup.py").read_text()
+    assert "CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.pipeline_runs" in setup
+    assert "CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs" not in setup
