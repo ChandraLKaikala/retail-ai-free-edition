@@ -37,6 +37,7 @@ NOTEBOOKS = [
     "06_realtime_streaming.py",
     "07_runtime_validation.py",
     "08_DAB_DEPLOYMENT_GUIDE.py",
+    "09_maintenance.py",
     "AGENT_CHAT.py",
     "RESULTS_DASHBOARD.py",
 ]
@@ -44,7 +45,20 @@ NOTEBOOKS = [
 # Short task ids for the E2E job, in run order. 00 keeps its full stem;
 # the other notebooks are identified by their leading number so the test
 # does not depend on the sibling draft's exact notebook filename suffixes.
-EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "05", "06", "07"]
+EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "05", "06", "07", "09"]
+
+# The 9 E2E task keys, in run order (maintenance is the 9th, last task).
+EXPECTED_JOB_TASK_KEYS = [
+    "setup",
+    "bronze_ingestion",
+    "silver_gold_pipeline",
+    "data_quality_checks",
+    "ml_training",
+    "genai_agent",
+    "realtime_streaming",
+    "runtime_validation",
+    "maintenance",
+]
 
 # Rules whose check_expression was null-unsafe NOT IN (SELECT ...) and
 # must now use NOT EXISTS (2026-12-09 fix).
@@ -443,6 +457,102 @@ def test_genai_uses_500_word_chunking():
         "05_genai_agent.py must implement 500-word chunking: expected "
         "'500-word'/'500 words' or a 500 constant near the chunking logic"
     )
+
+
+def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
+    """The E2E job is 9 tasks, strictly sequential, maintenance last.
+
+    Maintenance (OPTIMIZE + VACUUM) runs as the 9th task of
+    retail_ai_e2e_job, not as a manual weekly step: it must depend on
+    runtime_validation, point at the 09_maintenance notebook, and the job
+    must stay paused with max_concurrent_runs 1 (Free Edition).
+    """
+    job_doc = load_yaml(ROOT / "resources" / "job.yml")
+    jobs = job_doc.get("resources", {}).get("jobs", {})
+    job = jobs["retail_ai_e2e_job"]
+    tasks = job.get("tasks", [])
+    assert len(tasks) == 9, (
+        "retail_ai_e2e_job must have 9 tasks (8 pipeline tasks + "
+        f"maintenance); found {len(tasks)}"
+    )
+    assert [t.get("task_key") for t in tasks] == EXPECTED_JOB_TASK_KEYS, (
+        "retail_ai_e2e_job tasks must run in order: "
+        f"{EXPECTED_JOB_TASK_KEYS}"
+    )
+    # Strictly sequential: every task after the first depends on exactly
+    # the previous task, and on nothing else.
+    for previous, task in zip(tasks, tasks[1:]):
+        assert task.get("depends_on") == [{"task_key": previous["task_key"]}], (
+            f"task {task.get('task_key')!r} must depend only on "
+            f"{previous['task_key']!r} (sequential chain); found "
+            f"{task.get('depends_on')!r}"
+        )
+    assert not tasks[0].get("depends_on"), "first task must have no depends_on"
+    maintenance = tasks[-1]
+    assert maintenance["task_key"] == "maintenance"
+    assert (maintenance.get("notebook_task") or {}).get("notebook_path") == (
+        "RetailAI_EndToEnd_Lakehouse/09_maintenance.py"
+    ), "maintenance task must run the 09_maintenance notebook"
+    assert maintenance.get("max_retries") == 0, (
+        "maintenance task must not retry (a retried VACUUM pass is not "
+        "idempotent evidence); found "
+        f"{maintenance.get('max_retries')!r}"
+    )
+    assert job.get("max_concurrent_runs") == 1, (
+        "retail_ai_e2e_job must keep max_concurrent_runs 1; found "
+        f"{job.get('max_concurrent_runs')!r}"
+    )
+    assert job.get("schedule", {}).get("pause_status") == "PAUSED", (
+        "retail_ai_e2e_job schedule must stay PAUSED"
+    )
+
+
+def test_maintenance_notebook_matches_maintenance_sql():
+    """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
+
+    The notebook is the job's maintenance implementation; the .sql file is
+    the standalone/manual equivalent. If the two lists drift, one of them
+    silently skips a table, so the test parses both and compares them.
+    """
+    sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
+    sql_tables = [
+        line.split()[1].rstrip(";").split(".", 1)[1]
+        for line in sql.splitlines()
+        if line.strip().startswith("OPTIMIZE")
+    ]
+    assert len(sql_tables) == 11, (
+        f"sql/maintenance.sql must OPTIMIZE 11 tables; found {len(sql_tables)}"
+    )
+    source = read_notebook("09_maintenance.py")
+    nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source)
+    assert nb_tables == sql_tables, (
+        "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
+        f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
+    )
+    # Every VACUUM in the notebook uses RETAIN 168 HOURS (3 sites: the
+    # Cell 1 and Cell 2 markdown plus the spark.sql call); RETAIN 7 DAYS
+    # is a Databricks parse error and must not appear anywhere.
+    assert "RETAIN 7 DAYS" not in source, (
+        "09_maintenance.py must not contain 'RETAIN 7 DAYS' (Databricks "
+        "VACUUM only accepts RETAIN <n> HOURS)"
+    )
+    assert source.count("RETAIN 168 HOURS") == 3, (
+        "09_maintenance.py must mention RETAIN 168 HOURS exactly 3 times "
+        f"(2 markdown cells + 1 VACUUM call); found "
+        f"{source.count('RETAIN 168 HOURS')}"
+    )
+    # No RETAIN 7 DAYS in executable SQL either (comment-only lines
+    # excluded, so prose cannot hide a bad statement).
+    executable = [
+        line for line in sql.splitlines()
+        if line.strip() and not line.strip().startswith("--")
+    ]
+    assert not any("RETAIN 7 DAYS" in line for line in executable), (
+        "sql/maintenance.sql has a RETAIN 7 DAYS in executable SQL"
+    )
+    assert sum(
+        1 for line in executable if line.strip().startswith("VACUUM")
+    ) == 11, "sql/maintenance.sql must have 11 executable VACUUM statements"
 
 
 def test_maintenance_sql_uses_retain_168_hours():
