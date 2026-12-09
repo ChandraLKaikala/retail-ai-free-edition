@@ -670,3 +670,28 @@ def test_maintenance_sql_uses_retain_168_hours():
     assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM") and "RETAIN 168 HOURS" in line) == 11
     assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM")) == 11
     assert sum(1 for line in sql.splitlines() if line.strip().startswith("OPTIMIZE")) == 11
+
+
+def test_notebook_agent_routes_evaluation_queries():
+    path = ROOT / "RetailAI_EndToEnd_Lakehouse" / "05_genai_agent.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names = {
+        "INJECTION_PATTERNS", "SENSITIVE_REQUEST_PATTERNS", "TEST_CASES",
+        "is_injection_attempt", "is_sensitive_request", "is_destructive_request",
+        "safety_check", "AgentOrchestrator",
+    }
+    selected = [
+        node for node in tree.body
+        if getattr(node, "name", None) in names
+        or isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id in names for target in node.targets
+        )
+    ]
+    scope = {"re": re}
+    exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), scope)
+    router = scope["AgentOrchestrator"]()
+    assert len(scope["TEST_CASES"]) == 55
+    for category, question, expected in scope["TEST_CASES"]:
+        safe, _ = scope["safety_check"](question)
+        actual = router.route(question) if safe else "safety_filter"
+        assert actual == expected, (category, expected, actual)
