@@ -10,7 +10,9 @@ bundle:
 #   - serverless compute only (no job clusters, no custom clusters, no GPU)
 #   - at most 5 concurrent job tasks per account (this job runs sequentially)
 #   - 1 active Lakeflow pipeline per pipeline type (one pipeline defined here)
-#   - 1 SQL warehouse, 2X-Small (maintenance.sql is run manually there)
+#   - 1 SQL warehouse, 2X-Small (the standalone sql/maintenance.sql can
+#     be run manually there; the DAB job runs maintenance itself as its
+#     9th task, so the bundle provisions no warehouse)
 #   - Python / PySpark only — no R / Scala, no provisioned model serving
 #   - no schedule is left running: the daily schedule is deployed PAUSED
 

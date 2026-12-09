@@ -1,7 +1,13 @@
 -- ============================================================================
 -- RetailAI — Delta Lake maintenance (OPTIMIZE + VACUUM)
 -- ============================================================================
--- HOW TO RUN (manual / weekly step — NOT part of the daily DAB job):
+-- HOW TO RUN — as the 9th task of the DAB job retail_ai_e2e_job:
+--   The bundle runs this maintenance automatically after runtime
+--   validation, via notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
+--   (task key `maintenance` in resources/job.yml). That notebook runs
+--   OPTIMIZE then VACUUM on the same 11 tables listed below, using the
+--   bundle's target catalog — no manual step is needed on a job run.
+--   The statements in this file are the standalone / manual equivalent:
 --   1. Open a Databricks SQL warehouse (Free Edition: the single
 --      2X-Small warehouse) or a serverless SQL session.
 --   2. Replace every occurrence of `workspace` below with your target
@@ -11,7 +17,8 @@
 --      and replace `workspace.` before running, and double-check the
 --      catalog name in the preview before executing.
 --   3. Run the OPTIMIZE section first, then the VACUUM section.
---      Run weekly, or after a large ingestion / realtime run — not daily.
+--      Run weekly, or after a large ingestion / realtime run — not daily,
+--      and not while the DAB job is running (VACUUM must not race a writer).
 --
 -- WARNING — VACUUM IS NOT UNDOABLE:
 --   VACUUM permanently deletes Delta data files that are no longer
