@@ -58,7 +58,6 @@ def log_sklearn_model(model, model_name, input_example):
         return mlflow.sklearn.log_model(model, name=model_name, input_example=input_example)
     except TypeError:
         return mlflow.sklearn.log_model(model, artifact_path=model_name, input_example=input_example)
-
 def positive_class_probability(fitted_pipeline, X):
     probs = fitted_pipeline.predict_proba(X)
     classes = list(fitted_pipeline.named_steps["model"].classes_)
@@ -95,13 +94,13 @@ FEAT = ["tenure_days","total_orders","total_revenue","avg_order_value","loyalty_
 X = pdf[FEAT]
 y = pdf["churn_label"].values
 
-# Time-based train/test split: sort by customer_id as proxy for registration order
-# In production, use observation window (e.g., behavior through 2025-12) to predict outcome window (2026-01+)
+# Customer-ID-ordered holdout (not a true time split): sort by customer_id as proxy for registration order
+# A true time split needs an observation window (e.g., behavior through 2025-12) and a later outcome window (2026-01+); customer_id order is not a time order.
 pdf_sorted = pdf.sort_values("customer_id").reset_index(drop=True)
 split_idx = int(len(pdf_sorted) * 0.8)
 X_train, X_test = pdf_sorted[FEAT].iloc[:split_idx], pdf_sorted[FEAT].iloc[split_idx:]
 y_train, y_test = pdf_sorted["churn_label"].iloc[:split_idx].values, pdf_sorted["churn_label"].iloc[split_idx:].values
-print(f"Time-based split: train={len(X_train)}, test={len(X_test)}")
+print(f"Customer-ID-ordered holdout: train={len(X_train)}, test={len(X_test)}")
 
 # COMMAND ----------
 
@@ -125,7 +124,7 @@ for model_name, pipeline in models_to_compare:
         pipeline.fit(X_train, y_train)
         y_prob = positive_class_probability(pipeline, X_test)
         y_pred = pipeline.predict(X_test)
-        
+
         # Comprehensive metrics
         acc = accuracy_score(y_test, y_pred)
         auc = roc_auc_score(y_test, y_prob) if len(np.unique(y_test)) > 1 else 0.0
@@ -133,17 +132,17 @@ for model_name, pipeline in models_to_compare:
         precision = precision_score(y_test, y_pred, zero_division=0)
         recall = recall_score(y_test, y_pred, zero_division=0)
         f1 = f1_score(y_test, y_pred, zero_division=0)
-        
+
         mlflow.log_params({"model_type": model_name, "feature_count": len(FEAT), "train_size": len(X_train), "test_size": len(X_test)})
         mlflow.log_metrics({
             "accuracy": round(acc, 4), "roc_auc": round(auc, 4), "pr_auc": round(pr_auc, 4),
             "precision": round(precision, 4), "recall": round(recall, 4), "f1_score": round(f1, 4)
         })
         log_sklearn_model(pipeline, "churn_pipeline", X_test.head(3))
-        
+
         model_results.append({"model": model_name, "f1": f1, "pr_auc": pr_auc, "roc_auc": auc, "precision": precision, "recall": recall})
         print(f"{model_name}: F1={f1:.4f} | PR-AUC={pr_auc:.4f} | ROC-AUC={auc:.4f} | Precision={precision:.4f} | Recall={recall:.4f}")
-        
+
         if f1 > best_f1:
             best_f1, best_model, best_run_id = f1, pipeline, run.info.run_id
 
@@ -253,11 +252,14 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.churn_predictions IS 'Churn model p
 
 # COMMAND ----------
 
-# DBTITLE 1,Anomaly & Demand
+# DBTITLE 1,Anomaly & Demand Baseline (not a calibrated forecast)
 (spark.createDataFrame(pdf[["customer_id","anomaly_score_raw","is_anomaly"]])
  .write.format("delta").mode("overwrite").option("overwriteSchema","true")
  .saveAsTable(f"{CAT}.retail_ml.anomaly_scores"))
 
+# Demand baseline (not a calibrated forecast): deterministic 90-day daily-average
+# demand baseline per product. forecast_method '90d_calendar_daily_average_baseline'
+# is the 90-day total units / 90 days, projected over 30 days.
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_ml.demand_forecast AS
 WITH daily AS (
@@ -279,7 +281,7 @@ FROM {CAT}.retail_silver.dim_products p LEFT JOIN stats s ON p.product_id=s.prod
 """)
 print(f"anomaly_scores: {spark.table(f'{CAT}.retail_ml.anomaly_scores').count()}, demand_baseline: {spark.table(f'{CAT}.retail_ml.demand_forecast').count()}")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.anomaly_scores IS 'Isolation Forest anomaly scores: raw anomaly score and binary is_anomaly flag per customer'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.demand_forecast IS 'Deterministic 90-day daily-average demand baseline per product with stability score'")
+spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.demand_forecast IS 'Deterministic 90-day daily-average demand baseline per product with stability score; not a calibrated forecast'")
 
 # COMMAND ----------
 
