@@ -165,9 +165,9 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 Free Edition limits respected by the bundle and the notebooks:
 
 - **Serverless only** — no custom clusters, no GPU, no job clusters in the DAB job or pipeline.
-- **Max 5 concurrent job tasks per account** — the DAB job runs its 8 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
+- **Max 5 concurrent job tasks per account** — the DAB job runs its 9 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
 - **1 active Lakeflow pipeline per pipeline type** — exactly one pipeline is defined (`retail_ai_realtime_pipeline`).
-- **1 SQL warehouse, 2X-Small** — maintenance SQL is run manually on that warehouse (see below); nothing in the bundle provisions another warehouse.
+- **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its 9th task, so nothing in the bundle provisions another warehouse.
 - **No R / Scala, no provisioned model serving** — Python/PySpark only; ML models are logged and registered with MLflow, not served from a provisioned endpoint.
 
 ## Deploying with Databricks Asset Bundles (DAB)
@@ -199,7 +199,7 @@ What those commands create:
 
 | Resource | Name | Behaviour |
 |---|---|---|
-| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation`. `max_concurrent_runs: 1`; retries 1 (0 for the validation task). Daily 03:00 UTC schedule is deployed **PAUSED** — run it manually with `bundle run` unless a daily unattended run is wanted. |
+| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). Daily 03:00 UTC schedule is deployed **PAUSED** — run it manually with `bundle run` unless a daily unattended run is wanted. |
 | Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
 | Job (paused) | `retail_ai_continuous_pipeline_job` | **Paused by design.** Runs the Lakeflow pipeline. Do not unpause it without also setting `continuous: true` in `resources/pipeline.yml` and checking Free Edition pipeline quota. The default realtime path remains `06_realtime_streaming`. |
 
@@ -219,14 +219,14 @@ CI validates; it does not deploy. Deployment stays a deliberate manual step (`da
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-`sql/maintenance.sql` is a **manual / weekly step, not part of the daily job**. It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
+Maintenance runs as the **9th and final task of `retail_ai_e2e_job`** (`09_maintenance.py`, task key `maintenance`, after `07_runtime_validation`). It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`
 - Gold: `retail_gold.customer_360`, `product_kpis`, `data_quality_kpi`, `live_sales_minute`
 - ML: `retail_ml.churn_predictions`
 
-Run it weekly (or after a large ingestion / realtime run) on the 2X-Small SQL warehouse. Before running, replace the `workspace.` catalog prefix in the file with your target catalog.
+`sql/maintenance.sql` holds the same 11 statements as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
 
 **Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
@@ -236,8 +236,9 @@ Run it weekly (or after a large ingestion / realtime run) on the 2X-Small SQL wa
 2. Run `00_setup.py` and select the target catalog when prompted.
 3. Execute the core notebooks in the recommended order above.
 4. Run `07_runtime_validation.py` to verify the end-to-end implementation.
-5. Open `RESULTS_DASHBOARD.py` to review project results.
-6. Open `AGENT_CHAT.py` to explore the agent interactively.
+5. Run `09_maintenance.py` (or the DAB job, which runs it as its final task) to OPTIMIZE and VACUUM the tables.
+6. Open `RESULTS_DASHBOARD.py` to review project results.
+7. Open `AGENT_CHAT.py` to explore the agent interactively.
 
 The notebooks use a catalog widget and default to the current catalog when available.
 
@@ -272,6 +273,7 @@ This repository is a portfolio/demo implementation intended to demonstrate how m
 │   ├── 06B_lakeflow_pipeline_source.py
 │   ├── 07_runtime_validation.py
 │   ├── 08_DAB_DEPLOYMENT_GUIDE.py
+│   ├── 09_maintenance.py
 │   ├── AGENT_CHAT.py
 │   ├── RESULTS_DASHBOARD.py
 │   └── README.md
