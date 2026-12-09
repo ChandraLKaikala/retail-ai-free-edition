@@ -1,0 +1,46 @@
+# Lakeflow (Delta Live Tables) pipeline for the RetailAI realtime path.
+#
+#
+# Free Edition notes:
+#   - Serverless only (serverless: true, no cluster / node configuration).
+#   - Triggered only (continuous: false). The pipeline runs when it is
+#     triggered — e.g. by the paused retail_ai_continuous_pipeline_job in
+#     resources/job.yml, or manually — and then stops. It is NOT a
+#     continuously running stream.
+#   - This is the repo's only Lakeflow pipeline: 1 active pipeline per
+#     pipeline type, inside the Free Edition limit.
+#   - 06B_lakeflow_pipeline_source.py must NOT be run as a normal notebook:
+#     it imports pyspark.pipelines, which is available only in pipeline
+#     context. The default realtime path is 06_realtime_streaming
+#     (Structured Streaming, Trigger.AvailableNow()), which is a task in
+#     retail_ai_e2e_job (resources/job.yml).
+
+resources:
+  pipelines:
+    retail_ai_realtime_pipeline:
+      name: retail_ai_realtime_pipeline
+      catalog: ${var.target_catalog}
+      schema: retail_realtime
+      serverless: true
+      continuous: false
+      # The 06B source reads the catalog from this Spark conf, defaulting
+      # to "workspace" when it is absent. Pass the bundle variable
+      # explicitly so the pipeline writes into the deployed catalog.
+      configuration:
+        retail.source_catalog: ${var.target_catalog}
+      libraries:
+        - notebook:
+            path: RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py
+      # Pipeline contents (defined in 06B_lakeflow_pipeline_source.py):
+      #   - orders_bronze_stream: streaming Bronze table, Auto Loader
+      #     (cloudFiles, JSON) from the Unity Catalog Volume landing
+      #     folder, with expect_or_drop quality expectations.
+      #   - orders_silver_stream: streaming Silver table, typed and
+      #     quality-filtered realtime order facts.
+      #   - live_sales_minute_pipeline: Gold materialized view,
+      #     minute/channel realtime sales KPIs.
+      #
+      # To make this pipeline continuous instead of triggered-only, set
+      # continuous: true above AND unpause retail_ai_continuous_pipeline_job
+      # in resources/job.yml — and first confirm Free Edition quota allows
+      # a continuously running pipeline. Triggered-only is the default.

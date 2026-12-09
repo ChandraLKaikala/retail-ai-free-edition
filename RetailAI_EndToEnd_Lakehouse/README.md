@@ -109,21 +109,27 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 `03_data_quality_checks.py` executes those rules and records their outcomes for monitoring.
 
+**DQ fix — `NOT IN` → `NOT EXISTS`:** the referential-integrity rules QR005, QR011, QR015, QR017, QR018, and QR021 use `NOT EXISTS` (correlated subquery) instead of `NOT IN`. `NOT IN` returns no rows — and can silently pass a broken check — when the compared column contains a `NULL`; `NOT EXISTS` is NULL-safe, so orphaned rows are actually detected. If you add a new referential-integrity rule, use the `NOT EXISTS` pattern, not `NOT IN`.
+
 ### Machine Learning & MLflow
 
 `04_ml_training.py` demonstrates retail-oriented ML workflows including customer churn, segmentation, anomaly detection, demand-related modeling, and MLflow experiment tracking.
+
+**Demand forecast — read this before quoting it:** the demand output in `04_ml_training.py` (`retail_ml.demand_forecast`) is a deterministic **90-day daily-average baseline**, not a calibrated forecast. For each product it takes total units over the last 90 days, divides by 90, and projects that daily average over the next 30 days (`forecast_method = '90d_calendar_daily_average_baseline'`, `forecast_period = 'next_30d_baseline'`), with a stability score based on how many of those 90 days had orders and how variable daily units were. It has no seasonality, trend, price/promotion, or uncertainty modelling, and it must not be presented as a predictive forecast or used for ordering decisions without a real forecasting model.
 
 ### GenAI / Agent Layer
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
+Document chunking for the agent's knowledge retrieval uses **~500-word chunks** — small enough to keep retrieved context focused and within token limits, large enough to preserve a complete idea per chunk.
+
 `AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge.
 
 ### Realtime Processing
 
-`06_realtime_streaming.py` uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics.
+`06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
-This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream.
+This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Re-run the notebook to simulate the next batch of events.
 
 ### Lakeflow Pipeline
 
@@ -135,7 +141,7 @@ This approach provides a repeatable streaming demonstration without requiring an
 - streaming Silver transformations
 - a Gold minute-level materialized view
 
-It is intended to be executed by Lakeflow rather than manually.
+It is intended to be executed by Lakeflow rather than manually. **The Lakeflow pipeline is triggered-only, not continuous** (see "Deploying with Databricks Asset Bundles" below): it runs when triggered and then stops, to stay inside Free Edition quota. Use `06_realtime_streaming.py` unless you specifically need the managed Lakeflow path.
 
 ### Results Dashboard
 
@@ -156,6 +162,74 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 - finite `AvailableNow` streaming runs
 - no external API requirement for the generated dataset and local grounded-agent workflow
 
+Free Edition limits respected by the bundle and the notebooks:
+
+- **Serverless only** — no custom clusters, no GPU, no job clusters in the DAB job or pipeline.
+- **Max 5 concurrent job tasks per account** — the DAB job runs its 8 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
+- **1 active Lakeflow pipeline per pipeline type** — exactly one pipeline is defined (`retail_ai_realtime_pipeline`).
+- **1 SQL warehouse, 2X-Small** — maintenance SQL is run manually on that warehouse (see below); nothing in the bundle provisions another warehouse.
+- **No R / Scala, no provisioned model serving** — Python/PySpark only; ML models are logged and registered with MLflow, not served from a provisioned endpoint.
+
+## Deploying with Databricks Asset Bundles (DAB)
+
+The repo root contains a Databricks Asset Bundle — `databricks.yml` plus `resources/job.yml` and `resources/pipeline.yml` — so the notebooks can be deployed and run as a job instead of executed manually one by one. `08_DAB_DEPLOYMENT_GUIDE.py` explains the same deployment in notebook form; the bundle files at the repo root are the deployable source of truth.
+
+The bundle deploys outside the Git folder, under `/Workspace/Users/<user>/.bundle/retail_ai_free_edition/<target>`, following the pattern used in `ChandraLKaikala/JohnSnowDatabricks`. The Git checkout itself stays clean.
+
+### Prerequisites
+
+- Databricks CLI installed and authenticated to the target workspace (`databricks auth login`, or a configured profile).
+- A writable Unity Catalog catalog for the project tables. The bundle variable `target_catalog` defaults to `workspace`; override it with `-v target_catalog=<your catalog>` or by editing the default in `databricks.yml`. Never point it at the Marketplace catalog.
+
+### Deploy and run (Free Edition target)
+
+```bash
+# From the repo root. Validate the bundle first — this catches YAML
+# and reference errors before anything is deployed.
+databricks bundle validate -t free
+
+# Deploy the job + pipeline definitions to the workspace.
+databricks bundle deploy -t free
+
+# Run the end-to-end job on demand (its daily schedule is deployed PAUSED).
+databricks bundle run -t free retail_ai_e2e_job
+```
+
+What those commands create:
+
+| Resource | Name | Behaviour |
+|---|---|---|
+| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation`. `max_concurrent_runs: 1`; retries 1 (0 for the validation task). Daily 03:00 UTC schedule is deployed **PAUSED** — run it manually with `bundle run` unless a daily unattended run is wanted. |
+| Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
+| Job (paused) | `retail_ai_continuous_pipeline_job` | **Paused by design.** Runs the Lakeflow pipeline. Do not unpause it without also setting `continuous: true` in `resources/pipeline.yml` and checking Free Edition pipeline quota. The default realtime path remains `06_realtime_streaming`. |
+
+`06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, then `databricks bundle deploy -t free` and trigger the pipeline (or the paused continuous job, once enabled).
+
+Use `-t dev` instead of `-t free` for a development deployment; both targets use `mode: development` and the same `.bundle/` root path pattern.
+
+## Continuous Integration (CI)
+
+Every push and pull request runs the project's CI workflow (`.github/workflows/static-checks.yml`):
+
+- **Bundle validation** — `databricks bundle validate -t free` (and `-t dev`) so a broken `databricks.yml` / `resources/*.yml` never reaches the main branch.
+- **Tests** — the test suite under `tests/` (run with `pytest`), covering the parts that can be checked without a workspace: SQL rule patterns (including the `NOT EXISTS` referential-integrity rules), bundle YAML structure, and maintenance-SQL conventions such as `RETAIN 7 DAYS`.
+- **Notebook smoke checks** — Python syntax checks over the notebook source files, so a syntax error in a `.py` notebook is caught in CI rather than at job-run time.
+
+CI validates; it does not deploy. Deployment stays a deliberate manual step (`databricks bundle deploy -t free`) from a trusted machine, and no workspace credentials are stored in the repo.
+
+## Maintenance — Delta OPTIMIZE and VACUUM
+
+`sql/maintenance.sql` is a **manual / weekly step, not part of the daily job**. It runs `OPTIMIZE` and then `VACUUM RETAIN 7 DAYS` on the main Bronze, Silver, Gold, and ML tables:
+
+- Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
+- Silver: `retail_silver.fact_orders`, `dim_customers`
+- Gold: `retail_gold.customer_360`, `product_kpis`, `data_quality_kpi`, `live_sales_minute`
+- ML: `retail_ml.churn_predictions`
+
+Run it weekly (or after a large ingestion / realtime run) on the 2X-Small SQL warehouse. Before running, replace the `workspace.` catalog prefix in the file with your target catalog.
+
+**Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 7 DAYS` — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
+
 ## Getting Started
 
 1. Import or clone the project into a Databricks workspace.
@@ -166,6 +240,8 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 6. Open `AGENT_CHAT.py` to explore the agent interactively.
 
 The notebooks use a catalog widget and default to the current catalog when available.
+
+Alternatively, deploy with the DAB bundle (see "Deploying with Databricks Asset Bundles" above) and run `retail_ai_e2e_job` instead of executing the notebooks manually.
 
 ## Key Technologies
 
@@ -178,20 +254,29 @@ This repository is a portfolio/demo implementation intended to demonstrate how m
 ## Project Structure
 
 ```text
-RetailAI_EndToEnd_Lakehouse/
-├── 00_setup.py
-├── 01_bronze_ingestion.py
-├── 02_silver_gold_pipeline.py
-├── 03_data_quality_checks.py
-├── 04_ml_training.py
-├── 05_genai_agent.py
-├── 06_realtime_streaming.py
-├── 06B_lakeflow_pipeline_source.py
-├── 07_runtime_validation.py
-├── 08_DAB_DEPLOYMENT_GUIDE.py
-├── AGENT_CHAT.py
-├── RESULTS_DASHBOARD.py
-└── README.md
+.
+├── databricks.yml
+├── resources/
+│   ├── job.yml
+│   └── pipeline.yml
+├── sql/
+│   └── maintenance.sql
+├── RetailAI_EndToEnd_Lakehouse/
+│   ├── 00_setup.py
+│   ├── 01_bronze_ingestion.py
+│   ├── 02_silver_gold_pipeline.py
+│   ├── 03_data_quality_checks.py
+│   ├── 04_ml_training.py
+│   ├── 05_genai_agent.py
+│   ├── 06_realtime_streaming.py
+│   ├── 06B_lakeflow_pipeline_source.py
+│   ├── 07_runtime_validation.py
+│   ├── 08_DAB_DEPLOYMENT_GUIDE.py
+│   ├── AGENT_CHAT.py
+│   ├── RESULTS_DASHBOARD.py
+│   └── README.md
+└── tests/
+    └── (CI test suite — see "Continuous Integration (CI)")
 ```
 
 ---

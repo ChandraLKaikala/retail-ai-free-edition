@@ -5,11 +5,11 @@
 # MAGIC %md
 # MAGIC # 00 · Project Setup — Free Edition E2E v4.0
 # MAGIC Creates the governed schemas, metadata-driven quality rules, monitoring tables, and a Unity Catalog managed volume used by the Free Edition streaming demo.
-# MAGIC 
+# MAGIC
 # MAGIC **Manual notebook order:** `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → `07_runtime_validation`.
-# MAGIC 
+# MAGIC
 # MAGIC `06_realtime_streaming` is deliberately **serverless-safe**: it lands a finite event batch in a Unity Catalog Volume, consumes all newly available files with Structured Streaming `Trigger.AvailableNow()`, updates Bronze/Silver/Gold, then exits. Re-run it to simulate the next near-real-time increment.
-# MAGIC 
+# MAGIC
 # MAGIC `06B_lakeflow_pipeline_source` is the managed Lakeflow pipeline source used by the companion Declarative Automation Bundle (DAB). Do not run that notebook directly; Lakeflow evaluates it in pipeline context.
 
 # COMMAND ----------
@@ -50,28 +50,32 @@ print(f"\n✅ Catalog: {CAT} | schemas ready: {len(schemas)} | version: {PROJECT
 from pyspark.sql import Row
 spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_quality.quality_rules (rule_id STRING,dataset STRING,field STRING,rule_type STRING,description STRING,severity STRING,threshold DOUBLE,enabled BOOLEAN,check_expression STRING) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_rules IS 'Metadata-driven data quality rules: each row defines a SQL check_expression evaluated against Bronze tables'")
+# 2026-12-09: referential-integrity rules use NOT EXISTS (null-safe) instead of
+# a NOT IN subquery — NOT IN returns UNKNOWN (no rows flagged) when the
+# subquery contains a NULL, so orphan rows would silently pass.
+# NOT IN against literal value lists (QR019/QR020/QR022/QR023) is safe and unchanged.
 rules = [
   ("QR001","customers","customer_id","uniqueness","No duplicate customer IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT customer_id) FROM {CAT}.retail_bronze.customers"),
   ("QR002","customers","email","completeness","Email is populated","error",1.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email IS NULL OR TRIM(email) = ''"),
   ("QR003","customers","email","validity","Email has a basic valid shape","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email NOT LIKE '%@%.%'"),
   ("QR004","customers","registration_date","validity","Registration date is not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE to_date(registration_date) > current_date()"),
-  ("QR005","orders","customer_id","referential_integrity","Orders reference valid customers","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE customer_id NOT IN (SELECT customer_id FROM {CAT}.retail_bronze.customers)"),
+  ("QR005","orders","customer_id","referential_integrity","Orders reference valid customers","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.customers c WHERE c.customer_id = o.customer_id)"),
   ("QR006","orders","order_total","validity","Gross order total is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total <= 0"),
   ("QR007","orders","order_date","timeliness","Order date is not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE to_date(order_date) > current_date()"),
   ("QR008","order_items","quantity","validity","Item quantity is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity <= 0"),
   ("QR009","order_items","unit_price","validity","Item price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE unit_price <= 0"),
   ("QR010","payments","amount","validity","Payment/refund amount is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE amount <= 0"),
-  ("QR011","payments","order_id","referential_integrity","Payments reference valid orders","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE order_id NOT IN (SELECT order_id FROM {CAT}.retail_bronze.orders)"),
+  ("QR011","payments","order_id","referential_integrity","Payments reference valid orders","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments p WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = p.order_id)"),
   ("QR012","products","product_id","uniqueness","No duplicate product IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT product_id) FROM {CAT}.retail_bronze.products"),
   ("QR013","products","price","validity","Product price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products WHERE price <= 0"),
   ("QR014","inventory_events","quantity","validity","Inventory movement is non-zero; signed quantities are valid","informational",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.inventory_events WHERE quantity = 0"),
-  ("QR015","shipments","order_id","referential_integrity","Shipments reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE order_id NOT IN (SELECT order_id FROM {CAT}.retail_bronze.orders)"),
+  ("QR015","shipments","order_id","referential_integrity","Shipments reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments s WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = s.order_id)"),
   ("QR016","clickstream_events","session_id","completeness","Clickstream session is populated","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.clickstream_events WHERE session_id IS NULL OR TRIM(session_id)=''"),
-  ("QR017","support_tickets","customer_id","referential_integrity","Tickets reference valid customers","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.support_tickets WHERE customer_id NOT IN (SELECT customer_id FROM {CAT}.retail_bronze.customers)"),
-  ("QR018","returns","order_id","referential_integrity","Returns reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns WHERE order_id NOT IN (SELECT order_id FROM {CAT}.retail_bronze.orders)"),
+  ("QR017","support_tickets","customer_id","referential_integrity","Tickets reference valid customers","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.support_tickets t WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.customers c WHERE c.customer_id = t.customer_id)"),
+  ("QR018","returns","order_id","referential_integrity","Returns reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = r.order_id)"),
   ("QR019","customers","customer_segment","validity","Customer segment is recognized","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE customer_segment NOT IN ('Basic','Standard','Premium','VIP')"),
   ("QR020","orders","status","validity","Order status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE status NOT IN ('Processing','Shipped','Completed','Cancelled','Returned')"),
-  ("QR021","products","category_id","referential_integrity","Products reference valid categories","warning",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products WHERE category_id NOT IN (SELECT category_id FROM {CAT}.retail_bronze.categories)"),
+  ("QR021","products","category_id","referential_integrity","Products reference valid categories","warning",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products p WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.categories c WHERE c.category_id = p.category_id)"),
   ("QR022","shipments","status","validity","Shipment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE status NOT IN ('Processing','In Transit','Delivered','Failed')"),
   ("QR023","payments","status","validity","Payment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE status NOT IN ('Completed','Failed','Refunded')"),
   ("QR024","customers","country","validity","Country code is two characters","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE LENGTH(country) != 2"),

@@ -1,0 +1,445 @@
+"""Static contract tests for RetailAI Free Edition.
+
+No live Spark session is required: every check reads files from the repo
+and parses them (Python AST, YAML, JSON). Mirrors the approach of
+JohnSnowDatabricks tests/test_contract.py.
+
+A missing file is never a silent pass:
+- Core bundle files (notebooks, databricks.yml, resources/job.yml,
+  resources/pipeline.yml, 04/05 notebooks) fail with a message naming the
+  file that is absent, because the upgrade is pushed as one bundle.
+- The AI/BI dashboard (dashboards/retail_gold_explorer.lvdash.json) is
+  drafted by a parallel workstream, so its tests SKIP with an explicit
+  reason when the file is not present yet; the skip is visible in the
+  pytest summary instead of counting as a pass.
+"""
+
+import ast
+import json
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+NB_DIR = ROOT / "RetailAI_EndToEnd_Lakehouse"
+DASHBOARD = ROOT / "dashboards" / "retail_gold_explorer.lvdash.json"
+
+NOTEBOOKS = [
+    "00_setup.py",
+    "01_bronze_ingestion.py",
+    "02_silver_gold_pipeline.py",
+    "03_data_quality_checks.py",
+    "04_ml_training.py",
+    "05_genai_agent.py",
+    "06B_lakeflow_pipeline_source.py",
+    "06_realtime_streaming.py",
+    "07_runtime_validation.py",
+    "08_DAB_DEPLOYMENT_GUIDE.py",
+    "AGENT_CHAT.py",
+    "RESULTS_DASHBOARD.py",
+]
+
+# Short task ids for the E2E job, in run order. 00 keeps its full stem;
+# the other notebooks are identified by their leading number so the test
+# does not depend on the sibling draft's exact notebook filename suffixes.
+EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "05", "06", "07"]
+
+# Rules whose check_expression was null-unsafe NOT IN (SELECT ...) and
+# must now use NOT EXISTS (2026-12-09 fix).
+NOT_EXISTS_RULES = ["QR005", "QR011", "QR015", "QR017", "QR018", "QR021"]
+# Rules whose NOT IN is against a literal value list: safe, must stay.
+LITERAL_NOT_IN_RULES = ["QR019", "QR020", "QR022", "QR023"]
+
+
+def read_notebook(name):
+    path = NB_DIR / name
+    assert path.is_file(), f"Missing notebook: {path} (expected in repo)"
+    return path.read_text(encoding="utf-8")
+
+
+def load_yaml(path):
+    assert path.is_file(), f"Missing YAML file: {path} (expected in repo)"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def rule_line(source, rule_id):
+    """The single source line defining one quality rule, e.g. ("QR005", ...)."""
+    for line in source.splitlines():
+        if f'"{rule_id}"' in line:
+            return line
+    raise AssertionError(f"{rule_id} not found in 00_setup.py")
+
+
+def short_task_id(notebook_path):
+    """'01_bronze_ingestion.py' -> '01'; '00_setup.py' -> '00_setup'."""
+    stem = Path(str(notebook_path).split("/")[-1]).stem
+    if stem == "00_setup":
+        return stem
+    match = re.match(r"^(\d{2})_", stem)
+    return match.group(1) if match else stem
+
+
+def walk_keys(node):
+    """Yield every mapping key anywhere inside a parsed YAML document."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield key
+            yield from walk_keys(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from walk_keys(item)
+
+
+def assert_no_cluster_config(doc, where):
+    bad = [k for k in walk_keys(doc) if "cluster" in str(k).lower()]
+    assert not bad, (
+        f"{where} must be serverless (Free Edition): cluster config found: "
+        f"{sorted(set(bad))}"
+    )
+
+
+# ---------------------------------------------------------------- notebooks
+
+def test_notebooks_exist_parse_and_have_cells():
+    for name in NOTEBOOKS:
+        source = read_notebook(name)
+        path = NB_DIR / name
+        assert source.startswith("# Databricks notebook source"), (
+            f"{name} is not a Databricks source-format notebook"
+        )
+        assert "# COMMAND ----------" in source, f"{name} has no notebook cells"
+        ast.parse(source, filename=str(path))
+
+
+# ------------------------------------------------------- bundle / job / DAB
+
+def test_bundle_and_job_contract():
+    bundle = load_yaml(ROOT / "databricks.yml")
+    assert isinstance(bundle.get("bundle"), dict), "databricks.yml: missing bundle:"
+    assert bundle["bundle"].get("name"), "databricks.yml: bundle.name is empty"
+    assert isinstance(bundle.get("targets"), dict) and bundle["targets"], (
+        "databricks.yml: missing targets:"
+    )
+
+    job_doc = load_yaml(ROOT / "resources" / "job.yml")
+    assert_no_cluster_config(job_doc, "resources/job.yml")
+    jobs = job_doc.get("resources", {}).get("jobs", {})
+    assert isinstance(jobs, dict) and jobs, "resources/job.yml: no resources.jobs:"
+
+    # No job may run 06B as a normal notebook task: it is Lakeflow pipeline
+    # source only (it imports pyspark.pipelines, pipeline context only).
+    for job_name, job in jobs.items():
+        for task in job.get("tasks", []):
+            task_key = str(task.get("task_key", ""))
+            notebook_path = str(
+                (task.get("notebook_task") or {}).get("notebook_path", "")
+            )
+            assert "06B" not in task_key and "06B" not in notebook_path, (
+                f"job {job_name!r}: 06B_lakeflow_pipeline_source must not run "
+                f"as a normal notebook task (task_key={task_key!r})"
+            )
+
+    # Exactly one job must run the E2E sequence, in order.
+    matching = []
+    for job_name, job in jobs.items():
+        tasks = job.get("tasks", [])
+        ids = [
+            short_task_id((t.get("notebook_task") or {}).get("notebook_path", ""))
+            for t in tasks
+        ]
+        if ids == EXPECTED_JOB_TASKS:
+            matching.append(job_name)
+            for task in tasks:
+                assert "notebook_task" in task, (
+                    f"job {job_name!r}: task {task.get('task_key')!r} "
+                    "has no notebook_task"
+                )
+                stem = Path(
+                    str(task["notebook_task"]["notebook_path"]).split("/")[-1]
+                ).stem
+                assert (NB_DIR / f"{stem}.py").is_file(), (
+                    f"job {job_name!r}: notebook_task points at missing file "
+                    f"{task['notebook_task']['notebook_path']!r}"
+                )
+            if "max_concurrent_runs" in job:
+                assert job["max_concurrent_runs"] == 1, (
+                    f"job {job_name!r}: Free Edition E2E job runs sequentially; "
+                    f"max_concurrent_runs must be 1, found "
+                    f"{job['max_concurrent_runs']!r}"
+                )
+    assert len(matching) == 1, (
+        "resources/job.yml: expected exactly one job whose notebook tasks are "
+        f"{EXPECTED_JOB_TASKS} in order; found {matching or 'none'}"
+    )
+
+
+def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
+    pipe_doc = load_yaml(ROOT / "resources" / "pipeline.yml")
+    assert_no_cluster_config(pipe_doc, "resources/pipeline.yml")
+    pipelines = pipe_doc.get("resources", {}).get("pipelines", {})
+    assert isinstance(pipelines, dict) and pipelines, (
+        "resources/pipeline.yml: no resources.pipelines:"
+    )
+    # Free Edition: 1 active Lakeflow pipeline per pipeline type.
+    assert len(pipelines) == 1, (
+        "resources/pipeline.yml: Free Edition allows 1 active Lakeflow "
+        f"pipeline per type; found {len(pipelines)}: {sorted(pipelines)}"
+    )
+    for pipe_name, pipe in pipelines.items():
+        text = json.dumps(pipe, default=str)
+        assert "06B_lakeflow_pipeline_source" in text, (
+            f"pipeline {pipe_name!r}: must use "
+            "06B_lakeflow_pipeline_source as its source"
+        )
+
+
+# ------------------------------------------------------------ DQ NOT EXISTS
+
+def test_quality_rules_use_null_safe_not_exists():
+    source = read_notebook("00_setup.py")
+    found = set(re.findall(r'"(QR\d{3})"', source))
+    expected = {f"QR{i:03d}" for i in range(1, 37)}
+    assert found == expected, (
+        f"00_setup.py must define exactly QR001-QR036; missing: "
+        f"{sorted(expected - found)}, unexpected: {sorted(found - expected)}"
+    )
+
+    # No null-unsafe NOT IN (SELECT ...) anywhere in the file. Comment-only
+    # lines are ignored: prose may describe the old pattern, but no executed
+    # check_expression may use it.
+    code_lines = [
+        line for line in source.splitlines()
+        if not line.strip().startswith("#")
+    ]
+    assert not re.search(
+        r"NOT\s+IN\s*\(\s*SELECT", "\n".join(code_lines), re.IGNORECASE
+    ), (
+        "00_setup.py still contains null-unsafe 'NOT IN (SELECT ...)' — "
+        "use NOT EXISTS so a NULL in the subquery cannot hide orphan rows"
+    )
+    for rule_id in NOT_EXISTS_RULES:
+        line = rule_line(source, rule_id)
+        assert "NOT EXISTS" in line, (
+            f"{rule_id} must use NOT EXISTS (null-safe referential check); "
+            f"found: {line.strip()[:160]}"
+        )
+
+    # NOT IN against literal value lists is safe and must be untouched:
+    # a literal list follows the opening paren, never a SELECT subquery.
+    for rule_id in LITERAL_NOT_IN_RULES:
+        line = rule_line(source, rule_id)
+        assert "NOT IN (" in line and not re.search(
+            r"NOT\s+IN\s*\(\s*SELECT", line, re.IGNORECASE
+        ), (
+            f"{rule_id} must keep its NOT IN literal-list check; "
+            f"found: {line.strip()[:160]}"
+        )
+
+
+# ------------------------------------------------- serverless / storage guards
+
+def test_notebooks_avoid_unsupported_spark_cache_ops():
+    # Databricks serverless rejects Spark .cache()/.persist()/.unpersist().
+    # Detection walks the AST so comments/docs that merely mention the APIs
+    # (e.g. 03_data_quality_checks.py "# Cache dataset counts ...") do not
+    # trigger the check.
+    for name in NOTEBOOKS:
+        source = read_notebook(name)
+        for node in ast.walk(ast.parse(source)):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("cache", "persist", "unpersist")
+            ):
+                raise AssertionError(
+                    f"{name} uses forbidden Spark cache op at line "
+                    f"{node.lineno}: .{node.func.attr}()"
+                )
+
+
+def test_notebooks_use_no_dbfs_root_paths():
+    # Free Edition storage is the Unity Catalog managed volume
+    # (/Volumes/...); DBFS root must not appear in any notebook.
+    for name in NOTEBOOKS:
+        source = read_notebook(name)
+        lowered = source.lower()
+        assert "/dbfs" not in lowered and "dbfs:/" not in lowered, (
+            f"{name} references a DBFS root path; use the Unity Catalog "
+            "managed volume (/Volumes/...) instead"
+        )
+
+
+def test_streaming_uses_available_now_only():
+    source = read_notebook("06_realtime_streaming.py")
+    assert "AvailableNow" in source, (
+        "06_realtime_streaming.py must use Trigger.AvailableNow()"
+    )
+    # Accept either the .trigger(availableNow=True) call used today or a
+    # literal Trigger.AvailableNow() call.
+    assert re.search(r"trigger\s*\(\s*availableNow\s*=\s*True", source) or (
+        "Trigger.AvailableNow()" in source
+    ), "06_realtime_streaming.py must trigger with AvailableNow"
+    # Match only real trigger calls: the notebook's prose says it does NOT
+    # use processingTime, so a raw substring ban would false-positive.
+    assert not re.search(
+        r"trigger\s*\([^)]*(processingTime|continuous)\s*=", source
+    ), "06_realtime_streaming.py must not use a processingTime/continuous trigger"
+    assert not re.search(
+        r"Trigger\.(ProcessingTime|Continuous)", source
+    ), "06_realtime_streaming.py must not use Trigger.ProcessingTime/Continuous"
+
+
+# ---------------------------------------------------------------- dashboard
+
+def load_dashboard():
+    if not DASHBOARD.is_file():
+        pytest.skip(
+            f"Dashboard not present yet: {DASHBOARD} — drafted by a parallel "
+            "workstream; re-run once it lands (this skip is not a pass)."
+        )
+    return json.loads(DASHBOARD.read_text(encoding="utf-8"))
+
+
+def iter_widgets(dash):
+    for page in dash.get("pages", []):
+        for element in page.get("layout", []):
+            yield element.get("widget", {})
+
+
+def test_dashboard_datasets_are_sql_querylines_only():
+    dash = load_dashboard()
+    datasets = dash.get("datasets", [])
+    assert datasets, "Dashboard declares no datasets"
+    names = set()
+    for dataset in datasets:
+        name = dataset.get("name")
+        assert name and isinstance(name, str), f"Dataset without a name: {dataset}"
+        assert name not in names, f"Duplicate dashboard dataset name: {name!r}"
+        names.add(name)
+        query_lines = dataset.get("queryLines")
+        assert isinstance(query_lines, list) and query_lines, (
+            f"Dataset {name!r} must use SQL queryLines"
+        )
+        for line in query_lines:
+            assert isinstance(line, str) and line.strip().upper().startswith(
+                "SELECT"
+            ), f"Dataset {name!r}: queryLines must be SELECT statements"
+        # No config.source (Unity Catalog / legacy) datasets: SQL only.
+        config = dataset.get("config", {})
+        assert "source" not in config, (
+            f"Dataset {name!r} uses config.source; use SQL queryLines only"
+        )
+        assert "source" not in dataset, (
+            f"Dataset {name!r} has a top-level source; use SQL queryLines only"
+        )
+
+
+def test_dashboard_widget_references_resolve():
+    dash = load_dashboard()
+    names = {d.get("name") for d in dash.get("datasets", [])}
+    assert names, "Dashboard declares no datasets"
+    widget_names = set()
+    referenced = set()
+    seen_widget = False
+    for widget in iter_widgets(dash):
+        seen_widget = True
+        name = widget.get("name")
+        assert name, f"Widget without a name: {widget}"
+        assert name not in widget_names, f"Duplicate widget name: {name!r}"
+        widget_names.add(name)
+        if "queries" not in widget:
+            # Text widgets carry multilineTextboxSpec instead of queries.
+            assert "multilineTextboxSpec" in widget, (
+                f"Widget {name!r} has neither queries nor multilineTextboxSpec"
+            )
+            continue
+        for query_entry in widget["queries"]:
+            query = query_entry.get("query", {})
+            dataset_name = query.get("datasetName")
+            assert dataset_name in names, (
+                f"Widget {name!r} references undeclared dataset "
+                f"{dataset_name!r}; declared: {sorted(names)}"
+            )
+            referenced.add(dataset_name)
+            fields = query.get("fields", [])
+            assert fields, f"Widget {name!r} query on {dataset_name!r} has no fields"
+            field_names = set()
+            for field in fields:
+                assert "name" in field or "expression" in field, (
+                    f"Widget {name!r}: field without name/expression: {field}"
+                )
+                if "name" in field:
+                    assert field["name"] not in field_names, (
+                        f"Widget {name!r}: duplicate field {field['name']!r}"
+                    )
+                    field_names.add(field["name"])
+            for encoding in (widget.get("spec", {}).get("encodings") or {}).values():
+                if "fieldName" in encoding:
+                    assert encoding["fieldName"] in field_names, (
+                        f"Widget {name!r}: encoding references undeclared field "
+                        f"{encoding['fieldName']!r}"
+                    )
+    assert seen_widget, "Dashboard has no widgets on any page"
+
+
+def test_dashboard_datasets_are_all_referenced():
+    dash = load_dashboard()
+    names = {d.get("name") for d in dash.get("datasets", [])}
+    referenced = {
+        q.get("query", {}).get("datasetName")
+        for w in iter_widgets(dash)
+        for q in w.get("queries", [])
+    }
+    assert names - referenced == set(), (
+        f"Dashboard datasets never used by a widget: {sorted(names - referenced)}"
+    )
+
+
+# ------------------------------------------------------------- ML / GenAI
+
+def test_ml_demand_forecast_is_a_baseline_not_a_forecast():
+    source = read_notebook("04_ml_training.py")
+    # The old wording presented the customer-id-ordered split as time-based.
+    assert "Time-based split" not in source, (
+        "04_ml_training.py must not claim a 'Time-based split': the split "
+        "orders by customer_id as a proxy, it is not a time-based split"
+    )
+    lowered = source.lower()
+    assert "demand_forecast" in lowered, (
+        "04_ml_training.py must still produce the demand_forecast table"
+    )
+    windows = [
+        lowered[max(0, m.start() - 3000): m.start() + 3000]
+        for m in re.finditer("demand_forecast", lowered)
+    ]
+    assert any(
+        "baseline" in window and "not a calibrated forecast" in window
+        for window in windows
+    ), (
+        "04_ml_training.py must say near demand_forecast that the output is "
+        "a 'baseline' and 'not a calibrated forecast'"
+    )
+
+
+def test_genai_uses_500_word_chunking():
+    source = read_notebook("05_genai_agent.py")
+    assert "document_chunks" in source, (
+        "05_genai_agent.py must still write retail_genai.document_chunks"
+    )
+    assert "chunk_index" in source, (
+        "05_genai_agent.py must number chunks with chunk_index (500-word "
+        "chunking splits each document into several chunks)"
+    )
+    # Either an explicit "500-word"/"500 words" statement, or the literal 500
+    # within 200 characters of a chunk reference (e.g. CHUNK_WORDS = 500).
+    explicit = re.search(r"500\s*[- ]?words?\b", source, re.IGNORECASE)
+    nearby = any(
+        "500" in source[max(0, m.start() - 200): m.start() + 200]
+        for m in re.finditer(r"chunk", source, re.IGNORECASE)
+    )
+    assert explicit or nearby, (
+        "05_genai_agent.py must implement 500-word chunking: expected "
+        "'500-word'/'500 words' or a 500 constant near the chunking logic"
+    )

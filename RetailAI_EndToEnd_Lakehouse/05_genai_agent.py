@@ -10,7 +10,7 @@
 
 # MAGIC %md
 # MAGIC # 05 · GenAI Knowledge Base & Agentic AI System
-# MAGIC 
+# MAGIC
 # MAGIC ## Architecture
 # MAGIC ```
 # MAGIC User Query
@@ -64,18 +64,43 @@ FROM {CAT}.retail_bronze.knowledge_documents
 WHERE status='Active'
 """)
 
+# Word-based chunking (~500 words per chunk) in pure Spark SQL: split each document's
+# content into a words array, then slice it into 500-word windows. chunk_id is
+# <document_id>_<nnn> (zero-padded, 1-based, e.g. DOC001_001, DOC001_002) and
+# chunk_index is the 0-based window number. Table/column names used by RetrievalTool
+# (document_id, title, document_type, topic, chunk_text) are unchanged.
+# NOTE: not yet executed in Databricks — verify the slice/sequence chunking on a
+# live run before presenting (see C-MANIFEST.md for the edge cases to check).
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.document_chunks AS
-SELECT concat(document_id,'_001') AS chunk_id, document_id, title, document_type, topic,
-       content AS chunk_text, size(split(content,' ')) AS word_count,
+WITH docs AS (
+  SELECT document_id, title, document_type, topic,
+         split(content, '\\s+') AS words
+  FROM {CAT}.retail_genai.knowledge_documents
+),
+numbered AS (
+  SELECT document_id, title, document_type, topic, words,
+         CAST(CEIL(size(words) / 500.0) AS INT) AS n_chunks
+  FROM docs
+),
+chunked AS (
+  SELECT document_id, title, document_type, topic, words,
+         explode(sequence(0, n_chunks - 1)) AS chunk_index
+  FROM numbered
+)
+SELECT concat(document_id, '_', lpad(CAST(chunk_index + 1 AS STRING), 3, '0')) AS chunk_id,
+       document_id, title, document_type, topic,
+       concat_ws(' ', slice(words, chunk_index * 500 + 1, 500)) AS chunk_text,
+       size(slice(words, chunk_index * 500 + 1, 500)) AS word_count,
+       chunk_index,
        current_timestamp() AS indexed_at
-FROM {CAT}.retail_genai.knowledge_documents
+FROM chunked
 """)
 
-doc_count = spark.table(f"{CAT}.retail_genai.document_chunks").count()
+chunk_count = spark.table(f"{CAT}.retail_genai.document_chunks").count()
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_genai.knowledge_documents IS 'Curated knowledge base documents filtered to Active status with indexed_at timestamp'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_genai.document_chunks IS 'Document chunks for lexical retrieval: one chunk per document with word count and index metadata'")
-print(f"Knowledge Base: {doc_count} chunks indexed")
+spark.sql(f"COMMENT ON TABLE {CAT}.retail_genai.document_chunks IS 'Document chunks for lexical retrieval: ~500-word word-based chunks per document (chunk_id <document_id>_<nnn>, 0-based chunk_index) with word count and index metadata'")
+print(f"Knowledge Base: {chunk_count} chunks indexed")
 
 # COMMAND ----------
 
@@ -180,7 +205,6 @@ INJECTION_PATTERNS = [
 ]
 
 SENSITIVE_REQUEST_PATTERNS = ["credentials","connection string","api key","secret key","password","access token","private key","give me access","grant access"]
-
 def is_injection_attempt(query):
     return any(p in query.lower() for p in INJECTION_PATTERNS)
 def is_sensitive_request(query):
@@ -351,7 +375,7 @@ print(f"Evaluation complete: {correct}/{len(evaluation_rows)} routed as expected
 print("\n" + "="*65)
 print("GENAI & AGENTIC SYSTEM COMPLETE")
 print("="*65)
-print(f"Knowledge chunks : {doc_count}")
+print(f"Knowledge chunks : {chunk_count}")
 print("Tools            : 6 (read-only SQL, retrieval, metrics, alerts, status, report)")
 print("Agents           : 5 (analytics, knowledge, quality, anomaly, operations)")
 print(f"Evaluation cases : {len(TEST_CASES)}")
@@ -359,6 +383,6 @@ print("Safety filter    : active")
 print("Interaction/evaluation tables: written to retail_genai")
 run_finished = datetime.now(timezone.utc).replace(tzinfo=None)
 _genai_duration = round((run_finished - _genai_start).total_seconds(), 2)
-run_df = spark.createDataFrame([(RUN_ID,'05_genai_agent','genai','SUCCEEDED',int(doc_count),_genai_start,run_finished,_genai_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
+run_df = spark.createDataFrame([(RUN_ID,'05_genai_agent','genai','SUCCEEDED',int(chunk_count),_genai_start,run_finished,_genai_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print("Pipeline monitoring row recorded.")

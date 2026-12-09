@@ -1,0 +1,27 @@
+name: RetailAI validation
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install test-only dependencies
+        run: python -m pip install "pytest>=8,<9" "PyYAML>=6,<7" "pyspark==3.5.3"
+      - name: Guard — required test dependencies must import (no silent skips)
+        run: python -c "import pytest, yaml, pyspark; print('test dependencies importable')"
+      - name: Validate source-format notebooks and bundle contracts
+        run: python -m pytest tests/test_contract.py -q
