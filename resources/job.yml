@@ -1,0 +1,121 @@
+# Resources for the RetailAI End-to-End Lakehouse bundle.
+#
+#
+# Free Edition notes:
+#   - No cluster configuration anywhere in this file. Tasks run on
+#     serverless compute (the workspace default for Jobs when no cluster
+#     is specified); no custom clusters, no GPU, no job clusters.
+#   - Tasks run strictly sequentially (depends_on chaining), so at most
+#     one task runs at a time — well inside the 5 concurrent job tasks
+#     per account limit. max_concurrent_runs: 1 on each job.
+#   - 06B_lakeflow_pipeline_source.py is NOT a notebook task here. It is
+#     deployed as a Lakeflow pipeline in resources/pipeline.yml.
+#   - Notebook parameter name is `catalog` (not `target_catalog`): the
+#     notebooks read it with dbutils.widgets.text("catalog", ...).
+#     ${var.target_catalog} (default: workspace) is passed through as
+#     that `catalog` parameter.
+
+resources:
+  jobs:
+    retail_ai_e2e_job:
+      name: retail_ai_e2e_job
+      description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, GenAI, realtime (AvailableNow), validation. Sequential, serverless, manual/triggered."
+      max_concurrent_runs: 1
+      # PAUSED daily schedule (03:00 UTC). The job is deployed paused and
+      # is normally run on demand with `databricks bundle run -t free retail_ai_e2e_job`.
+      # Unpause only if a daily unattended run is wanted; Free Edition
+      # quota is the reason it ships paused.
+      schedule:
+        quartz_cron_expression: "0 0 3 * * ?"
+        timezone_id: "UTC"
+        pause_status: PAUSED
+      tasks:
+        - task_key: setup
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/00_setup.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: bronze_ingestion
+          depends_on:
+            - task_key: setup
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: silver_gold_pipeline
+          depends_on:
+            - task_key: bronze_ingestion
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: data_quality_checks
+          depends_on:
+            - task_key: silver_gold_pipeline
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: ml_training
+          depends_on:
+            - task_key: data_quality_checks
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/04_ml_training.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: genai_agent
+          depends_on:
+            - task_key: ml_training
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/05_genai_agent.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: realtime_streaming
+          depends_on:
+            - task_key: genai_agent
+          max_retries: 1
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+        - task_key: runtime_validation
+          depends_on:
+            - task_key: realtime_streaming
+          max_retries: 0
+          notebook_task:
+            notebook_path: RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
+            base_parameters:
+              catalog: ${var.target_catalog}
+
+    # ------------------------------------------------------------------
+    # Paused continuous-pipeline job (disabled by design).
+    #
+    # This job runs the Lakeflow pipeline defined in resources/pipeline.yml
+    # (retail_ai_realtime_pipeline). It is deployed PAUSED and has no
+    # active schedule effect: do NOT unpause it without also reviewing
+    # the pipeline definition. The pipeline itself is triggered-only
+    # (continuous: false); making it continuous would require setting
+    # continuous: true in resources/pipeline.yml AND checking the Free
+    # Edition limit of 1 active Lakeflow pipeline per pipeline type.
+    # The default realtime path is 06_realtime_streaming (AvailableNow),
+    # run as part of retail_ai_e2e_job above — not this job.
+    # ------------------------------------------------------------------
+    retail_ai_continuous_pipeline_job:
+      name: retail_ai_continuous_pipeline_job
+      description: "PAUSED by design. Runs the Lakeflow realtime pipeline (retail_ai_realtime_pipeline). Do not unpause without setting continuous: true in resources/pipeline.yml and checking Free Edition pipeline quota."
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 3 * * ?"
+        timezone_id: "UTC"
+        pause_status: PAUSED
+      tasks:
+        - task_key: run_realtime_pipeline
+          max_retries: 1
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.retail_ai_realtime_pipeline.id}
