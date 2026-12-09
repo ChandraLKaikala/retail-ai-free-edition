@@ -17,7 +17,7 @@
 --   VACUUM permanently deletes Delta data files that are no longer
 --   referenced by the current table version. After VACUUM you cannot
 --   time-travel to, or restore, versions older than the retention
---   threshold. RETAIN 7 DAYS is deliberate (never RETAIN 0 HOURS in
+--   threshold. RETAIN 168 HOURS (7 days) is deliberate (never RETAIN 0 HOURS in
 --   this project): it keeps a week of history for recovery and for
 --   any concurrent readers / long-running queries. Do not lower it.
 --   If a table is being written to by a concurrent job or stream,
@@ -57,26 +57,26 @@ OPTIMIZE workspace.retail_ml.churn_predictions;
 
 -- ----------------------------------------------------------------------------
 -- 2. VACUUM — permanently remove unreferenced data files older than 7 days.
---    WARNING: not undoable (see header). RETAIN 7 DAYS, not 0.
+--    WARNING: not undoable (see header). RETAIN 168 HOURS (7 days), not 0.
 --    Run only after OPTIMIZE, and only when no job/stream is writing
 --    to the table at the same time.
 -- ----------------------------------------------------------------------------
 
-VACUUM workspace.retail_bronze.customers RETAIN 7 DAYS;
-VACUUM workspace.retail_bronze.orders RETAIN 7 DAYS;
-VACUUM workspace.retail_bronze.order_items RETAIN 7 DAYS;
-VACUUM workspace.retail_bronze.products RETAIN 7 DAYS;
+VACUUM workspace.retail_bronze.customers RETAIN 168 HOURS;
+VACUUM workspace.retail_bronze.orders RETAIN 168 HOURS;
+VACUUM workspace.retail_bronze.order_items RETAIN 168 HOURS;
+VACUUM workspace.retail_bronze.products RETAIN 168 HOURS;
 
-VACUUM workspace.retail_silver.fact_orders RETAIN 7 DAYS;
-VACUUM workspace.retail_silver.dim_customers RETAIN 7 DAYS;
+VACUUM workspace.retail_silver.fact_orders RETAIN 168 HOURS;
+VACUUM workspace.retail_silver.dim_customers RETAIN 168 HOURS;
 
-VACUUM workspace.retail_gold.customer_360 RETAIN 7 DAYS;
-VACUUM workspace.retail_gold.product_kpis RETAIN 7 DAYS;
+VACUUM workspace.retail_gold.customer_360 RETAIN 168 HOURS;
+VACUUM workspace.retail_gold.product_kpis RETAIN 168 HOURS;
 -- NOTE: retail_gold.data_quality_kpi is listed in the project brief;
 -- confirm the exact table name in the workspace (e.g. in 03_data_quality_checks.py
 -- output) before running VACUUM on it — VACUUM on a wrong name fails
 -- harmlessly, but do not guess a replacement name.
-VACUUM workspace.retail_gold.data_quality_kpi RETAIN 7 DAYS;
-VACUUM workspace.retail_gold.live_sales_minute RETAIN 7 DAYS;
+VACUUM workspace.retail_gold.data_quality_kpi RETAIN 168 HOURS;
+VACUUM workspace.retail_gold.live_sales_minute RETAIN 168 HOURS;
 
-VACUUM workspace.retail_ml.churn_predictions RETAIN 7 DAYS;
+VACUUM workspace.retail_ml.churn_predictions RETAIN 168 HOURS;
