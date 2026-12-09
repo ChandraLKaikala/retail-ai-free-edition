@@ -701,3 +701,23 @@ def test_setup_preserves_pipeline_run_history():
     setup = (ROOT / "RetailAI_EndToEnd_Lakehouse" / "00_setup.py").read_text()
     assert "CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.pipeline_runs" in setup
     assert "CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs" not in setup
+
+
+def test_snapshot_churn_selection_does_not_read_test_partition():
+    tree = ast.parse((NB_DIR / "04_ml_training.py").read_text(encoding="utf-8"))
+    candidate_loop = next(
+        node for node in tree.body
+        if isinstance(node, ast.For) and isinstance(node.iter, ast.Name)
+        and node.iter.id == "models_to_compare"
+    )
+    candidate_names = {node.id for node in ast.walk(candidate_loop) if isinstance(node, ast.Name)}
+    assert "validation" in candidate_names
+    assert "test" not in candidate_names
+    held_out_evaluations = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id == "churn_metrics" and len(node.args) == 2
+        and isinstance(node.args[1], ast.Name) and node.args[1].id == "test"
+    ]
+    assert len(held_out_evaluations) == 1
+    assert held_out_evaluations[0].lineno > candidate_loop.end_lineno

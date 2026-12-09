@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 04 · Machine Learning + MLflow — Free Edition E2E v4.0
-# MAGIC Trains demonstration churn, segmentation, and anomaly models with preprocessing packaged inside each sklearn Pipeline. The notebook uses a per-user MLflow experiment by default, avoiding a dependency on shared workspace folders. The demand output is a deterministic 90-day daily-average baseline; it is not presented as a calibrated forecasting model.
+# MAGIC Classifies synthetic snapshot churn labels and trains demonstration segmentation and anomaly models with preprocessing packaged inside each sklearn Pipeline. The notebook uses a per-user MLflow experiment by default, avoiding a dependency on shared workspace folders. The demand output is a deterministic 90-day daily-average baseline; it is not presented as a calibrated forecasting model.
 
 # COMMAND ----------
 
@@ -68,7 +68,7 @@ print(f"Catalog={CAT} | Run={RUN_ID} | MLflow={mlflow.__version__}")
 
 # COMMAND ----------
 
-# DBTITLE 1,Churn Features (No Leakage)
+# DBTITLE 1,Snapshot Churn Features and Evaluation Splits
 _sql = f"""
 SELECT c.customer_id,
        COALESCE(c.tenure_days,0) as tenure_days,
@@ -84,23 +84,34 @@ SELECT c.customer_id,
 FROM {CAT}.retail_gold.customer_360 c
 JOIN {CAT}.retail_silver.dim_customers dc ON c.customer_id=dc.customer_id
 """
-pdf = spark.sql(_sql).toPandas().fillna(0)
-n_classes = pdf['churn_label'].nunique()
-print(f"Features: {len(pdf)} rows | churn rate: {pdf['churn_label'].mean():.2%} | classes: {n_classes}")
+pdf = spark.sql(_sql).toPandas()
+if pdf["customer_id"].isna().any() or pdf["customer_id"].duplicated().any():
+    raise ValueError("Churn evaluation requires one non-null row per customer.")
+pdf = pdf.fillna(0)
+print(f"Features: {len(pdf)} rows | snapshot churn label rate: {pdf['churn_label'].mean():.2%}")
 
-# CRITICAL FIX: Remove days_since_last_order from features (it leaks the churn label definition)
-# Churn label uses days_since_last_order threshold, so it cannot also be a feature
+# Recency is part of the label definition. Keep it out of the churn feature set.
 FEAT = ["tenure_days","total_orders","total_revenue","avg_order_value","loyalty_points","segment_score"]
-X = pdf[FEAT]
-y = pdf["churn_label"].values
 
-# Customer-ID-ordered holdout (not a true time split): sort by customer_id as proxy for registration order
-# A true time split needs an observation window (e.g., behavior through 2025-12) and a later outcome window (2026-01+); customer_id order is not a time order.
-pdf_sorted = pdf.sort_values("customer_id").reset_index(drop=True)
-split_idx = int(len(pdf_sorted) * 0.8)
-X_train, X_test = pdf_sorted[FEAT].iloc[:split_idx], pdf_sorted[FEAT].iloc[split_idx:]
-y_train, y_test = pdf_sorted["churn_label"].iloc[:split_idx].values, pdf_sorted["churn_label"].iloc[split_idx:].values
-print(f"Customer-ID-ordered holdout: train={len(X_train)}, test={len(X_test)}")
+def split_snapshot_customers(customers):
+    """Split unique customers into disjoint, stratified train, validation and test sets."""
+    ordered = customers.sort_values("customer_id").reset_index(drop=True)
+    labels = ordered["churn_label"]
+    counts = labels.value_counts()
+    if set(counts.index) != {0, 1} or counts.min() < 5:
+        raise ValueError("Snapshot churn evaluation requires at least five customers per binary label.")
+    train, held_out = train_test_split(
+        ordered, test_size=0.4, random_state=42, stratify=labels,
+    )
+    validation, test = train_test_split(
+        held_out, test_size=0.5, random_state=42, stratify=held_out["churn_label"],
+    )
+    return train, validation, test
+
+# Features and labels describe the same snapshot. This holdout evaluates
+# classification of synthetic labels, not prediction of future churn.
+train, validation, test = split_snapshot_customers(pdf)
+print(f"Snapshot evaluation: train={len(train)}, validation={len(validation)}, test={len(test)}")
 
 # COMMAND ----------
 
@@ -116,39 +127,50 @@ models_to_compare = [
     ("Gradient Boosting", Pipeline([("model", GradientBoostingClassifier(n_estimators=100, max_depth=5, learning_rate=0.1, random_state=42))]))
 ]
 
-best_model, best_f1, best_run_id = None, 0.0, None
-model_results = []
+def churn_metrics(model, sample):
+    features = sample[FEAT]
+    labels = sample["churn_label"]
+    probabilities = positive_class_probability(model, features)
+    predictions = model.predict(features)
+    return {
+        "accuracy": accuracy_score(labels, predictions),
+        "roc_auc": roc_auc_score(labels, probabilities),
+        "pr_auc": average_precision_score(labels, probabilities),
+        "precision": precision_score(labels, predictions, zero_division=0),
+        "recall": recall_score(labels, predictions, zero_division=0),
+        "f1": f1_score(labels, predictions, zero_division=0),
+    }
 
+
+best_model, best_name, best_f1 = None, None, -1.0
 for model_name, pipeline in models_to_compare:
-    with mlflow.start_run(run_name=f"churn_{model_name.replace(' ','_').lower()}_v4") as run:
-        pipeline.fit(X_train, y_train)
-        y_prob = positive_class_probability(pipeline, X_test)
-        y_pred = pipeline.predict(X_test)
-
-        # Comprehensive metrics
-        acc = accuracy_score(y_test, y_pred)
-        auc = roc_auc_score(y_test, y_prob) if len(np.unique(y_test)) > 1 else 0.0
-        pr_auc = average_precision_score(y_test, y_prob) if len(np.unique(y_test)) > 1 else 0.0
-        precision = precision_score(y_test, y_pred, zero_division=0)
-        recall = recall_score(y_test, y_pred, zero_division=0)
-        f1 = f1_score(y_test, y_pred, zero_division=0)
-
-        mlflow.log_params({"model_type": model_name, "feature_count": len(FEAT), "train_size": len(X_train), "test_size": len(X_test)})
-        mlflow.log_metrics({
-            "accuracy": round(acc, 4), "roc_auc": round(auc, 4), "pr_auc": round(pr_auc, 4),
-            "precision": round(precision, 4), "recall": round(recall, 4), "f1_score": round(f1, 4)
+    with mlflow.start_run(run_name=f"churn_{model_name.replace(' ','_').lower()}_validation"):
+        pipeline.fit(train[FEAT], train["churn_label"])
+        scores = churn_metrics(pipeline, validation)
+        mlflow.log_params({
+            "model_type": model_name, "evaluation_scope": "synthetic_snapshot",
+            "feature_count": len(FEAT), "train_size": len(train), "validation_size": len(validation),
         })
-        log_sklearn_model(pipeline, "churn_pipeline", X_test.head(3))
+        mlflow.log_metrics({f"validation_{name}": value for name, value in scores.items()})
+        print(f"{model_name}: validation F1={scores['f1']:.4f} | PR-AUC={scores['pr_auc']:.4f}")
+        if scores["f1"] > best_f1:
+            best_model, best_name, best_f1 = pipeline, model_name, scores["f1"]
 
-        model_results.append({"model": model_name, "f1": f1, "pr_auc": pr_auc, "roc_auc": auc, "precision": precision, "recall": recall})
-        print(f"{model_name}: F1={f1:.4f} | PR-AUC={pr_auc:.4f} | ROC-AUC={auc:.4f} | Precision={precision:.4f} | Recall={recall:.4f}")
-
-        if f1 > best_f1:
-            best_f1, best_model, best_run_id = f1, pipeline, run.info.run_id
-
-# Select best model based on F1 score
+# Evaluate the selected model once using customers held out of selection and fitting.
+development = pd.concat([train, validation])
 churn_pipeline = best_model
-print(f"\n✓ Best model selected based on F1 score: {[r['model'] for r in model_results if r['f1'] == best_f1][0]} (F1={best_f1:.4f})")
+with mlflow.start_run(run_name="churn_snapshot_selected_model"):
+    churn_pipeline.fit(development[FEAT], development["churn_label"])
+    test_scores = churn_metrics(churn_pipeline, test)
+    mlflow.log_params({
+        "model_type": best_name, "evaluation_scope": "synthetic_snapshot",
+        "feature_count": len(FEAT), "fit_size": len(development), "test_size": len(test),
+    })
+    mlflow.log_metrics({f"test_{name}": value for name, value in test_scores.items()})
+    best_model_uri = log_sklearn_model(
+        churn_pipeline, "churn_pipeline", development[FEAT].head(3)
+    ).model_uri
+print(f"Selected {best_name} (validation F1={best_f1:.4f}); held-out snapshot F1={test_scores['f1']:.4f}")
 
 # COMMAND ----------
 
@@ -248,7 +270,7 @@ seg_udf = udf(lambda x: SEG.get(int(x),"Unknown"), StringType())
  .saveAsTable(f"{CAT}.retail_ml.customer_segments"))
 print(f"customer_segments: {spark.table(f'{CAT}.retail_ml.customer_segments').count()}")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.customer_segments IS 'KMeans customer segmentation: segment_id and label per customer'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.churn_predictions IS 'Churn model predictions: probability, predicted label, actual label, cluster, and anomaly flag per customer'")
+spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.churn_predictions IS 'Synthetic snapshot churn classification: probability, predicted label, source-derived label, cluster and anomaly flag per customer'")
 
 # COMMAND ----------
 
@@ -310,9 +332,8 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_monitoring.anomaly_events IS 'Top 500 
 
 # Register trained models in the Unity Catalog Model Registry using captured run IDs
 try:
-    if best_run_id:
-        mlflow.register_model(f"runs:/{best_run_id}/churn_pipeline", f"{CAT}.retail_ml.churn_model")
-        print(f"✓ Churn model registered to {CAT}.retail_ml.churn_model (run: {best_run_id[:8]})")
+    mlflow.register_model(best_model_uri, f"{CAT}.retail_ml.churn_model")
+    print(f"✓ Snapshot churn model registered to {CAT}.retail_ml.churn_model")
     if segmentation_run_id:
         mlflow.register_model(f"runs:/{segmentation_run_id}/segmentation_pipeline", f"{CAT}.retail_ml.segmentation_model")
         print(f"✓ Segmentation model registered to {CAT}.retail_ml.segmentation_model (run: {segmentation_run_id[:8]})")
