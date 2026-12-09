@@ -110,7 +110,7 @@ def metrics():
     # Validation summary
     rows = run_sql(f"""
         SELECT status, COUNT(*) AS count
-        FROM {CATALOG}.retail_monitoring.validation_results
+        FROM {CATALOG}.retail_monitoring.validation_results_latest
         GROUP BY status
     """)
     if rows and "error" not in rows[0]:
@@ -199,7 +199,7 @@ QUERIES = {
     """,
     "validation": f"""
         SELECT check_name, category, status, actual_value, expected_value
-        FROM {CATALOG}.retail_monitoring.validation_results
+        FROM {CATALOG}.retail_monitoring.validation_results_latest
         WHERE status != 'PASS' ORDER BY category, check_name LIMIT 15
     """,
     "streaming": f"""
@@ -391,7 +391,7 @@ HTML = '''
       <li><code>workspace.retail_ml.anomaly_scores</code> — Anomaly detection</li>
       <li><code>workspace.retail_quality.quality_results</code> — DQ check results</li>
       <li><code>workspace.retail_monitoring.pipeline_runs</code> — Pipeline audit</li>
-      <li><code>workspace.retail_monitoring.validation_results</code> — Validation checks</li>
+      <li><code>workspace.retail_monitoring.validation_results_latest</code> — Validation checks</li>
       <li><code>workspace.retail_monitoring.streaming_metrics</code> — Streaming health</li>
     </ul>
   </div>
