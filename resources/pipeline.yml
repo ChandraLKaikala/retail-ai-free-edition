@@ -3,10 +3,8 @@
 #
 # Free Edition notes:
 #   - Serverless only (serverless: true, no cluster / node configuration).
-#   - Triggered only (continuous: false). The pipeline runs when it is
-#     triggered — e.g. by the paused retail_ai_continuous_pipeline_job in
-#     resources/job.yml, or manually — and then stops. It is NOT a
-#     continuously running stream.
+#   - Triggered only (continuous: false). Start an update directly in
+#     Databricks Jobs & Pipelines or with the bundle CLI.
 #   - This is the repo's only Lakeflow pipeline: 1 active pipeline per
 #     pipeline type, inside the Free Edition limit.
 #   - 06B_lakeflow_pipeline_source.py must NOT be run as a normal notebook:
@@ -43,8 +41,3 @@ resources:
       #     quality-filtered realtime order facts.
       #   - live_sales_minute_pipeline: Gold materialized view,
       #     minute/channel realtime sales KPIs.
-      #
-      # To make this pipeline continuous instead of triggered-only, set
-      # continuous: true above AND unpause retail_ai_continuous_pipeline_job
-      # in resources/job.yml — and first confirm Free Edition quota allows
-      # a continuously running pipeline. Triggered-only is the default.

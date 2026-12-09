@@ -117,22 +117,3 @@ resources:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/09_maintenance.py
             base_parameters:
               catalog: ${var.target_catalog}
-
-    # Keep the resource key and name stable for the existing deployment.
-    # Each job run requests one triggered pipeline update. The schedule is
-    # paused on Free Edition so this refresh remains on demand by default.
-    retail_ai_continuous_pipeline_job:
-      name: retail_ai_continuous_pipeline_job
-      description: "Runs one triggered Lakeflow realtime pipeline update. The schedule is paused for Free Edition."
-      max_concurrent_runs: 1
-      queue:
-        enabled: true
-      schedule:
-        quartz_cron_expression: "0 0 3 * * ?"
-        timezone_id: "UTC"
-        pause_status: PAUSED
-      tasks:
-        - task_key: run_realtime_pipeline
-          max_retries: 1
-          pipeline_task:
-            pipeline_id: ${resources.pipelines.retail_ai_realtime_pipeline.id}

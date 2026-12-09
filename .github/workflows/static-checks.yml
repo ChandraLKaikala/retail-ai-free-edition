@@ -76,7 +76,6 @@ jobs:
               sys.exit("Unexpected Databricks deployment plan version.")
           existing = {
               "resources.jobs.retail_ai_e2e_job",
-              "resources.jobs.retail_ai_continuous_pipeline_job",
               "resources.pipelines.retail_ai_realtime_pipeline",
           }
           for resource, entry in sorted((plan.get("plan") or {}).items()):
