@@ -189,6 +189,98 @@ def test_bundle_and_job_contract():
     )
 
 
+def test_bundle_file_paths_resolve_like_the_validator():
+    """Every bundle file reference must resolve the way DAB validates it.
+
+    Live failure 2026-12-09 (free target):
+    "Error: notebook resources/RetailAI_EndToEnd_Lakehouse/
+    01_bronze_ingestion.py not found". The DAB validator resolves a
+    notebook/library path relative to the YAML file that declares it
+    (resources/), NOT relative to the bundle root. A path written as
+    "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py" in
+    resources/job.yml therefore looks for
+    resources/RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py, which
+    does not exist. The fix — same pattern as JohnSnowDatabricks
+    resources/job.yml (../src/...) — is to write the paths as
+    "../RetailAI_EndToEnd_Lakehouse/<notebook>.py".
+
+    This test resolves every notebook_task notebook_path in
+    resources/job.yml and every notebook library path in
+    resources/pipeline.yml exactly that way (from resources/) and
+    requires the target to be a real file inside the repo, and also
+    requires the bundle-root-relative form of the path to exist.
+    """
+    resources_dir = ROOT / "resources"
+
+    def check_declared_path(declared, where):
+        # A declared path must escape resources/ with ../ (or be an
+        # absolute workspace path); a bare repo-relative path would be
+        # resolved under resources/ by the validator and fail.
+        assert declared.startswith("../") or declared.startswith("/Workspace/"), (
+            f"{where}: path {declared!r} must start with '../' (resolved "
+            "from resources/, like JohnSnow's ../src/...) — a bare "
+            "repo-relative path makes bundle validate look under "
+            "resources/ and fail"
+        )
+        # Resolve exactly as the validator does: from the declaring file.
+        resolved = (resources_dir / declared).resolve()
+        assert resolved.is_file(), (
+            f"{where}: path {declared!r} resolves (from resources/) to "
+            f"{resolved}, which is not a file"
+        )
+        # The resolved file must live inside this repo, never under
+        # resources/ (the original bug) and never outside the repo.
+        assert str(resolved).startswith(str(ROOT.resolve())), (
+            f"{where}: path {declared!r} resolves outside the repo: {resolved}"
+        )
+        assert "resources" not in resolved.relative_to(ROOT.resolve()).parts, (
+            f"{where}: path {declared!r} resolves under resources/ "
+            f"({resolved}) — the file must live at the bundle root"
+        )
+        # The bundle-root-relative form must exist too.
+        root_relative = declared[3:] if declared.startswith("../") else declared
+        assert (ROOT / root_relative).is_file(), (
+            f"{where}: bundle-root-relative path {root_relative!r} "
+            "does not exist"
+        )
+
+    job_doc = load_yaml(resources_dir / "job.yml")
+    jobs = job_doc.get("resources", {}).get("jobs", {})
+    notebook_paths = []
+    for job_name, job in jobs.items():
+        for task in job.get("tasks", []):
+            declared = (task.get("notebook_task") or {}).get("notebook_path")
+            if declared:
+                notebook_paths.append((job_name, task.get("task_key"), declared))
+                check_declared_path(
+                    declared,
+                    f"resources/job.yml job {job_name!r} task "
+                    f"{task.get('task_key')!r}",
+                )
+    # All 9 E2E notebook tasks must be covered (no silent omission).
+    assert len(notebook_paths) == 9, (
+        "resources/job.yml: expected 9 notebook_task paths (the E2E job); "
+        f"found {len(notebook_paths)}: {notebook_paths}"
+    )
+
+    pipe_doc = load_yaml(resources_dir / "pipeline.yml")
+    pipelines = pipe_doc.get("resources", {}).get("pipelines", {})
+    library_paths = []
+    for pipe_name, pipe in pipelines.items():
+        for library in pipe.get("libraries", []):
+            declared = (library.get("notebook") or {}).get("path")
+            if declared:
+                library_paths.append((pipe_name, declared))
+                check_declared_path(
+                    declared,
+                    f"resources/pipeline.yml pipeline {pipe_name!r}",
+                )
+    assert len(library_paths) == 1, (
+        "resources/pipeline.yml: expected exactly 1 notebook library "
+        f"(06B source); found {library_paths}"
+    )
+
+
 def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
     pipe_doc = load_yaml(ROOT / "resources" / "pipeline.yml")
     assert_no_cluster_config(pipe_doc, "resources/pipeline.yml")
@@ -491,7 +583,7 @@ def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
     maintenance = tasks[-1]
     assert maintenance["task_key"] == "maintenance"
     assert (maintenance.get("notebook_task") or {}).get("notebook_path") == (
-        "RetailAI_EndToEnd_Lakehouse/09_maintenance.py"
+        "../RetailAI_EndToEnd_Lakehouse/09_maintenance.py"
     ), "maintenance task must run the 09_maintenance notebook"
     assert maintenance.get("max_retries") == 0, (
         "maintenance task must not retry (a retried VACUUM pass is not "

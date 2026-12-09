@@ -29,8 +29,12 @@ resources:
       configuration:
         retail.source_catalog: ${var.target_catalog}
       libraries:
+        # Path is relative to THIS file (resources/), not the bundle
+        # root — same ../ rule as resources/job.yml. Without it, bundle
+        # validate looks for resources/RetailAI_EndToEnd_Lakehouse/... and
+        # fails (2026-12-09 live failure on the free target).
         - notebook:
-            path: RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py
+            path: ../RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py
       # Pipeline contents (defined in 06B_lakeflow_pipeline_source.py):
       #   - orders_bronze_stream: streaming Bronze table, Auto Loader
       #     (cloudFiles, JSON) from the Unity Catalog Volume landing
