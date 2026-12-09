@@ -14,6 +14,17 @@
 #     notebooks read it with dbutils.widgets.text("catalog", ...).
 #     ${var.target_catalog} (default: workspace) is passed through as
 #     that `catalog` parameter.
+#   - Notebook paths are relative to THIS file (resources/), NOT to the
+#     bundle root: the DAB validator resolves them from the declaring
+#     file's directory, so they are written as
+#     ../RetailAI_EndToEnd_Lakehouse/<notebook>.py — the same pattern as
+#     JohnSnowDatabricks resources/job.yml (../src/...). Without the
+#     ../ prefix, `databricks bundle validate` fails with
+#     "notebook resources/RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
+#     not found" (seen live 2026-12-09 on the free target), because the
+#     validator looks for the notebook under resources/ where it does
+#     not exist. tests/test_contract.py pins this (see
+#     test_bundle_file_paths_resolve_like_the_validator).
 
 resources:
   jobs:
@@ -33,7 +44,7 @@ resources:
         - task_key: setup
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/00_setup.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/00_setup.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: bronze_ingestion
@@ -41,7 +52,7 @@ resources:
             - task_key: setup
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: silver_gold_pipeline
@@ -49,7 +60,7 @@ resources:
             - task_key: bronze_ingestion
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: data_quality_checks
@@ -57,7 +68,7 @@ resources:
             - task_key: silver_gold_pipeline
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: ml_training
@@ -65,7 +76,7 @@ resources:
             - task_key: data_quality_checks
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/04_ml_training.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/04_ml_training.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: genai_agent
@@ -73,7 +84,7 @@ resources:
             - task_key: ml_training
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/05_genai_agent.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/05_genai_agent.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: realtime_streaming
@@ -81,7 +92,7 @@ resources:
             - task_key: genai_agent
           max_retries: 1
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: runtime_validation
@@ -89,7 +100,7 @@ resources:
             - task_key: realtime_streaming
           max_retries: 0
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
             base_parameters:
               catalog: ${var.target_catalog}
         # 9th task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
@@ -101,7 +112,7 @@ resources:
             - task_key: runtime_validation
           max_retries: 0
           notebook_task:
-            notebook_path: RetailAI_EndToEnd_Lakehouse/09_maintenance.py
+            notebook_path: ../RetailAI_EndToEnd_Lakehouse/09_maintenance.py
             base_parameters:
               catalog: ${var.target_catalog}
 
