@@ -1,0 +1,492 @@
+import os
+import json
+from functools import lru_cache
+from flask import Flask, request, jsonify
+from databricks.sdk import WorkspaceClient
+
+app = Flask(__name__)
+w = WorkspaceClient()
+
+CATALOG = os.environ.get("RETAIL_CATALOG", "workspace")
+
+
+@lru_cache(maxsize=1)
+def warehouse_id():
+    configured = os.getenv("DATABRICKS_WAREHOUSE_ID")
+    if configured:
+        return configured
+    warehouses = [warehouse.id for warehouse in w.warehouses.list() if warehouse.id]
+    if len(warehouses) != 1:
+        raise RuntimeError("Configure DATABRICKS_WAREHOUSE_ID for the Retail app.")
+    return warehouses[0]
+
+
+def run_sql(sql):
+    """Execute a predefined read-only SQL statement and return named rows."""
+    try:
+        response = w.statement_execution.execute_statement(
+            warehouse_id=warehouse_id(),
+            statement=sql,
+            catalog=CATALOG,
+            wait_timeout="50s",
+            on_wait_timeout="CANCEL",
+        )
+        state = getattr(response.status.state, "value", response.status.state)
+        if state != "SUCCEEDED":
+            app.logger.warning("Retail SQL ended in state %s: %s", state, response.status.error)
+            return [{"error": "The Retail data query did not complete."}]
+        columns = [column.name for column in response.manifest.schema.columns]
+        return [dict(zip(columns, row)) for row in (response.result.data_array or [])]
+    except Exception:
+        app.logger.exception("Retail data query failed")
+        return [{"error": "Retail data is unavailable. Check the app logs."}]
+
+
+# ---------- Dashboard Metrics ----------
+
+@app.route("/api/metrics")
+def metrics():
+    result = {}
+
+    # Total revenue
+    rows = run_sql(f"""
+        SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
+               SUM(total_orders) AS total_orders,
+               ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_order_value
+        FROM {CATALOG}.retail_gold.daily_sales_summary
+    """)
+    if rows and "error" not in rows[0]:
+        result["revenue"] = rows[0]
+
+    # Customer count and KPIs
+    rows = run_sql(f"""
+        SELECT COUNT(*) AS customer_count,
+               ROUND(AVG(total_revenue), 2) AS avg_revenue,
+               ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_aov,
+               SUM(total_orders) AS total_orders
+        FROM {CATALOG}.retail_gold.customer_kpis
+    """)
+    if rows and "error" not in rows[0]:
+        result["customers"] = rows[0]
+
+    # DQ pass rate
+    rows = run_sql(f"""
+        SELECT overall_pass_rate_pct, total_rules, total_passed, total_failed
+        FROM {CATALOG}.retail_gold.data_quality_kpi
+        ORDER BY report_date DESC LIMIT 1
+    """)
+    if rows and "error" not in rows[0]:
+        result["quality"] = rows[0]
+
+    # Anomaly KPI
+    rows = run_sql(f"""
+        SELECT anomaly_count, anomaly_rate_pct, total_scored
+        FROM {CATALOG}.retail_gold.anomaly_kpi
+        ORDER BY report_date DESC LIMIT 1
+    """)
+    if rows and "error" not in rows[0]:
+        result["anomaly"] = rows[0]
+
+    # Churn stats
+    rows = run_sql(f"""
+        SELECT SUM(churn_predicted) AS churn_count,
+               COUNT(*) AS total_customers,
+               ROUND(SUM(churn_predicted)*100.0/COUNT(*), 2) AS churn_rate_pct
+        FROM {CATALOG}.retail_ml.churn_predictions
+    """)
+    if rows and "error" not in rows[0]:
+        result["churn"] = rows[0]
+
+    # Pipeline runs (latest)
+    rows = run_sql(f"""
+        SELECT notebook, status, start_time, end_time
+        FROM {CATALOG}.retail_monitoring.pipeline_runs
+        ORDER BY start_time DESC LIMIT 5
+    """)
+    if rows and "error" not in rows[0]:
+        result["pipeline_runs"] = rows
+
+    # Validation summary
+    rows = run_sql(f"""
+        SELECT status, COUNT(*) AS count
+        FROM {CATALOG}.retail_monitoring.validation_results
+        GROUP BY status
+    """)
+    if rows and "error" not in rows[0]:
+        result["validation"] = rows
+
+    # Segment distribution
+    rows = run_sql(f"""
+        SELECT segment_label, COUNT(*) AS count
+        FROM {CATALOG}.retail_ml.customer_segments
+        GROUP BY segment_label
+        ORDER BY count DESC
+    """)
+    if rows and "error" not in rows[0]:
+        result["segments"] = rows
+
+    # Recent sales by channel
+    rows = run_sql(f"""
+        SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders
+        FROM {CATALOG}.retail_gold.daily_sales_summary
+        GROUP BY channel
+        ORDER BY revenue DESC
+    """)
+    if rows and "error" not in rows[0]:
+        result["channels"] = rows
+
+    if not result:
+        return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
+    return jsonify(result)
+
+
+# ---------- Chat Agent ----------
+
+ROUTING = {
+    "revenue": ["revenue", "sales", "money", "income", "gross"],
+    "customers": ["customer", "customers", "client", "clients"],
+    "quality": ["quality", "dq", "rule", "rules", "pass rate", "fail"],
+    "anomaly": ["anomaly", "anomalies", "outlier", "unusual", "fraud"],
+    "churn": ["churn", "attrition", "retention", "leaving"],
+    "segment": ["segment", "segmentation", "cluster", "group"],
+    "status": ["status", "pipeline", "run", "running", "executed"],
+    "validation": ["validation", "validate", "check", "checks", "verify"],
+    "streaming": ["streaming", "realtime", "real-time", "stream", "live"],
+    "products": ["product", "products", "inventory", "stock"],
+    "stores": ["store", "stores", "location", "locations"],
+}
+
+QUERIES = {
+    "revenue": f"""
+        SELECT channel,
+               ROUND(SUM(total_revenue), 2) AS revenue,
+               SUM(total_orders) AS orders,
+               ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS aov
+        FROM {CATALOG}.retail_gold.daily_sales_summary
+        GROUP BY channel ORDER BY revenue DESC
+    """,
+    "customers": f"""
+        SELECT full_name, customer_segment, total_revenue, total_orders, avg_order_value
+        FROM {CATALOG}.retail_gold.customer_kpis
+        ORDER BY total_revenue DESC LIMIT 10
+    """,
+    "quality": f"""
+        SELECT rule_id, dataset, severity, status, failed_records, failure_pct
+        FROM {CATALOG}.retail_quality.quality_results
+        WHERE status != 'PASS' ORDER BY severity, failure_pct DESC LIMIT 10
+    """,
+    "anomaly": f"""
+        SELECT COUNT(*) AS total_anomalies,
+               ROUND(AVG(anomaly_score_raw), 4) AS avg_score
+        FROM {CATALOG}.retail_ml.anomaly_scores WHERE is_anomaly = 1
+    """,
+    "churn": f"""
+        SELECT churn_predicted, COUNT(*) AS count,
+               ROUND(AVG(churn_probability), 4) AS avg_probability
+        FROM {CATALOG}.retail_ml.churn_predictions
+        GROUP BY churn_predicted ORDER BY churn_predicted DESC
+    """,
+    "segment": f"""
+        SELECT segment_label, COUNT(*) AS count
+        FROM {CATALOG}.retail_ml.customer_segments
+        GROUP BY segment_label ORDER BY count DESC
+    """,
+    "status": f"""
+        SELECT notebook, status, start_time, end_time, error_message
+        FROM {CATALOG}.retail_monitoring.pipeline_runs
+        ORDER BY start_time DESC LIMIT 5
+    """,
+    "validation": f"""
+        SELECT check_name, category, status, actual_value, expected_value
+        FROM {CATALOG}.retail_monitoring.validation_results
+        WHERE status != 'PASS' ORDER BY category, check_name LIMIT 15
+    """,
+    "streaming": f"""
+        SELECT stream_name, microbatch_id, input_rows, processing_ms, status
+        FROM {CATALOG}.retail_monitoring.streaming_metrics
+        ORDER BY microbatch_id DESC LIMIT 10
+    """,
+    "products": f"""
+        SELECT product_name, total_revenue AS gross_sales, approved_refunds AS refunds, avg_review_rating AS rating_avg
+        FROM {CATALOG}.retail_gold.product_kpis
+        ORDER BY gross_sales DESC LIMIT 10
+    """,
+    "stores": f"""
+        SELECT store_name, total_revenue, total_orders
+        FROM {CATALOG}.retail_gold.store_performance
+        ORDER BY total_revenue DESC LIMIT 10
+    """,
+}
+
+AGENT_DESCRIPTIONS = {
+    "revenue": "Revenue & Sales Analytics",
+    "customers": "Customer Insights",
+    "quality": "Data Quality Agent",
+    "anomaly": "Anomaly Detection Agent",
+    "churn": "Churn Analysis Agent",
+    "segment": "Customer Segmentation Agent",
+    "status": "Pipeline Status Agent",
+    "validation": "Runtime Validation Agent",
+    "streaming": "Streaming Metrics Agent",
+    "products": "Product Performance Agent",
+    "stores": "Store Performance Agent",
+}
+
+
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    data = request.json or {}
+    user_query = (data.get("message") or "").strip().lower()
+    if not user_query:
+        return jsonify({"response": "Please ask a question about your retail data."})
+
+    # Help
+    if any(k in user_query for k in ["help", "what can you", "capabilities"]):
+        return jsonify({
+            "response": "I can answer questions about:\n"
+                       "• Revenue and sales by channel\n"
+                       "• Customer KPIs and top customers\n"
+                       "• Data quality results and pass rate\n"
+                       "• Anomaly detection results\n"
+                       "• Churn predictions and rates\n"
+                       "• Customer segmentation\n"
+                       "• Pipeline run status\n"
+                       "• Runtime validation results\n"
+                       "• Real-time streaming metrics\n"
+                       "• Product performance\n"
+                       "• Store performance\n"
+                       "\nTry: 'What is total revenue?' or 'Show me anomalies' or 'Pipeline status'"
+        })
+
+    # Route to the right agent
+    matched = None
+    for agent, keywords in ROUTING.items():
+        if any(kw in user_query for kw in keywords):
+            matched = agent
+            break
+
+    if not matched:
+        return jsonify({
+            "response": "I couldn't route your query to a specific agent. Try asking about revenue, customers, quality, anomalies, churn, segments, pipeline status, validation, streaming, products, or stores."
+        })
+
+    sql = QUERIES.get(matched)
+    if not sql:
+        return jsonify({"response": f"Agent '{matched}' has no query defined."})
+
+    rows = run_sql(sql)
+    if not rows:
+        return jsonify({"response": f"No data found. Make sure the E2E job has been run to populate {CATALOG}.{matched} tables."})
+
+    if rows and "error" in rows[0]:
+        return jsonify({"response": f"Query error: {rows[0]['error']}"})
+
+    # Format response
+    agent_name = AGENT_DESCRIPTIONS.get(matched, matched)
+    response_lines = [f"**{agent_name}**"]
+    if not rows:
+        response_lines.append("No results found.")
+    else:
+        cols = list(rows[0].keys())
+        response_lines.append("| " + " | ".join(cols) + " |")
+        response_lines.append("| " + " | ".join(["---"] * len(cols)) + " |")
+        for row in rows[:15]:
+            vals = []
+            for c in cols:
+                v = row.get(c)
+                if v is not None:
+                    vals.append(str(v))
+                else:
+                    vals.append("")
+            response_lines.append("| " + " | ".join(vals) + " |")
+    return jsonify({"response": "\n".join(response_lines)})
+
+
+# ---------- HTML Frontend ----------
+
+HTML = '''
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Retail AI Platform</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; }
+  .header { background: #161b22; padding: 20px; border-bottom: 1px solid #30363d; display: flex; align-items: center; gap: 12px; }
+  .header h1 { font-size: 22px; font-weight: 600; }
+  .header .badge { background: #238636; color: white; padding: 3px 10px; border-radius: 12px; font-size: 12px; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  .section-title { font-size: 18px; font-weight: 600; margin: 24px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
+  .card .label { font-size: 12px; color: #8b949e; text-transform: uppercase; margin-bottom: 6px; }
+  .card .value { font-size: 28px; font-weight: 700; }
+  .card .sub { font-size: 13px; color: #8b949e; margin-top: 4px; }
+  .chat-container { background: #161b22; border: 1px solid #30363d; border-radius: 8px; height: 500px; display: flex; flex-direction: column; }
+  .chat-messages { flex: 1; overflow-y: auto; padding: 16px; }
+  .msg { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; max-width: 80%; }
+  .msg.user { background: #1f6feb; margin-left: auto; }
+  .msg.bot { background: #21262d; }
+  .msg pre { white-space: pre-wrap; font-size: 13px; margin-top: 4px; }
+  .chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #30363d; }
+  .chat-input input { flex: 1; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
+  .chat-input button { background: #238636; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .chat-input button:hover { background: #2ea043; }
+  .chat-input button:disabled { background: #30363d; cursor: not-allowed; }
+  .table-list { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+  .table-list h3 { font-size: 15px; margin-bottom: 8px; }
+  .table-list ul { list-style: none; }
+  .table-list li { padding: 4px 0; font-size: 13px; color: #8b949e; }
+  .table-list li code { color: #79c0ff; }
+  .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .status-dot.pass { background: #3fb950; }
+  .status-dot.fail { background: #f85149; }
+  .status-dot.skip { background: #d29922; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>RetailHub AI Platform</h1>
+  <span class="badge">Free Edition</span>
+</div>
+<div class="container">
+  <div class="section-title">Dashboard Metrics</div>
+  <div class="grid" id="metrics-grid">
+    <div class="card"><div class="label">Loading...</div></div>
+  </div>
+
+  <div class="section-title">Pipeline Runs</div>
+  <div class="card" id="pipeline-runs"><div class="sub">Loading...</div></div>
+
+  <div class="section-title">Ask the Retail AI Agent</div>
+  <div class="chat-container">
+    <div class="chat-messages" id="chat-messages">
+      <div class="msg bot">
+        <strong>Retail AI Agent</strong>
+        <pre>Ask me about revenue, customers, data quality, anomalies, churn, segments, pipeline status, validation, streaming, products, or stores.</pre>
+      </div>
+    </div>
+    <div class="chat-input">
+      <input type="text" id="chat-input" placeholder="Ask a question..." onkeydown="if(event.key==='Enter')sendChat()" />
+      <button id="chat-btn" onclick="sendChat()">Send</button>
+    </div>
+  </div>
+
+  <div class="section-title">Available Tables</div>
+  <div class="table-list">
+    <h3>Unity Catalog Tables</h3>
+    <ul>
+      <li><code>workspace.retail_gold.daily_sales_summary</code> — Revenue by day and channel</li>
+      <li><code>workspace.retail_gold.customer_kpis</code> — Per-customer KPIs</li>
+      <li><code>workspace.retail_gold.customer_360</code> — Unified customer view</li>
+      <li><code>workspace.retail_gold.data_quality_kpi</code> — DQ pass rate</li>
+      <li><code>workspace.retail_gold.anomaly_kpi</code> — Anomaly rate</li>
+      <li><code>workspace.retail_gold.product_kpis</code> — Product performance</li>
+      <li><code>workspace.retail_gold.store_performance</code> — Store performance</li>
+      <li><code>workspace.retail_ml.churn_predictions</code> — Churn model output</li>
+      <li><code>workspace.retail_ml.customer_segments</code> — Segmentation results</li>
+      <li><code>workspace.retail_ml.anomaly_scores</code> — Anomaly detection</li>
+      <li><code>workspace.retail_quality.quality_results</code> — DQ check results</li>
+      <li><code>workspace.retail_monitoring.pipeline_runs</code> — Pipeline audit</li>
+      <li><code>workspace.retail_monitoring.validation_results</code> — Validation checks</li>
+      <li><code>workspace.retail_monitoring.streaming_metrics</code> — Streaming health</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+async function loadMetrics() {
+  try {
+    const resp = await fetch('/api/metrics');
+    const data = await resp.json();
+    const grid = document.getElementById('metrics-grid');
+    grid.innerHTML = '';
+
+    if (data.revenue) {
+      grid.innerHTML += card('Total Revenue', '$' + (data.revenue.total_revenue || 0).toLocaleString(), (data.revenue.total_orders || 0) + ' orders');
+    }
+    if (data.customers) {
+      grid.innerHTML += card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue || 0).toLocaleString());
+    }
+    if (data.quality) {
+      grid.innerHTML += card('DQ Pass Rate', (data.quality.overall_pass_rate_pct || 0) + '%', (data.quality.total_rules || 0) + ' rules checked');
+    }
+    if (data.anomaly) {
+      grid.innerHTML += card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct || 0) + '% of customers');
+    }
+    if (data.churn) {
+      grid.innerHTML += card('Churn Rate', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' predicted to churn');
+    }
+    if (data.segments) {
+      grid.innerHTML += card('Segments', (data.segments.length || 0), 'customer groups identified');
+    }
+    if (data.channels) {
+      grid.innerHTML += card('Sales Channels', (data.channels.length || 0), data.channels.map(c => c.channel).join(', '));
+    }
+    if (data.validation) {
+      const passed = data.validation.find(v => v.status === 'PASS')?.count || 0;
+      const failed = data.validation.find(v => v.status === 'FAIL')?.count || 0;
+      grid.innerHTML += card('Validation', passed + ' passed', failed + ' failed');
+    }
+
+    // Pipeline runs
+    const prDiv = document.getElementById('pipeline-runs');
+    if (data.pipeline_runs && data.pipeline_runs.length) {
+      prDiv.innerHTML = data.pipeline_runs.map(r =>
+        `<div style="padding:6px 0"><span class="status-dot ${r.status==='SUCCEEDED'?'pass':r.status==='FAILED'?'fail':'skip'}"></span>${r.notebook} — ${r.status} <span style="color:#8b949e;font-size:12px">${r.start_time || ''}</span></div>`
+      ).join('');
+    } else {
+      prDiv.innerHTML = '<div class="sub">No pipeline runs found. Run the E2E job first.</div>';
+    }
+  } catch(e) {
+    document.getElementById('metrics-grid').innerHTML = '<div class="card"><div class="label">Error loading metrics. Make sure the E2E job has been run.</div></div>';
+  }
+}
+
+function card(label, value, sub) {
+  return `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+}
+
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const btn = document.getElementById('chat-btn');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  btn.disabled = true;
+
+  const messages = document.getElementById('chat-messages');
+  messages.innerHTML += `<div class="msg user"><strong>You</strong><pre>${msg}</pre></div>`;
+  messages.scrollTop = messages.scrollHeight;
+
+  try {
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: msg})
+    });
+    const data = await resp.json();
+    messages.innerHTML += `<div class="msg bot"><strong>Retail AI Agent</strong><pre>${data.response}</pre></div>`;
+  } catch(e) {
+    messages.innerHTML += `<div class="msg bot"><strong>Retail AI Agent</strong><pre>Error: ${e.message}</pre></div>`;
+  }
+  messages.scrollTop = messages.scrollHeight;
+  btn.disabled = false;
+}
+
+loadMetrics();
+</script>
+</body>
+</html>
+'''
+
+
+@app.route("/")
+def index():
+    return HTML
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8000)
