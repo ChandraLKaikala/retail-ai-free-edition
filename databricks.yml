@@ -1,0 +1,42 @@
+bundle:
+  name: retail_ai_free_edition
+
+# Databricks Asset Bundle (DAB) for the RetailAI End-to-End Lakehouse.
+#
+# Deploy only after the Muse GitHub App has write access to
+# ChandraLKaikala/retail-ai-free-edition.
+#
+# Free Edition limits respected by this bundle:
+#   - serverless compute only (no job clusters, no custom clusters, no GPU)
+#   - at most 5 concurrent job tasks per account (this job runs sequentially)
+#   - 1 active Lakeflow pipeline per pipeline type (one pipeline defined here)
+#   - 1 SQL warehouse, 2X-Small (maintenance.sql is run manually there)
+#   - Python / PySpark only — no R / Scala, no provisioned model serving
+#   - no schedule is left running: the daily schedule is deployed PAUSED
+
+include:
+  - resources/*.yml
+
+variables:
+  target_catalog:
+    description: Writable catalog for isolated project tables; never the Marketplace catalog
+    default: workspace
+
+targets:
+  dev:
+    default: true
+    mode: development
+    # Deliberately use the standard bundle deployment path OUTSIDE any Git folder.
+    # Keep the Git checkout in /Workspace/Users/<user>/retail-ai-free-edition, while
+    # deployed job artifacts live under /Workspace/Users/<user>/.bundle/.
+    # (Same pattern as ChandraLKaikala/JohnSnowDatabricks.)
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  free:
+    mode: development
+    # Second target for the Free Edition workspace. Also mode: development:
+    # production mode is not used here, and the job schedule is PAUSED in
+    # every target (see resources/job.yml), so nothing runs unattended.
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
