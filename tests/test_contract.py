@@ -1141,3 +1141,19 @@ def test_curated_schema_drift_fails_before_table_mutation():
     with pytest.raises(RuntimeError, match="Reviewed curation schema differs"):
         scope["publish"]("retail_silver.fact_orders", "order_id", source)
     spark.sql.assert_called_once_with(source)
+
+def test_tenure_published_and_profiled_only_when_used_by_the_fitted_model():
+    source = read_notebook("04_ml_training.py")
+    assert 'part.tenure_days.to_numpy() if "tenure_days" in churn.feature_names_in_ else None' in source and "orders_30d long, tenure_days long" in source
+    assert '"tenure_days":"BIGINT"' in source and "tenure_days IS NULL OR tenure_days < 0" in source
+    assert "IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90" in source
+    assert 'profile.write.format("delta").mode("append").option("mergeSchema","true")' in source
+    assert "churn.predict_proba(part[list(churn.feature_names_in_)])" in source
+
+
+def test_new_release_metadata_distinguishes_incumbent_gate_and_final():
+    source = read_notebook("04_ml_training.py")
+    metadata = source[source.index("metadata = {"):source.index("def publish_release")]
+    assert '"incumbent_gate_metrics": incumbent_scores' in metadata
+    assert '"incumbent_final_metrics": report["incumbent_final_metrics"]' in metadata
+    assert "incumbent_test_metrics" not in metadata
