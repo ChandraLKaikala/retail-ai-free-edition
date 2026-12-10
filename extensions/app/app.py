@@ -432,6 +432,15 @@ HTML = '''
 </div>
 
 <script>
+function scoreFreshness(value, now = Date.now()) {
+  // Databricks timestamps without an offset use the SQL warehouse UTC setting.
+  const timestamp = String(value).replace(' ', 'T');
+  const utc = /(?:Z|[+-][0-9][0-9]:[0-9][0-9])$/i.test(timestamp) ? timestamp : timestamp + 'Z';
+  const parsed = Date.parse(utc);
+  if (!Number.isFinite(parsed) || parsed > now + 300000) return 'Freshness unavailable';
+  return now - parsed > 48 * 60 * 60 * 1000 ? 'Stale: more than 48 hours old' : 'Updated within 48 hours';
+}
+
 async function loadMetrics() {
   try {
     const resp = await fetch('/api/metrics');
@@ -459,7 +468,7 @@ async function loadMetrics() {
       grid.append(card('30-day inactivity risk', displayValue(data.churn.churn_rate_pct, '', '%'), displayValue(data.churn.churn_count, '', ' predicted inactive')));
     }
     if (data.scored_at) {
-      grid.append(card('Model scores updated', data.scored_at, 'Source timestamp'));
+      grid.append(card('Model scores updated', data.scored_at, scoreFreshness(data.scored_at)));
     }
     if (data.segments) {
       grid.append(card('Segments', (data.segments.length || 0), 'customer groups identified'));
