@@ -62,6 +62,7 @@ queries=[
 ("ml_unexpected_customers",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions m LEFT ANTI JOIN {CAT}.retail_silver.dim_customers s ON m.customer_id=s.customer_id",0),
 ("null_churn_predictions",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions WHERE churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1",0),
 ("forecast_negative_units",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE predicted_units IS NULL OR predicted_units < 0",0),
+("forecast_empty",f"SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM {CAT}.retail_ml.demand_forecast",0),
 ("forecast_duplicate_products",f"SELECT COUNT(*)-COUNT(DISTINCT product_id) FROM {CAT}.retail_ml.demand_forecast",0),
 ("forecast_missing_products",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_products p LEFT ANTI JOIN {CAT}.retail_ml.demand_forecast f ON p.product_id=f.product_id",0),
 ("forecast_unexpected_products",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast f LEFT ANTI JOIN {CAT}.retail_silver.dim_products p ON p.product_id=f.product_id",0),

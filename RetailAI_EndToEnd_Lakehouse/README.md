@@ -180,7 +180,7 @@ The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/da
 
 ### Runtime Validation
 
-Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage.
+Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage. Forecast validation checks one row per catalog product, a nonempty 30-day forecast, 21 backtest days, a separate 7-day holdout, and a valid forecasting method.
 
 `07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, completed ingestion manifests, referential and financial consistency, data quality, ML coverage, AvailableNow output, and the governed Unity Catalog volume. Core failures fail the task. For manual GenAI and Lakeflow validation, set `validate_optional_paths=true` after running those paths. Results are in `retail_monitoring.validation_results_latest` and `validation_results_history`.
 
