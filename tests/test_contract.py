@@ -1203,10 +1203,15 @@ def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results()
         query(service, "warehouse", "SELECT 1", clock=lambda: now[0], pause=pause)
     assert cancelled == ["fixture"]
     response = SimpleNamespace(statement_id="fixture", status=SimpleNamespace(state="SUCCEEDED"),
-                               manifest=SimpleNamespace(truncated=False),
+                               manifest=SimpleNamespace(truncated=False, total_row_count=1),
                                result=SimpleNamespace(next_chunk_index=1, data_array=[["x"]]))
     service.execute_statement = lambda **kw: response
     with pytest.raises(RuntimeError, match="incomplete"):
         query(service, "warehouse", "SELECT 1")
     response.result.next_chunk_index = None
     assert query(service, "warehouse", "SELECT 1") == [["x"]]
+    response.result.data_array = None
+    with pytest.raises(RuntimeError, match="incomplete"):
+        query(service, "warehouse", "SELECT 1")
+    response.manifest.total_row_count = 0
+    assert query(service, "warehouse", "SELECT 1") == []

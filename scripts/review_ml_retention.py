@@ -24,7 +24,10 @@ def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause
         if (result.manifest is None or result.result is None
                 or result.manifest.truncated or result.result.next_chunk_index is not None):
             raise RuntimeError("Retention reference inventory is incomplete")
-        return result.result.data_array or []
+        rows = result.result.data_array or []
+        if result.manifest.total_row_count != len(rows):
+            raise RuntimeError("Retention reference inventory is incomplete")
+        return rows
     except Exception:
         if state in pending and statement_id:
             try:
