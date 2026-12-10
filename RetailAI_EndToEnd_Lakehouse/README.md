@@ -172,6 +172,8 @@ This approach provides a repeatable streaming demonstration without requiring an
 
 ### Lakeflow Pipeline
 
+The managed pipeline preserves its existing Bronze and Silver event-history tables. Its existing Gold view selects one current event per order, using the same timestamp and event-ID ordering and sales calculation as AvailableNow. Replayed identical events do not increase sales, and an order that changes channel or minute contributes only to its current group. Conflicting payloads for an event ID fail the managed query. Both paths retain the existing cancellation accounting. Use the [read-only parity query](../docs/RETAIL_REALTIME_PARITY.md) after both have processed the same inputs.
+
 Lakeflow applies the same event-field validity rules as the scheduled AvailableNow stream. It drops blank event or order IDs, unsupported channels, nonfinite amounts, negative tax, and records with missing status or source.
 
 `06B_lakeflow_pipeline_source.py` defines the managed Lakeflow implementation:

@@ -1168,8 +1168,14 @@ def test_stream_recovers_after_partial_table_write(failure_table):
         "attempted": 1, "rejected": 0, "malformed": 0, "corrupt": 0, "valid": 1,
         "latest_event": datetime(2026, 12, 1),
     }
+    import runpy
+    sales = runpy.run_path(str(NB_DIR / "retail_realtime_sales.py"))
     metrics = []
     scope = {
+        "EVENT_PAYLOAD_COLUMNS": sales["EVENT_PAYLOAD_COLUMNS"],
+        "AVAILABLE_ORDER_STATE_RANK": sales["order_state_rank"]("b"),
+        "AVAILABLE_ORDER_NET": sales["order_net_revenue"]("c"),
+        "AVAILABLE_MINUTE_FIELDS": sales["minute_sales_fields"]("f"),
         "datetime": datetime, "timezone": timezone, "time": time, "CAT": "workspace",
         "CHECKPOINT_ID": "checkpoint", "F": MagicMock(), "Window": MagicMock(),
         "classify_event_rows": lambda batch: batch,
@@ -1469,7 +1475,9 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     from types import SimpleNamespace
     source = ast.parse(read_notebook("06_realtime_streaming.py"))
     helper = next(node for node in source.body if getattr(node, "name", "") == "verify_event_id_contract")
-    scope = {"CAT": "workspace"}
+    import runpy
+    sales = runpy.run_path(str(NB_DIR / "retail_realtime_sales.py"))
+    scope = {"CAT": "workspace", "EVENT_PAYLOAD_COLUMNS": sales["EVENT_PAYLOAD_COLUMNS"]}
     exec(compile(ast.Module(body=[helper], type_ignores=[]), "<identity>", "exec"), scope)
     check = scope["verify_event_id_contract"]
     for results in (({"event_id": "x"},), (None, {"event_id": "x"})):
@@ -1487,7 +1495,8 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert len(calls) == 2
     notebook = read_notebook("06_realtime_streaming.py")
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
-    assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
+    assert '{AVAILABLE_ORDER_STATE_RANK} AS candidate' in notebook
+    assert "ORDER BY b.event_time DESC, b.event_id DESC" in sales["order_state_rank"]("b")
     assert "s.event_time = t.event_time AND NOT" in notebook
 
 def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
