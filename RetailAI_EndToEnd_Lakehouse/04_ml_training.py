@@ -142,11 +142,15 @@ def load_release(payload):
     for name in ("churn_model","segmentation_model"):
         ref = payload[name]
         full_name = f"{ML}.{name}"
-        if ref["uri"] != f"models:/{full_name}/{ref['version']}":
+        version = str(ref["version"])
+        if not re.fullmatch(r"[1-9][0-9]*", version) or ref["uri"] != f"models:/{full_name}/{version}":
             raise ValueError("Release URI and version mismatch")
         actual = registry.get_model_version(full_name,ref["version"])
-        if actual.status!="READY" or actual.run_id!=ref["run_id"]:
-            raise ValueError("Release registration status or run mismatch")
+        if (actual.name != full_name or str(actual.version) != version or actual.status != "READY"
+                or not ref["run_id"] or actual.run_id != ref["run_id"]):
+            raise ValueError("Release registration identity, status or run mismatch")
+    if payload["segmentation_model"]["run_id"] != payload["churn_model"]["run_id"]:
+        raise ValueError("Release models belong to different training runs")
     if payload["anomaly_uri"] != f"runs:/{payload['churn_model']['run_id']}/anomaly_pipeline":
         raise ValueError("Release anomaly artifact must match the approved training run")
     return (mlflow.sklearn.load_model(payload["churn_model"]["uri"]),
