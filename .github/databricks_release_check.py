@@ -44,6 +44,12 @@ def check_authentication():
     print("Read-only Databricks Jobs API authentication verified.")
 
 
+def check_single_writer(settings, resource):
+    runs = settings.get("max_concurrent_runs")
+    if type(runs) is not int or runs != 1:
+        sys.exit(f"Protected project job must retain exactly one concurrent run: {resource}")
+
+
 def check_compatibility(config):
     resources = config["resources"]
     if any(resources.get(key) for key in ("warehouses", "sql_warehouses")):
@@ -53,20 +59,39 @@ def check_compatibility(config):
 
     compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
+        if f"jobs.{key}" in PROTECTED_RESOURCES:
+            check_single_writer(job, f"jobs.{key}")
+            check_job_timeouts(job, job, f"jobs.{key}")
         tasks = job["tasks"]
         loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
-        environments = {item["environment_key"]: item["spec"] for item in job.get("environments", [])}
+        environments = {}
+        for item in job.get("environments", []):
+            environment = item.get("environment_key")
+            if (not isinstance(environment, str) or not environment.strip()
+                    or environment in environments or not isinstance(item.get("spec"), dict)):
+                sys.exit(f"Invalid or duplicate serverless environment declaration: {key}")
+            environments[environment] = item["spec"]
         for task in (*tasks, *loop_tasks):
             if task.get("environment_key") and task["environment_key"] not in environments:
                 sys.exit(f"Undefined serverless task environment: {key}")
         for environment, spec in environments.items():
-            if any(not re.fullmatch(r"[A-Za-z0-9_.-]+(?:\[[^\]]+\])?==[A-Za-z0-9_.!+-]+", item)
-                   for item in spec.get("dependencies", [])):
-                sys.exit(f"Unpinned serverless environment dependency: {key}/{environment}")
+            dependencies = spec.get("dependencies", [])
+            if not isinstance(dependencies, list):
+                sys.exit(f"Invalid serverless environment dependency list: {key}/{environment}")
+            seen = set()
+            for item in dependencies:
+                if not isinstance(item, str) or not re.fullmatch(
+                    r"[A-Za-z0-9_.-]+(?:\[[^\]]+\])?==[A-Za-z0-9_.!+-]+", item
+                ):
+                    sys.exit(f"Unpinned serverless environment dependency: {key}/{environment}")
+                package = re.sub(r"[-_.]+", "-", item.split("==", 1)[0].split("[", 1)[0]).lower()
+                if package in seen:
+                    sys.exit(f"Duplicate serverless environment dependency: {key}/{environment}")
+                seen.add(package)
 
     for key, pipeline in resources.get("pipelines", {}).items():
         if (
@@ -94,8 +119,10 @@ def check_plan(plan):
 
     for resource, entry in sorted(entries.items()):
         action = entry.get("action")
-        if action == "create" and resource.startswith(("resources.warehouses.", "resources.sql_warehouses.")):
-            sys.exit(f"Additional SQL warehouse requires review: {resource}")
+        if action != "skip" and resource.startswith(("resources.warehouses.", "resources.sql_warehouses.")):
+            sys.exit(f"Additional SQL warehouse or warehouse mutation requires review: {resource}")
+        if action != "skip" and resource.startswith("resources.clusters."):
+            sys.exit(f"Classic compute mutation is not allowed in Free Edition: {resource}")
         if action not in {"skip", "create", "update"}:
             sys.exit(f"Review required for deployment action on {resource}.")
         if action != "skip":
@@ -103,6 +130,9 @@ def check_plan(plan):
 
 
 def databricks_get(kind, identity):
+    identity_fields = {"jobs": "job_id", "pipelines": "pipeline_id", "apps": "name"}
+    if kind not in identity_fields:
+        sys.exit("Unknown protected resource type.")
     try:
         result = subprocess.run(
             ["databricks", kind, "get", identity, "-o", "json"],
@@ -111,9 +141,74 @@ def databricks_get(kind, identity):
             text=True,
             timeout=30,
         )
-    except (subprocess.SubprocessError, OSError):
+        data = parse_release_evidence(result.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
         sys.exit(f"Read-only Databricks smoke check failed for {kind} {identity}.")
-    return json.loads(result.stdout)
+    id_value = data.get(identity_fields[kind])
+    if type(id_value) not in (str, int) or str(id_value) != str(identity):
+        sys.exit(f"Read-only Databricks response did not confirm the requested {kind} identity.")
+    required = {"jobs": "settings", "pipelines": "spec"}.get(kind)
+    if required and not isinstance(data.get(required), dict):
+        sys.exit(f"Read-only Databricks response lacks valid {kind} configuration.")
+    return data
+
+
+def check_job_timeouts(live, expected, resource):
+    """Reject drift in the bound job's execution contract, not just its schedule."""
+    def positive_timeout(settings):
+        duration = settings.get("timeout_seconds")
+        return type(duration) is int and duration > 0
+
+    if (not positive_timeout(live) or not positive_timeout(expected)
+            or live["timeout_seconds"] != expected["timeout_seconds"]):
+        sys.exit(f"Live job timeout differs from the deployment target: {resource}")
+    if "max_concurrent_runs" in expected and live.get("max_concurrent_runs") != expected["max_concurrent_runs"]:
+        sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
+    if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
+        sys.exit(f"Live job queue differs from the deployment target: {resource}")
+
+    def index_tasks(settings):
+        tasks = settings.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            sys.exit(f"Missing task timeout metadata: {resource}")
+        indexed = {}
+        for task in tasks:
+            key = task.get("task_key") if isinstance(task, dict) else None
+            if (not isinstance(key, str) or not key.strip() or key in indexed
+                    or not positive_timeout(task) or type(task.get("retry_on_timeout", False)) is not bool):
+                sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
+            indexed[key] = task
+        return indexed
+
+    actual_tasks, expected_tasks = index_tasks(live), index_tasks(expected)
+    if actual_tasks.keys() != expected_tasks.keys():
+        sys.exit(f"Live task graph or timeout contract differs from the deployment target: {resource}")
+
+    def dependencies(task):
+        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
+
+    for key, task in expected_tasks.items():
+        actual = actual_tasks[key]
+        if dependencies(actual) != dependencies(task) or actual.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS"):
+            sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
+        if actual.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
+            sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
+        if actual.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
+            sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
+        # Jobs API omits max_retries when it is zero.
+        retries = actual.get("max_retries", 0)
+        target_retries = task.get("max_retries", 0)
+        if (type(retries) is not int or type(target_retries) is not int
+                or retries < 0 or retries != target_retries):
+            sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
+    # The provider job's explicit authorization flag is part of its safety contract.
+    expected_flags = [p.get("default") for p in expected.get("parameters", [])
+                      if p.get("name") == "marketplace_use_authorized"]
+    if expected_flags:
+        actual_flags = [p.get("default") for p in live.get("parameters", [])
+                        if p.get("name") == "marketplace_use_authorized"]
+        if expected_flags != ["false"] or actual_flags != ["false"]:
+            sys.exit(f"Provider authorization must default to false: {resource}")
 
 
 def smoke_check(summary, config):
@@ -124,8 +219,11 @@ def smoke_check(summary, config):
             sys.exit(f"Post-deployment bundle binding changed: {resource}")
         if kind == "jobs":
             live = databricks_get(kind, identity)
+            check_single_writer(live["settings"], resource)
             live_schedule = live["settings"].get("schedule", {})
-            target_schedule = config["resources"]["jobs"][key]["schedule"]
+            target = config["resources"]["jobs"][key]
+            check_job_timeouts(live["settings"], target, resource)
+            target_schedule = target["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")
             if any(live_schedule.get(field) != target_schedule[field] for field in fields):
                 sys.exit(f"Live job schedule differs from the deployment target: {resource}")
@@ -136,21 +234,45 @@ def smoke_check(summary, config):
         print(f"Verified {resource}")
 
 
+def parse_release_evidence(raw):
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key")
+            result[key] = value
+        return result
+    def reject_constant(_):
+        raise ValueError("Nonfinite JSON value")
+    result = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
+    if not isinstance(result, dict):
+        raise ValueError("Release evidence must be a JSON object")
+    return result
+
+
+def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
+    try:
+        with Path(path).open("rb") as document:
+            raw = document.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError("Oversized release evidence")
+        return parse_release_evidence(raw.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        sys.exit("Invalid or oversized Databricks release JSON evidence.")
+
+
 if __name__ == "__main__":
     phase, *arguments = sys.argv[1:]
     if phase == "auth":
         check_authentication()
         sys.exit(0)
     path, *rest = arguments
-    with Path(path).open(encoding="utf-8") as document:
-        data = json.load(document)
+    data = load_release_json(path)
     if phase == "plan":
         check_compatibility(data)
-        with Path(rest[0]).open(encoding="utf-8") as document:
-            check_plan(json.load(document))
+        check_plan(load_release_json(rest[0]))
     elif phase == "smoke":
-        with Path(rest[0]).open(encoding="utf-8") as document:
-            smoke_check(data, json.load(document))
+        smoke_check(data, load_release_json(rest[0]))
     elif phase == "app":
         identity = "retail-ai-platform"
         expected_source = data["workspace"]["file_path"] + "/extensions/app"
