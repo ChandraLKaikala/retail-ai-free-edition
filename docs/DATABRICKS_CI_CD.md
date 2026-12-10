@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The Free Edition source guard also covers literal dynamic access to classic Spark attributes, classic-module subimports, and explicit GPU transfers such as `model.cuda()` or `model.to('cuda')`. CPU transfers and ordinary attribute inspection remain allowed. Static checks cannot certify arbitrary runtime reflection.

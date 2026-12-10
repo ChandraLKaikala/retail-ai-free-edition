@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ['RetailAI_EndToEnd_Lakehouse']
 SPARK_ATTRIBUTES = {
-    "rdd", "sparkContext", "_jvm", "_jdf", "_jsparkSession", "_jsc", "_gateway",
+    "rdd", "RDD", "SparkContext", "sparkContext", "_jvm", "_jdf", "_jsparkSession", "_jsc", "_gateway",
 }
 SPARK_CALLS = {
     "cache", "persist", "unpersist", "createOrReplaceGlobalTempView", "createGlobalTempView",
@@ -18,6 +18,12 @@ CLASSIC_IMPORTS = {"pyspark.rdd", "pyspark.context", "pyspark.core.rdd", "pyspar
 VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;]*?\bRETAIN\s+(\d+)\s+HOURS?\b", re.I)
 RETENTION_BYPASS = re.compile(r"retentionDurationCheck\.enabled\s*(?:=|\s)\s*['\"]?false\b", re.I)
 DBFS_ROOT = re.compile(r"^(?:dbfs:/|/dbfs/)(?!Volumes(?:/|$))", re.I)
+
+
+def classic_module(module):
+    return isinstance(module, str) and any(
+        module == prefix or module.startswith(prefix + ".") for prefix in CLASSIC_IMPORTS
+    )
 
 
 def strings(node):
@@ -53,11 +59,12 @@ def notebook_findings(source):
         if isinstance(node, ast.Attribute) and node.attr in SPARK_ATTRIBUTES:
             violations.append((node.lineno, f"unsupported Spark access: {node.attr}"))
         if isinstance(node, ast.ImportFrom):
-            if node.module in CLASSIC_IMPORTS or (
-                node.module == "pyspark" and any(name.name in {"RDD", "SparkContext"} for name in node.names)
+            if classic_module(node.module) or (
+                node.module in {"pyspark", "pyspark.core"}
+                and any(name.name in {"RDD", "SparkContext", "rdd", "context"} for name in node.names)
             ):
                 violations.append((node.lineno, "unsupported classic Spark import"))
-        if isinstance(node, ast.Import) and any(alias.name in CLASSIC_IMPORTS for alias in node.names):
+        if isinstance(node, ast.Import) and any(classic_module(alias.name) for alias in node.names):
             violations.append((node.lineno, "unsupported classic Spark import"))
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             violations.extend(sql_findings(node.value, node.lineno))
@@ -66,6 +73,10 @@ def notebook_findings(source):
         if not isinstance(node, ast.Call):
             continue
         attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
+        if (isinstance(node.func, ast.Name) and node.func.id == "getattr"
+                and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
+                and node.args[1].value in SPARK_ATTRIBUTES):
+            violations.append((node.lineno, "unsupported dynamic Spark access"))
         if attr == "create" and isinstance(node.func.value, ast.Attribute):
             if node.func.value.attr in {"warehouses", "sql_warehouses"}:
                 violations.append((node.lineno, "additional SQL warehouse creation"))
@@ -89,8 +100,10 @@ def notebook_findings(source):
             ):
                 violations.append((node.lineno, "Delta retention safety check disabled"))
         devices = [keyword.value for keyword in node.keywords if keyword.arg == "device"]
-        if attr in {"device", "to"} and ast.unparse(node.func.value) == "torch":
+        if attr == "to" or (attr == "device" and ast.unparse(node.func.value) == "torch"):
             devices.extend(node.args[:1])
+        if attr == "cuda":
+            violations.append((node.lineno, "mandatory GPU device"))
         if any(isinstance(device, ast.Constant) and str(device.value).lower().startswith(("cuda", "gpu"))
                for device in devices):
             violations.append((node.lineno, "mandatory GPU device"))
@@ -145,6 +158,11 @@ class ServerlessCompatibilityTests(unittest.TestCase):
         cases = (
             "spark.sparkContext",
             "from pyspark import RDD",
+            "from pyspark.core import context",
+            "import pyspark.rdd.internal",
+            "getattr(frame, 'rdd')",
+            "getattr(spark, 'sparkContext')",
+            "pyspark.SparkContext()",
             "import pyspark.core.context as context",
             "frame.rdd",
             "frame._jdf",
@@ -159,6 +177,8 @@ class ServerlessCompatibilityTests(unittest.TestCase):
             "spark.conf.set('spark.databricks.delta.retentionDurationCheck.enabled', False)",
             "pipeline(device='cuda:0')",
             "device = torch.device('cuda')",
+            "model.to('cuda:0')",
+            "model.cuda()",
             "# MAGIC %sql\n# MAGIC VACUUM demo\n# MAGIC RETAIN 24 HOURS",
             "workspace.warehouses.create(name='extra')",
         )
@@ -173,6 +193,8 @@ spark.read.parquet('dbfs:/Volumes/synthetic/gold/data')
 spark.sql('VACUUM demo RETAIN 168 HOURS')
 frame.limit(10).toPandas()
 frame.write.mode('append').saveAsTable('demo')
+model.to('cpu')
+getattr(frame, 'columns')
 """
         self.assertEqual(notebook_findings(source), ([], []))
 
