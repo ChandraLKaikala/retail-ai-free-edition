@@ -2,7 +2,7 @@
 
 This source is for the existing [Retail AI Platform](https://retail-ai-platform-7474657016054534.aws.databricksapps.com) app. It uses its service principal and predefined read-only queries over the Retail tables. Grant the principal use of the selected warehouse and read access to the Retail tables it queries. Set `DATABRICKS_WAREHOUSE_ID` if the principal can see multiple SQL warehouses. With one visible warehouse, the app selects it automatically. `RETAIL_CATALOG` defaults to `workspace`.
 
-The Data publication card requires `SELECT` on `workspace.retail_monitoring.curation_publication` for the existing app service principal. Resolve the principal from the app resource. For another catalog, use its matching `retail_monitoring.curation_publication` table. The existing schema, catalog, and warehouse usage grants apply.
+The metrics cards format numeric warehouse results as readable values, including decimal amounts returned as strings. The Data publication card requires `SELECT` on `workspace.retail_monitoring.curation_publication` for the existing app service principal. Resolve the principal from the app resource. For another catalog, use its matching `retail_monitoring.curation_publication` table. The existing schema, catalog, and warehouse usage grants apply.
 
 ## Deploy and verify
 

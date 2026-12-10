@@ -520,7 +520,10 @@ async function loadMetrics() {
 }
 
 function displayValue(value, prefix = '', suffix = '') {
-  return value == null ? 'Unavailable' : prefix + value.toLocaleString() + suffix;
+  if (value == null || (typeof value === 'string' && !value.trim())) return 'Unavailable';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 'Unavailable';
+  return prefix + number.toLocaleString('en-US', {maximumFractionDigits: 2}) + suffix;
 }
 
 function card(label, value, sub) {
