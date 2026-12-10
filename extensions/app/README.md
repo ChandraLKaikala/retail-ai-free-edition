@@ -6,10 +6,12 @@ This source is for the existing [Retail AI Platform](https://retail-ai-platform-
 
 The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app after an explicit dispatch on `main` or an automatic deployment on an opted-in push to `main`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
 
-Open the app and verify that its authenticated `/api/metrics` response includes populated metrics. The endpoint returns HTTP 503 when none of its queries returns usable data. Check the app logs and warehouse permissions if the response is unavailable. The dashboard’s churn metric classifies the current synthetic snapshot.
+Open the app and verify that its authenticated `/api/metrics` response includes populated metrics. The endpoint returns HTTP 503 when none of its queries returns usable data. If some queries fail, it returns the available data with an `unavailable` list, and the page names the affected metrics. Check the app logs and warehouse permissions if the response is unavailable. The dashboard’s churn metric classifies the current synthetic snapshot.
 
 ## Metrics request performance
 
 The app issues its predefined dashboard queries with at most three workers per request. In two live requests per version, elapsed time changed from 3.77–8.83 seconds to 1.38–1.62 seconds with identical metric responses. Treat these as observed timings in this workspace. The warehouse state and concurrent workloads can change response times.
 
 Dashboard and chat values are rendered as text nodes. Data returned by the warehouse, chat responses, and user messages cannot supply HTML markup to the page.
+
+The chat endpoint accepts a JSON object with a text `message` of at most 2,000 characters and rejects malformed requests.
