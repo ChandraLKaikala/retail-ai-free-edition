@@ -23,3 +23,5 @@ The `/healthz` endpoint reports process liveness. Complete metrics responses are
 Null numeric values display as unavailable rather than zero. When model scores are available, the dashboard shows their latest source timestamp.
 
 The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL.
+
+Routing regression tests cover unsupported questions and instruction-like input; only the selected fixed query is executed. This keyword router is not a general-purpose language model and does not answer arbitrary questions.
