@@ -32,8 +32,8 @@ jobs:
     needs: validate
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      vars.DATABRICKS_DEPLOY_ENABLED == 'true'
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && vars.DATABRICKS_DEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: databricks-free
@@ -50,13 +50,13 @@ jobs:
       - name: Validate, plan and apply the bundle
         shell: bash
         env:
-          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DATABRICKS_AUTH_TYPE: pat
           GH_TOKEN: ${{ github.token }}
           BUNDLE_TARGET: free
         run: |
-          : "${DATABRICKS_HOST:?Set the Databricks workspace URL in the databricks-free environment}"
+          : "${DATABRICKS_HOST:?Set the Databricks workspace URL secret in the databricks-free environment}"
           : "${DATABRICKS_TOKEN:?Set the Databricks deployment credential in the databricks-free environment}"
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$GITHUB_SHA" != "$main_sha" ]]; then

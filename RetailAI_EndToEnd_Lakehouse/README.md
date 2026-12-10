@@ -220,7 +220,7 @@ Use `-t dev` instead of `-t free` for a development deployment; both targets use
 
 ## Continuous Integration (CI)
 
-The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs notebook syntax and bundle contract tests for pull requests and pushes to `main`. The deployment job uses the live `free` target to run authenticated bundle validation, apply the reviewed plan, and deploy a snapshot to the existing Retail App. The job runs only after the tests pass on `main` and `DATABRICKS_DEPLOY_ENABLED` is set to `true`.
+The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs notebook syntax and bundle contract tests for pull requests and pushes to `main`. The deployment job uses the live `free` target to run authenticated bundle validation, apply the reviewed plan, and deploy a snapshot to the existing Retail App. Dispatch the workflow on `main` for an explicit deployment. For automatic deployments on pushes to `main`, set `DATABRICKS_DEPLOY_ENABLED` to `true`. Both paths require passing tests and the two `databricks-free` environment secrets.
 
 The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md) for the GitHub environment setup, live resource IDs, and manual verification steps.
 

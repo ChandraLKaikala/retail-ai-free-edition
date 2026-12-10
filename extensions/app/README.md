@@ -4,7 +4,7 @@ This source is for the existing [Retail AI Platform](https://retail-ai-platform-
 
 ## Deploy and verify
 
-The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app when its deployment gate is enabled. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
+The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app after an explicit dispatch on `main` or an automatic deployment on an opted-in push to `main`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
 
 Open the app and verify that its authenticated `/api/metrics` response includes populated metrics. The endpoint returns HTTP 503 when none of its queries returns usable data. Check the app logs and warehouse permissions if the response is unavailable. The dashboard’s churn metric classifies the current synthetic snapshot.
 
