@@ -375,51 +375,83 @@ async function loadMetrics() {
     const resp = await fetch('/api/metrics');
     const data = await resp.json();
     const grid = document.getElementById('metrics-grid');
-    grid.innerHTML = '';
+    grid.replaceChildren();
 
     if (data.revenue) {
-      grid.innerHTML += card('Total Revenue', '$' + (data.revenue.total_revenue || 0).toLocaleString(), (data.revenue.total_orders || 0) + ' orders');
+      grid.append(card('Total Revenue', '$' + (data.revenue.total_revenue || 0).toLocaleString(), (data.revenue.total_orders || 0) + ' orders'));
     }
     if (data.customers) {
-      grid.innerHTML += card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue || 0).toLocaleString());
+      grid.append(card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue || 0).toLocaleString()));
     }
     if (data.quality) {
-      grid.innerHTML += card('DQ Pass Rate', (data.quality.overall_pass_rate_pct || 0) + '%', (data.quality.total_rules || 0) + ' rules checked');
+      grid.append(card('DQ Pass Rate', (data.quality.overall_pass_rate_pct || 0) + '%', (data.quality.total_rules || 0) + ' rules checked'));
     }
     if (data.anomaly) {
-      grid.innerHTML += card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct || 0) + '% of customers');
+      grid.append(card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct || 0) + '% of customers'));
     }
     if (data.churn) {
-      grid.innerHTML += card('30-day inactivity risk', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' predicted inactive');
+      grid.append(card('30-day inactivity risk', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' predicted inactive'));
     }
     if (data.segments) {
-      grid.innerHTML += card('Segments', (data.segments.length || 0), 'customer groups identified');
+      grid.append(card('Segments', (data.segments.length || 0), 'customer groups identified'));
     }
     if (data.channels) {
-      grid.innerHTML += card('Sales Channels', (data.channels.length || 0), data.channels.map(c => c.channel).join(', '));
+      grid.append(card('Sales Channels', (data.channels.length || 0), data.channels.map(c => c.channel).join(', ')));
     }
     if (data.validation) {
       const passed = data.validation.find(v => v.status === 'PASS')?.count || 0;
       const failed = data.validation.find(v => v.status === 'FAIL')?.count || 0;
-      grid.innerHTML += card('Validation', passed + ' passed', failed + ' failed');
+      grid.append(card('Validation', passed + ' passed', failed + ' failed'));
     }
 
-    // Pipeline runs
-    const prDiv = document.getElementById('pipeline-runs');
+    const runs = document.getElementById('pipeline-runs');
+    runs.replaceChildren();
     if (data.pipeline_runs && data.pipeline_runs.length) {
-      prDiv.innerHTML = data.pipeline_runs.map(r =>
-        `<div style="padding:6px 0"><span class="status-dot ${r.status==='SUCCEEDED'?'pass':r.status==='FAILED'?'fail':'skip'}"></span>${r.notebook} — ${r.status} <span style="color:#8b949e;font-size:12px">${r.start_time || ''}</span></div>`
-      ).join('');
+      for (const run of data.pipeline_runs) {
+        const row = document.createElement('div');
+        row.style.padding = '6px 0';
+        const dot = document.createElement('span');
+        dot.className = 'status-dot ' + (run.status === 'SUCCEEDED' ? 'pass' : run.status === 'FAILED' ? 'fail' : 'skip');
+        const timestamp = document.createElement('span');
+        timestamp.style.color = '#8b949e';
+        timestamp.style.fontSize = '12px';
+        timestamp.textContent = run.start_time || '';
+        row.append(dot, document.createTextNode(String(run.notebook ?? '') + ' — ' + String(run.status ?? '') + ' '), timestamp);
+        runs.append(row);
+      }
     } else {
-      prDiv.innerHTML = '<div class="sub">No pipeline runs found. Run the E2E job first.</div>';
+      const empty = document.createElement('div');
+      empty.className = 'sub';
+      empty.textContent = 'No pipeline runs found. Run the E2E job first.';
+      runs.append(empty);
     }
-  } catch(e) {
-    document.getElementById('metrics-grid').innerHTML = '<div class="card"><div class="label">Error loading metrics. Make sure the E2E job has been run.</div></div>';
+  } catch (e) {
+    const grid = document.getElementById('metrics-grid');
+    grid.replaceChildren(card('Error loading metrics. Make sure the E2E job has been run.', '', ''));
   }
 }
 
 function card(label, value, sub) {
-  return `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  const container = document.createElement('div');
+  container.className = 'card';
+  for (const [className, text] of [['label', label], ['value', value], ['sub', sub]]) {
+    const element = document.createElement('div');
+    element.className = className;
+    element.textContent = String(text ?? '');
+    container.append(element);
+  }
+  return container;
+}
+
+function appendMessage(messages, sender, text, className) {
+  const message = document.createElement('div');
+  message.className = 'msg ' + className;
+  const heading = document.createElement('strong');
+  heading.textContent = sender;
+  const body = document.createElement('pre');
+  body.textContent = String(text ?? '');
+  message.append(heading, body);
+  messages.append(message);
 }
 
 async function sendChat() {
@@ -431,7 +463,7 @@ async function sendChat() {
   btn.disabled = true;
 
   const messages = document.getElementById('chat-messages');
-  messages.innerHTML += `<div class="msg user"><strong>You</strong><pre>${msg}</pre></div>`;
+  appendMessage(messages, 'You', msg, 'user');
   messages.scrollTop = messages.scrollHeight;
 
   try {
@@ -441,9 +473,9 @@ async function sendChat() {
       body: JSON.stringify({message: msg})
     });
     const data = await resp.json();
-    messages.innerHTML += `<div class="msg bot"><strong>Retail AI Agent</strong><pre>${data.response}</pre></div>`;
+    appendMessage(messages, 'Retail AI Agent', data.response, 'bot');
   } catch(e) {
-    messages.innerHTML += `<div class="msg bot"><strong>Retail AI Agent</strong><pre>Error: ${e.message}</pre></div>`;
+    appendMessage(messages, 'Retail AI Agent', 'Error: ' + e.message, 'bot');
   }
   messages.scrollTop = messages.scrollHeight;
   btn.disabled = false;
