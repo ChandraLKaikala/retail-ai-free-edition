@@ -6,7 +6,7 @@
 # MAGIC # 06B · Lakeflow Managed Realtime Pipeline Source
 # MAGIC **Do not run this notebook as a normal notebook.** It is source code for a Lakeflow pipeline and imports `pyspark.pipelines`, which is available only in pipeline context.
 # MAGIC 
-# MAGIC The companion DAB deploys it as a **serverless** pipeline. It reads the same Unity Catalog landing folder used by `06_realtime_streaming`, creates a streaming Bronze table with expectations, a streaming Silver table, and a materialized Gold minute-level view. Start an update on demand in Jobs & Pipelines. The scheduled job runs the separate AvailableNow implementation.
+# MAGIC The companion DAB deploys it as a **serverless** pipeline. Bronze and Silver retain the event history. Materialized views validate immutable event IDs, select the latest state per order using `(event_time, event_id)`, and aggregate non-cancelled orders. Exact replays do not add orders; late events cannot replace newer states; channel/minute corrections remove stale contributions. Start an update on demand in Jobs & Pipelines. The scheduled job runs the separate AvailableNow implementation. These views may recompute retained history; this is not a bounded-state streaming claim.
 
 # COMMAND ----------
 
@@ -63,26 +63,66 @@ def orders_silver_stream():
             .select(
                 "event_id","order_id","customer_id","store_id","event_time","channel",
                 "order_total","discount_amount","tax_amount",
-                F.round(F.col("order_total")-F.col("discount_amount"),2).alias("net_revenue"),
+                F.when(F.lower(F.trim(F.col("status"))).isin("cancelled", "canceled"), F.lit(0.0))
+                 .otherwise(F.round(F.col("order_total")-F.col("discount_amount"),2)).alias("net_revenue"),
                 F.col("status").alias("order_status"),"source","_pipeline_ingested_at"
             ))
 
 # COMMAND ----------
 
 @dp.materialized_view(
+    name="orders_event_identity_pipeline",
+    comment="Immutable event identity guard; a conflicting event ID fails the managed update",
+)
+@dp.expect_or_fail("immutable_event_payload", "payload_count = 1")
+def orders_event_identity_pipeline():
+    # Ignore ingestion timestamps: a byte-equivalent event can be landed again.
+    # named_struct retains null-valued fields when checking payload identity.
+    return spark.sql("""
+        SELECT event_id, COUNT(DISTINCT to_json(named_struct(
+          'order_id',order_id,'customer_id',customer_id,'store_id',store_id,
+          'event_time',event_time,'channel',channel,'order_total',order_total,
+          'discount_amount',discount_amount,'tax_amount',tax_amount,
+          'order_status',order_status,'source',source))) AS payload_count
+        FROM orders_silver_stream GROUP BY event_id
+    """)
+
+
+@dp.materialized_view(
+    name="orders_current_pipeline",
+    comment="One canonical current state per order; timestamp then event ID wins ties",
+)
+def orders_current_pipeline():
+    return spark.sql("""
+        WITH ranked AS (
+          SELECT s.*, ROW_NUMBER() OVER (
+            PARTITION BY s.order_id
+            ORDER BY s.event_time DESC,s.event_id DESC,s._pipeline_ingested_at DESC
+          ) AS state_rank
+          FROM orders_silver_stream s JOIN orders_event_identity_pipeline i
+          ON s.event_id=i.event_id WHERE i.payload_count=1
+        )
+        SELECT event_id,order_id,customer_id,store_id,event_time,channel,
+          order_total,discount_amount,tax_amount,
+          CASE WHEN lower(trim(order_status)) IN ('cancelled','canceled') THEN 0.0
+            ELSE ROUND(order_total-discount_amount,2) END AS net_revenue,order_status,source,
+          _pipeline_ingested_at
+        FROM ranked WHERE state_rank=1
+    """)
+
+
+@dp.materialized_view(
     name="live_sales_minute_pipeline",
-    comment="Minute/channel realtime sales KPIs maintained by Lakeflow",
+    comment="Minute/channel KPIs from current non-cancelled order states",
 )
 def live_sales_minute_pipeline():
-    return (spark.read.table("orders_silver_stream")
-            .withColumn("event_minute", F.date_trunc("minute", F.col("event_time")))
-            .groupBy("event_minute","channel")
-            .agg(
-                F.count("order_id").alias("order_count"),
-                F.countDistinct("customer_id").alias("unique_customers"),
-                F.round(F.sum("order_total"),2).alias("gross_sales"),
-                F.round(F.sum("discount_amount"),2).alias("discounts"),
-                F.round(F.sum("net_revenue"),2).alias("revenue"),
-                F.round(F.avg("net_revenue"),2).alias("avg_order_value"),
-                F.max("_pipeline_ingested_at").alias("last_updated"),
-            ))
+    return spark.sql("""
+        SELECT date_trunc('minute',event_time) AS event_minute,channel,
+          COUNT(order_id) AS order_count,COUNT(DISTINCT customer_id) AS unique_customers,
+          ROUND(SUM(order_total),2) AS gross_sales,ROUND(SUM(discount_amount),2) AS discounts,
+          ROUND(SUM(net_revenue),2) AS revenue,ROUND(AVG(net_revenue),2) AS avg_order_value,
+          MAX(_pipeline_ingested_at) AS last_updated
+        FROM orders_current_pipeline
+        WHERE lower(trim(order_status)) NOT IN ('cancelled','canceled')
+        GROUP BY date_trunc('minute',event_time),channel
+    """)

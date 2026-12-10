@@ -74,8 +74,12 @@ def test_scheduled_business_date_is_utc_across_dst():
     assert tasks["realtime_streaming"]["notebook_task"]["base_parameters"]["event_batch_id"] == "{{job.start_time.iso_date}}"
 
 def test_app_deployment_requires_manual_opt_in():
-    workflow = yaml.load((ROOT / ".github/workflows/static-checks.yml").read_text(), Loader=yaml.BaseLoader)
+    workflow = yaml.load((ROOT / ".github/workflows/portfolio-release.yml").read_text(), Loader=yaml.BaseLoader)
     assert workflow["on"]["workflow_dispatch"]["inputs"]["deploy_app"]["default"] == "false"
-    step = workflow["jobs"]["deploy-databricks"]["steps"][-1]
-    assert "workflow_dispatch" in step["env"]["DEPLOY_OPTIONAL_APP"]
-    assert step["run"].index('if [[ "$DEPLOY_OPTIONAL_APP" != true ]]') < step["run"].index("db_cli apps start")
+    app = workflow["jobs"]["optional-app"]
+    assert app["needs"] == "release-core"
+    assert "inputs.deploy_app == true" in app["if"]
+    assert "workflow_dispatch" in app["if"]
+    assert "needs.release-core.outputs.core_ready == 'true'" in app["if"]
+    assert "needs" not in workflow["jobs"]["release-core"]
+    assert workflow["concurrency"]["group"] == "databricks-shared-workspace-release"

@@ -20,6 +20,9 @@ include:
   - resources/*.yml
 
 variables:
+  deployment_commit:
+    description: Exact reviewed Git commit written into model acceptance receipts; empty manual runs are unaccepted
+    default: ""
   target_catalog:
     description: Writable catalog for isolated project tables; never the Marketplace catalog
     default: workspace

@@ -32,7 +32,7 @@ resources:
       name: retail_ai_e2e_job
       description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, AvailableNow realtime, validation, and weekly maintenance. Sequential and serverless."
       max_concurrent_runs: 1
-      timeout_seconds: 3600
+      timeout_seconds: 11400
       queue:
         enabled: true
       # The adopted free target enables this schedule. The dev target stays paused.
@@ -51,6 +51,8 @@ resources:
               - databricks-sdk==0.174.0
       tasks:
         - task_key: setup
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 300
           max_retries: 1
           notebook_task:
@@ -58,6 +60,8 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: bronze_ingestion
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 900
           depends_on:
             - task_key: setup
@@ -69,6 +73,8 @@ resources:
               business_date: "{{job.start_time.iso_date}}"
               catch_up: "true"
         - task_key: silver_gold_pipeline
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 900
           depends_on:
             - task_key: bronze_ingestion
@@ -78,6 +84,8 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: data_quality_checks
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 420
           depends_on:
             - task_key: silver_gold_pipeline
@@ -87,6 +95,8 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: ml_training
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 1500
           depends_on:
             - task_key: data_quality_checks
@@ -95,8 +105,11 @@ resources:
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/04_ml_training.py
             base_parameters:
+              source_commit: ${var.deployment_commit}
               catalog: ${var.target_catalog}
         - task_key: realtime_streaming
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 900
           depends_on:
             - task_key: ml_training
@@ -109,6 +122,8 @@ resources:
               recover_missing_dates: "true"
               stream_workflow_run_id: "{{job.run_id}}"
         - task_key: runtime_validation
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 300
           depends_on:
             - task_key: realtime_streaming
@@ -122,6 +137,8 @@ resources:
         # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
         # (conditional OPTIMIZE; VACUUM retains 168 hours and requires explicit confirmation).
         - task_key: maintenance
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 600
           depends_on:
             - task_key: runtime_validation

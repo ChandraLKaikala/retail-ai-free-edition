@@ -67,7 +67,7 @@ Discounts and taxes round half up; quality checks compare discounts in decimal c
 
 The seeded quality catalog has 40 reviewed checks. Setup adds missing rules and migrates legacy financial check SQL only when it matches the previous shipped definition. Operator settings for severity, thresholds and enabled rules are retained. Changes to executable rule SQL require repository review. Empty datasets and invalid rule definitions block publication; explicit diagnostic queries provide limited samples for supported checks.
 
-For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo uses one line and one payment per new order. The scheduled profile keeps its original retail order shape and temporal labels. The optional expanded profile uses separate batch IDs and per-table reconciliation. AvailableNow and Lakeflow remain separate because their update semantics differ.
+For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo uses one line and one payment per new order. The scheduled profile keeps its original retail order shape and temporal labels. The optional expanded profile uses separate batch IDs and per-table reconciliation. AvailableNow and Lakeflow keep independent checkpoints and outputs while applying the same latest-event ordering and cancellation exclusion.
 
 ### Expanded scenarios in an isolated catalog
 
@@ -119,6 +119,8 @@ The generator is designed to maintain valid order/customer relationships, cohere
 
 The Gold layer produces business-facing datasets such as customer and product analytics. Revenue calculations are refund-aware, cancelled orders recognize zero revenue, and aggregations are structured to avoid many-to-many inflation.
 
+`retail_gold.customer_cohort_retention` groups customers by first observed non-cancelled purchase month. It includes zero-activity months, cohort size, retained customers, retention percentage and net revenue through the latest observed order month; the latest month is marked as partial. `retail_gold.inventory_velocity` reports up to 28 calendar days of observed demand per product and warehouse, days of cover, and a 14-day replenishment baseline. Zero-sale days remain in the denominator and zero demand produces null days of cover. These descriptive views do not assert complete customer history or an optimized inventory policy.
+
 ### Data Quality
 
 Reviewed validity checks count missing numeric, categorical and country-code values as violations, rather than letting SQL UNKNOWN skip them. The setup task updates only exact previous built-in SQL text; custom rule metadata is preserved.
@@ -144,6 +146,8 @@ The daily ML task uses order placement dates to predict synthetic inactivity ove
 
 Scoring uses the latest uninterrupted 90-day interval in the curated ingestion coverage view. Weekly training requires 210 consecutive covered dates across its four feature and outcome windows. A missing date moves the eligible cutoff back and increases the reported source age. Training and scoring use customers recorded as registered by the cutoff. Removed master records cannot be reconstructed without an independently retained customer history.
 
+New eligible releases try sigmoid calibration on the temporal validation window after choosing the base estimator. The fitted base model stays frozen. Calibration is retained only when validation Brier score improves, and the later gate/final windows remain unused by that decision. `evaluation/report.json` records the selection, final reliability bins, expected calibration error, Brier skill against a prevalence baseline and bounded permutation importance measured as change in Brier score. Explanations use at most 1,000 final-holdout rows and three permutations per feature; they describe global model sensitivity. Existing verified releases remain in use for their committed week. See [the acceptance guide](../docs/RETAIL_BACKLOG_ACCEPTANCE.md) for the required live model release checks.
+
 The read-only ML retention reviewer rejects partial inventory responses and attempts to cancel an unfinished SQL statement after a 90-second polling budget or polling failure. It never deletes artifacts; SDK transport timeouts remain separate from the polling budget.
 
 The first eligible run of each UTC week trains the models. Held-out average precision must exceed the always-inactive prevalence baseline. The candidate must detect positive outcomes and stay within 0.02 of the prior verified model's F1 and average precision on that same cutoff. Subsequent runs of the same week reuse the committed release. If training, registration or artifact loading fails, daily inference attempts to load the entire previous verified release. A successful fallback records the exception type in pipeline monitoring; a missing or unreadable fallback fails the task. The task loads the exact registered churn and segmentation versions, checks sample predictions, and verifies the anomaly run artifact before committing all three references in one Delta release row. Subsequent runs reuse that row. Distributed daily inference uses batches of up to 512 customers per sklearn call. Each prediction carries the churn version, original MLflow run, feature cutoff and scoring timestamp. Forward labels remain null until observations mature.
@@ -160,6 +164,8 @@ The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sal
 
 The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. A completed evaluation is reused when the notebook source, relevant table versions and latest upstream run match. If the notebook cannot fingerprint its source, it executes the evaluation.
 
+The deterministic agent answers average order value, cancelled and non-cancelled order counts, and predicted churn rate with their own reviewed metrics. A bounded whole-request grammar accepts global metrics; requests with dates, customer IDs, channels, regions, detail or grouping without a reviewed query return `UNSUPPORTED`. Numeric evaluation compares the metric identity, value and rendered response against a separately defined aggregate oracle over the same pinned Delta inputs. The oracle never reads the tool SQL map, so a wrong tool aggregation cannot certify itself. Retrieval evaluation verifies cited chunk identity and text. Refusals and quality, anomaly and operations responses have `factual_correct=NULL`; routing success or an appropriate refusal does not increase the factual denominator. Evaluation and interaction IDs include a full invocation UUID, and every evaluation row carries the exact `interaction_id` used by the append log.
+
 `AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge. Notebook sales answers cover the requested 1–90 UTC calendar days, including today, and show only dates with observed sales.
 
 ### Realtime Processing
@@ -168,7 +174,7 @@ Runtime validation checks the latest AvailableNow attempt for the workflow run.
 
 `06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
-This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Identical event-ID replays are deduplicated; differing payloads with the same ID (within a microbatch or against retained Bronze) fail before serving writes and retain failed-attempt evidence. Investigate the original landing source and do not reset the checkpoint to bypass an identity conflict. For affected orders, Silver uses the latest event across retained Bronze, breaking timestamp ties by descending event ID, rather than selecting winners from the incoming microbatch alone. This also enables recovery when a previously committed equal-time winner differs from a legacy Silver row. Re-run the notebook to simulate the next batch of events.
+This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Identical event-ID replays are deduplicated; differing payloads with the same ID (within a microbatch or against retained Bronze) fail before serving writes and retain failed-attempt evidence. Investigate the original landing source and do not reset the checkpoint to bypass an identity conflict. For affected orders, Silver uses the latest event across retained Bronze, breaking timestamp ties by descending event ID, rather than selecting winners from the incoming microbatch alone. This also enables recovery when a previously committed equal-time winner differs from a legacy Silver row. Cancellation states retain their order row with zero net revenue and are excluded from sales counts and amounts. Re-run the notebook to simulate the next batch of events.
 
 ### Lakeflow Pipeline
 
@@ -179,10 +185,11 @@ Lakeflow applies the same event-field validity rules as the scheduled AvailableN
 - Auto Loader ingestion
 - streaming Bronze data
 - data-quality expectations
-- streaming Silver transformations
-- a Gold minute-level materialized view
+- streaming Silver event history
+- an immutable event-ID guard and a materialized current-order view
+- a Gold minute-level materialized view over current non-cancelled orders
 
-The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress. A December 10, 2026 read-only comparison found zero field differences across 7,500 shared order IDs with one Lakeflow event each. Revision and duplicate-event semantics remain specific to each path.
+The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress. Managed Silver retains event history; `orders_current_pipeline` selects one order state by descending event timestamp and event ID. Exact duplicates do not inflate sales, older arrivals cannot replace newer state, corrections move a contribution between minute/channel groups, and cancellations remove the contribution. A reused event ID with a different payload fails the managed identity expectation. The managed materialized views can recompute retained history; no bounded-state guarantee is asserted. The older December 10 read-only comparison covered 7,500 single-event order IDs and does not certify these new correction semantics. Managed runtime acceptance remains pending.
 
 ### Results Dashboard
 

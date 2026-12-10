@@ -38,6 +38,8 @@ resources:
       #     (cloudFiles, JSON) from the Unity Catalog Volume landing
       #     folder, with expect_or_drop quality expectations.
       #   - orders_silver_stream: streaming Silver table, typed and
-      #     quality-filtered realtime order facts.
+      #     quality-filtered order event history (not current order state).
+      #   - orders_event_identity_pipeline: immutable event-payload guard.
+      #   - orders_current_pipeline: latest event_time/event_id per order.
       #   - live_sales_minute_pipeline: Gold materialized view,
-      #     minute/channel realtime sales KPIs.
+      #     minute/channel sales KPIs over current non-cancelled orders.

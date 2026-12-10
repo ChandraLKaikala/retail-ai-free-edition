@@ -2,12 +2,13 @@
 from copy import deepcopy
 from pathlib import Path
 import re
+import json
 import unittest
 
 import yaml
 
 
-REVIEWED_ACTIONS = {"actions/checkout", "actions/setup-python", "actions/setup-java"}
+REVIEWED_ACTIONS = {"actions/checkout", "actions/setup-python", "actions/setup-java", "actions/upload-artifact"}
 
 
 def references_secrets(value):
@@ -29,6 +30,9 @@ def check_workflow(workflow):
     if workflow.get("permissions") != {"contents": "read"}:
         raise ValueError("Workflow must request read-only contents permission")
 
+    options = workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
+    if options != ["status", "plan"]:
+        raise ValueError("Repository workflows must not offer direct deployment")
     secret_consumers = []
     for name, job in workflow["jobs"].items():
         if "permissions" in job or "uses" in job:
@@ -42,13 +46,11 @@ def check_workflow(workflow):
             if validation_job not in workflow["jobs"] or validation_job == name:
                 raise ValueError("Release must depend on a separate validation job")
             expected_condition = f"""
-                !cancelled() &&
-                github.ref == 'refs/heads/main' &&
-                ((github.event_name == 'workflow_dispatch' && inputs.operation == 'status') ||
-                 (needs.{validation_job}.result == 'success' &&
-                  vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&
-                  (github.event_name == 'workflow_dispatch' ||
-                   (github.event_name == 'push' && vars.DATABRICKS_DEPLOY_ENABLED == 'true'))))
+                !cancelled() && github.ref == 'refs/heads/main' &&
+                github.event_name == 'workflow_dispatch' &&
+                (inputs.operation == 'status' ||
+                 (inputs.operation == 'plan' && needs.{validation_job}.result == 'success' &&
+                  vars.DATABRICKS_DEPLOY_LOCKED != 'true'))
             """
             if job.get("if", "").split() != expected_condition.split():
                 raise ValueError("Release condition must enforce the main ref, CI result and lock")
@@ -60,6 +62,12 @@ def check_workflow(workflow):
             raise ValueError("Each CI job must have exactly one source checkout")
         for step in job["steps"]:
             action = step.get("uses")
+            if re.search(r"\b(?:bundle|apps)\s+(?:deploy|start|run)\b", step.get("run", "")):
+                raise ValueError("All mutations must enter the shared coordinator")
+            if action and action.startswith("actions/upload-artifact@"):
+                if (step.get("with", {}).get("path") != "${{ runner.temp }}/release-evidence/*.json"
+                        or step.get("if") != "always()"):
+                    raise ValueError("Only sanitized evidence may be retained, including on failure")
             if action and not re.fullmatch(r"[\w.-]+/[\w./-]+@[a-f0-9]{40}", action):
                 raise ValueError(f"Action must be pinned to a full commit: {action}")
             if action and action.split("@", 1)[0] not in REVIEWED_ACTIONS:
@@ -100,9 +108,14 @@ class WorkflowAccessTests(unittest.TestCase):
     def setUpClass(cls):
         workflows = Path(__file__).resolve().parent / "workflows"
         paths = sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
-        if len(paths) != 1:
+        marker = json.loads((workflows.parent / "portfolio-target.json").read_text())
+        expected = {"careflow360-static-checks.yml"} if marker["project"] == "careflow" else {"static-checks.yml"}
+        if marker["project"] == "retail":
+            expected.add("portfolio-release.yml")
+        if {path.name for path in paths} != expected:
             raise ValueError("Review newly added workflows before allowing them in CI")
-        cls.workflow = yaml.load(paths[0].read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        source_path = next(path for path in paths if path.name != "portfolio-release.yml")
+        cls.workflow = yaml.load(source_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
     def test_tracked_workflow(self):
         check_workflow(self.workflow)
@@ -116,7 +129,7 @@ class WorkflowAccessTests(unittest.TestCase):
     def test_rejects_lock_bypass(self):
         workflow = deepcopy(self.workflow)
         release = workflow["jobs"]["deploy-databricks"]
-        release["if"] = release["if"].replace("vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&", "")
+        release["if"] = release["if"].replace("vars.DATABRICKS_DEPLOY_LOCKED != 'true'", "true")
         with self.assertRaisesRegex(ValueError, "lock"):
             check_workflow(workflow)
 

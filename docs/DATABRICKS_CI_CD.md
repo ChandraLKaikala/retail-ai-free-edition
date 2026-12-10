@@ -1,14 +1,23 @@
 # Deploy to Databricks Free Edition from GitHub
 
-`databricks.yml` defines bundle targets and includes the resource YAML in
-`resources/`. Job tasks and Lakeflow source paths are versioned with their
-notebooks. GitHub Actions runs the repository tests on pull requests and on
-`main`, including the contract and serverless compatibility tests. An explicit dispatch on `main`, or a push to `main` with automatic deployment
-enabled, validates the bundle, applies the reviewed plan, and deploys a snapshot to the
-existing `retail-ai-platform` app. The workflow starts the app if necessary.
-Deploying job and pipeline definitions does not trigger either resource.
+## Current release entry point — December 10, 2026
+
+Repository pushes and pull requests validate source. Manual repository workflows
+only inspect schedules (`operation=status`) or preview a plan (`operation=plan`).
+Deploy definitions through **Coordinated portfolio release** in the Retail
+repository, supplying the target repository's current full main SHA after its
+validation passes. Core deployment and optional Retail App results are separate.
+See [coordinated releases, rollout, budgets, and acceptance evidence](PORTFOLIO_RELEASES.md)
+for the current procedure. No live execution of this new release path is claimed.
+
+
+`databricks.yml` defines the bundle targets and versioned resources. The original
+repository-local deployment route has been superseded by the shared coordinator.
+
+Historical deployment evidence (before coordinator adoption):
 
 The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48472554122) validated and deployed the bundle and app using the `databricks-free` environment.
+
 
 ## One-time setup
 
@@ -23,9 +32,10 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
    to `main`. Set environment secret `DATABRICKS_HOST` to the workspace URL
    and environment secret `DATABRICKS_TOKEN` to a Databricks personal access
    token for the deployment identity.
-4. Dispatch the repository checks workflow on `main` to deploy after
-   validation. Set repository Actions variable `DATABRICKS_DEPLOY_ENABLED` to
-   `true` only if pushes to `main` should also deploy automatically.
+4. Configure the Retail coordinator's `databricks-free` environment with the
+   same deployment identity, then follow the coordinated rollout guide. The Retail repository-level
+   variable `PORTFOLIO_DEPLOY_ENABLED=true` enables coordinator mutations. Existing
+   `DATABRICKS_DEPLOY_ENABLED` variables no longer enable push deployment.
 
 ## Free Edition and release checks
 
@@ -77,9 +87,7 @@ Review effective workspace roles and grants separately.
 ## Read the scheduled run status
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
-job history with read-only Jobs API requests and skips the release test suite. The workflow
-uses a separate
-concurrency group and remains available while deployments are locked. It
+job history with read-only Jobs API requests and skips the release test suite. The read-only status path remains available while deployments are locked. It
 checks the latest supported daily slot in the schedule’s configured time zone,
 allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
@@ -95,8 +103,8 @@ Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
 read-only Jobs API request, and prints the allowed resource actions. HTTP
 errors are reported by status code. The response body and temporary plan
-files stay off the workflow log. Select `deploy` to generate a fresh plan,
-check the same restrictions, apply it, and verify the live bindings.
+files stay off the workflow log. Use the shared coordinator to deploy a fresh
+reviewed plan for the exact validated source commit and verify the live bindings.
 
 | Change | How to verify |
 | --- | --- |
@@ -109,15 +117,15 @@ check the same restrictions, apply it, and verify the live bindings.
 CI checks Free Edition compute settings before applying the saved plan. It stops if an existing workspace ID changes or the
 plan contains an unexpected action. New resource keys can be created. After
 deployment, read-only smoke checks confirm the existing bundle bindings and
-the live job schedules and pipeline settings. The Databricks job keeps
-its existing schedule and triggers the pipeline.
+the live job schedules and pipeline settings. The job keeps its existing schedule
+and executes the AvailableNow task. The optional managed pipeline is not started
+by deployment or by this job.
 
-Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
-both manual dispatch deployments and automatic push deployments. Repository
-validation still runs. Cancel any deployment workflow already queued or
-running and check its Databricks state before resuming deployments. Clear the
-lock to allow deployment again. Keep `DATABRICKS_DEPLOY_ENABLED=true` only
-when pushes to `main` should deploy automatically.
+Set the Retail repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to
+block new coordinated mutations. Source validation and read-only status remain
+available. A lock cannot stop an in-flight process; wait for or investigate an
+interrupted release before resuming. Repository-local locks only gate local
+previews. Push-triggered deployment has been removed.
 
 To inspect a blocked deployment, run `databricks bundle plan` with the same
 target and identity. To roll back a source or configuration change, revert
@@ -157,7 +165,7 @@ The experimental dev target defaults to the separate pre-provisioned retail_demo
 
 Registry registration recovery now enumerates all pages before deciding whether to register, with 100 pages of 100 versions, duplicate identity and token checks. Missing streaming dates are filtered against Spark-side landing metadata before collecting seven dates. Manual landing checks one file, rather than collecting the entire directory on the driver. Recovery still scans directory metadata in Spark; replacing that scan with an authoritative durable landing index is open. Live behavior for empty landing directories, file-not-found errors, and the deployed MLflow client requires isolated acceptance.
 
-Optional App deployment now requires a manual workflow dispatch with deploy_app=true, after the same validated core bundle release. Automatic core deployments no longer start or deploy the App. This is an opt-in phase, not an independently authorized App-only workflow. Manual maintenance SQL is parameterized with the target catalog and is inspection-only; the existing notebook retains the explicit recovery/retention gate. A winter/summer schedule contract verifies the UTC next-day business-date convention. The optional Lakeflow pipeline should remain idle while Careflow's pipeline is active; check the existing pipeline and job inventory before a manual update. No automatic cross-project lock or live resource concurrency test is claimed. Historical logical retention requires a separately reviewed recovery and reader-pinning policy; do not delete data to reduce quota.
+Historical opt-in behavior before coordinator adoption: optional App deployment required a manual workflow dispatch with deploy_app=true after the core bundle release. The current coordinator gives the App a separate job and evidence. Automatic core deployments no longer start or deploy the App. This is an opt-in phase, not an independently authorized App-only workflow. Manual maintenance SQL is parameterized with the target catalog and is inspection-only; the existing notebook retains the explicit recovery/retention gate. A winter/summer schedule contract verifies the UTC next-day business-date convention. The optional Lakeflow pipeline should remain idle while Careflow's pipeline is active; check the existing pipeline and job inventory before a manual update. That older implementation had no cross-project lock. The current coordinator supplies the release mutex described above; live concurrency acceptance remains pending. Historical logical retention requires a separately reviewed recovery and reader-pinning policy; do not delete data to reduce quota.
 
 ### Release evidence validation
 

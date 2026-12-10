@@ -394,6 +394,59 @@ print("Created: inventory_health")
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Cohorts and inventory velocity
+# MAGIC Cohorts use the first observed non-cancelled purchase month and include zero-activity months through the latest observed order month. The latest observed month is partial. Inventory velocity uses up to 28 calendar days of movement history, including zero-sale days in the denominator. Days of cover is undefined when observed demand is zero; the 14-day replenishment quantity is a descriptive baseline without supplier lead-time or service-level optimization.
+
+# COMMAND ----------
+
+spark.sql(f"""CREATE OR REPLACE VIEW {CAT}.retail_gold.customer_cohort_retention AS
+ WITH orders AS (
+   SELECT customer_id,CAST(date_trunc('month',order_date) AS DATE) AS activity_month,
+     order_date,net_revenue FROM {CAT}.retail_silver.fact_orders
+   WHERE order_status <> 'Cancelled' AND order_date <= current_date()
+ ), first_purchase AS (
+   SELECT customer_id,min(activity_month) AS cohort_month FROM orders GROUP BY customer_id
+ ), sizes AS (
+   SELECT cohort_month,count(*) AS cohort_size FROM first_purchase GROUP BY cohort_month
+ ), watermark AS (SELECT max(order_date) AS observed_through FROM orders), periods AS (
+   SELECT s.*,w.observed_through,
+     explode(sequence(s.cohort_month,CAST(date_trunc('month',w.observed_through) AS DATE),INTERVAL 1 MONTH)) AS activity_month
+   FROM sizes s CROSS JOIN watermark w
+ ), activity AS (
+   SELECT c.cohort_month,o.activity_month,count(DISTINCT o.customer_id) AS active_customers,
+     round(sum(o.net_revenue),2) AS net_revenue
+   FROM orders o JOIN first_purchase c USING(customer_id) GROUP BY c.cohort_month,o.activity_month
+ )
+ SELECT p.cohort_month,p.activity_month,CAST(months_between(p.activity_month,p.cohort_month) AS INT) AS month_index,
+   p.cohort_size,coalesce(a.active_customers,0) AS active_customers,
+   round(100.0*coalesce(a.active_customers,0)/p.cohort_size,2) AS retention_pct,
+   coalesce(a.net_revenue,0) AS net_revenue,p.observed_through,
+   p.activity_month=CAST(date_trunc('month',p.observed_through) AS DATE) AS is_latest_observed_month
+ FROM periods p LEFT JOIN activity a USING(cohort_month,activity_month)
+""")
+spark.sql(f"""CREATE OR REPLACE VIEW {CAT}.retail_gold.inventory_velocity AS
+ WITH bounds AS (
+   SELECT max(snapshot_date) AS observed_through
+   FROM {CAT}.retail_silver.fact_inventory_daily_movement
+ ), velocity AS (
+   SELECT i.product_id,i.warehouse_id,b.observed_through,
+     least(28,datediff(b.observed_through,min(i.snapshot_date))+1) AS observation_days,
+     sum(i.net_quantity) AS current_stock,
+     sum(CASE WHEN i.snapshot_date>date_sub(b.observed_through,28) THEN i.total_sold ELSE 0 END) AS trailing_units_sold
+   FROM {CAT}.retail_silver.fact_inventory_daily_movement i CROSS JOIN bounds b
+   GROUP BY i.product_id,i.warehouse_id,b.observed_through
+ ), rates AS (
+   SELECT *,trailing_units_sold/nullif(observation_days,0) AS average_daily_units FROM velocity
+ )
+ SELECT r.*,p.product_name,p.category_name,
+   greatest(r.current_stock,0)/nullif(r.average_daily_units,0) AS estimated_days_of_cover,
+   greatest(ceil(r.average_daily_units*14)-greatest(r.current_stock,0),0) AS replenishment_baseline_units_14d
+ FROM rates r LEFT JOIN {CAT}.retail_silver.dim_products p USING(product_id)
+""")
+
+# COMMAND ----------
+
 publish("retail_gold.support_operations", "category priority ticket_status", f"SELECT category, priority, status as ticket_status, COUNT(*) as ticket_count, round(AVG(satisfaction_score),2) as avg_satisfaction, COUNT(CASE WHEN resolved_date IS NOT NULL THEN 1 END) as resolved_count, round(COUNT(CASE WHEN resolved_date IS NOT NULL THEN 1 END)*100.0/COUNT(*),2) as resolution_rate_pct FROM {CAT}.retail_bronze.support_tickets GROUP BY category,priority,status")
 print("Created: support_operations")
 

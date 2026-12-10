@@ -1,7 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
-# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation and test cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
+# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation, gate and final cutoffs are 30 days apart. Optional sigmoid calibration uses only the validation window; final reporting includes reliability bins and bounded permutation sensitivity. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release and records the deployed source commit. Multi-day acceptance requires actual successive-day evidence; a same-day replay does not establish it.
 
 # COMMAND ----------
 
@@ -29,11 +29,16 @@ from sklearn.metrics import average_precision_score, balanced_accuracy_score, br
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
+from retail_model_diagnostics import calibration_report, fit_sigmoid_calibration, permutation_report
 
 dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0])
 CAT = dbutils.widgets.get("catalog")
 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Invalid catalog")
+dbutils.widgets.text("source_commit", "", "Exact reviewed Git commit for release evidence")
+SOURCE_COMMIT = dbutils.widgets.get("source_commit").strip()
+if SOURCE_COMMIT and not re.fullmatch(r"[0-9a-f]{40}", SOURCE_COMMIT):
+    raise ValueError("source_commit must be an exact lowercase 40-character Git SHA")
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "True"
 mlflow.set_registry_uri("databricks-uc")
@@ -54,7 +59,8 @@ TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":samp
                 "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-tenure-v2",
                 "transformation_version":"curated-coverage-v2","features":CHURN_FEAT,"split":"signed-hash-cohorts-v1",
                 "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
-                "anomaly_contamination":.05}
+                "anomaly_contamination":.05,"calibration_version":"validation-sigmoid-v1",
+                "explainability_version":"final-permutation-brier-v1"}
 def published_input():
     row = spark.sql(f"""SELECT status,published_version,publication_id
       FROM {OPS}.curation_publication WHERE dataset_group='retail_silver_gold'""").first()
@@ -253,6 +259,7 @@ def train_release(as_of, previous, report_only=False):
         model.fit(train[CHURN_FEAT], train.churn_label)
         candidates.append((churn_metrics(model, validation)["f1"], model))
     churn = max(candidates, key=lambda result: result[0])[1]
+    churn, calibration_selection = fit_sigmoid_calibration(churn,validation[CHURN_FEAT],validation.churn_label)
     development = pd.concat([train, validation], ignore_index=True)
     # Freeze the validation-selected fit before loading either holdout.
     gate_metrics = churn_metrics(churn, gate)
@@ -290,6 +297,9 @@ def train_release(as_of, previous, report_only=False):
                   "gate_metrics":gate_metrics,"incumbent_gate_metrics":incumbent_scores,
                   "incumbent_version":previous["churn_model"]["version"] if previous else None,
                   "final_metrics":metrics,"final_cohorts":cohorts,
+                  "calibration_selection":calibration_selection,
+                  "final_calibration":calibration_report(test.churn_label,churn.predict_proba(test[CHURN_FEAT])[:,1]),
+                  "final_explainability":permutation_report(churn,test[CHURN_FEAT],test.churn_label),
                   "incumbent_final_metrics":churn_metrics(incumbent,test) if previous else None}
         mlflow.log_dict(report,"evaluation/report.json")
         mlflow.log_params({"label":"no_order_next_30d","as_of":str(as_of),"mode":report["mode"],
@@ -317,6 +327,7 @@ def train_release(as_of, previous, report_only=False):
             "training_data_through":str(as_of),"gate_prevalence":prevalence,
             "configuration_digest":CONFIG_DIGEST,"training_config":TRAIN_CONFIG,"final_cohorts":cohorts,"gate_metrics":gate_metrics,
             "incumbent_gate_metrics": incumbent_scores,
+            "calibration_selection":calibration_selection,
             "incumbent_final_metrics": report["incumbent_final_metrics"], "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
             "baseline_orders_90d": float(development.orders_90d.mean()),
             "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
@@ -605,6 +616,7 @@ spark.sql(f"""MERGE INTO {ML}.model_monitor_history h USING (
 # The distribution table retains measurements by actual published generation,
 # independently of eventual corrections to the customer outcome sample.
 profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature_cutoff,
+ CAST(:source_commit AS STRING) AS source_commit,current_timestamp() AS observed_at,
  datediff(current_date(),feature_cutoff) AS source_age_days,
  datediff(current_date(),:release_date) AS release_age_days, CAST(:reason AS STRING) AS fallback_reason,
  percentile_approx(orders_90d,array(.1,.5,.9)) AS orders_90d_p10_p50_p90,
@@ -613,7 +625,7 @@ profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature
  percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90,
  IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90
  FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
- args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
+ args={"reason":fallback_reason,"source_commit":SOURCE_COMMIT or None,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
 profile.write.format("delta").mode("append").option("mergeSchema","true").saveAsTable(f"{ML}.scoring_feature_profiles")
 scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,

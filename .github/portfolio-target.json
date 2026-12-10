@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "coordinator_repository": "ChandraLKaikala/retail-ai-free-edition",
+  "coordinator_workflow": ".github/workflows/portfolio-release.yml",
+  "project": "retail",
+  "target": "free",
+  "direct_deployment": false
+}

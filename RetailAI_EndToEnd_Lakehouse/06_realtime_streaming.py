@@ -367,7 +367,8 @@ def process_microbatch(batch_df, batch_id):
         )
         SELECT order_id, customer_id, store_id, event_time, channel,
                order_total, discount_amount, tax_amount,
-               ROUND(order_total - discount_amount, 2) AS net_revenue,
+               CASE WHEN lower(trim(status)) IN ('cancelled','canceled') THEN 0.0
+                 ELSE ROUND(order_total - discount_amount, 2) END AS net_revenue,
                status AS order_status, source, _microbatch_id,
                current_timestamp() AS _processed_at
         FROM ranked WHERE candidate = 1
@@ -412,6 +413,7 @@ def process_microbatch(batch_df, batch_id):
                current_timestamp() AS last_updated
         FROM keys k LEFT JOIN {CAT}.retail_silver.fact_orders_realtime f
           ON date_trunc('minute', f.event_time) = k.event_minute AND f.channel = k.channel
+          AND lower(trim(f.order_status)) NOT IN ('cancelled','canceled')
         GROUP BY k.event_minute, k.channel
         """)
         session.sql(f"""

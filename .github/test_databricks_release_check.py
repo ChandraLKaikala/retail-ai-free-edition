@@ -303,5 +303,24 @@ class ProviderDefaultTests(unittest.TestCase):
             check_job_timeouts(live, expected, "jobs.demo")
 
 
+class RetryScalarTypeTests(unittest.TestCase):
+    def test_default_retry_interval_drift_is_rejected(self):
+        settings = {"timeout_seconds": 1200, "tasks": [
+            {"task_key": "bounded", "timeout_seconds": 100, "max_retries": 0, "retry_on_timeout": False}]}
+        live = copy.deepcopy(settings)
+        live["tasks"][0]["min_retry_interval_millis"] = 600000
+        with self.assertRaises(SystemExit):
+            check_job_timeouts(live, settings, "jobs.example")
+
+    def test_boolean_or_negative_retry_count_cannot_pass_readback(self):
+        settings = {"timeout_seconds": 1200, "tasks": [
+            {"task_key": "bounded", "timeout_seconds": 100, "max_retries": 0, "retry_on_timeout": False}]}
+        for invalid in (False, True, -1, "0"):
+            live = copy.deepcopy(settings)
+            live["tasks"][0]["max_retries"] = invalid
+            with self.subTest(value=invalid), self.assertRaises(SystemExit):
+                check_job_timeouts(live, settings, "jobs.example")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -631,7 +631,9 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     for previous, task in zip(tasks, tasks[1:]):
         assert task["depends_on"] == [{"task_key": previous["task_key"]}]
     assert all("pipeline_task" not in task for task in tasks)
-    assert job["timeout_seconds"] == 3600
+    assert job["timeout_seconds"] == 11400
+    # 10,740s configured retry path plus at least 600s orchestration headroom.
+    assert all(task["disable_auto_optimization"] is True for task in tasks)
     assert all(0 < task["timeout_seconds"] < job["timeout_seconds"] for task in tasks)
     parameters = {task["task_key"]: task["notebook_task"]["base_parameters"] for task in tasks}
     assert parameters["bronze_ingestion"]["business_date"] == "{{job.start_time.iso_date}}"

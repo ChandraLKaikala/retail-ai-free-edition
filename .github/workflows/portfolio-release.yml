@@ -1,0 +1,183 @@
+name: Coordinated portfolio release
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Preview a plan, deploy definitions, or inspect all existing resources
+        type: choice
+        default: plan
+        options: [plan, deploy, monitor]
+      project:
+        description: Repository to release (monitor always inspects all three)
+        type: choice
+        default: retail
+        options: [retail, careflow, johnsnow]
+      source_sha:
+        description: Full current main SHA with successful source validation (unused by monitor)
+        type: string
+        required: false
+      deploy_app:
+        description: Also deploy the optional Retail App after a successful Retail core release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+# All repository mutations enter this one repository and this one workflow lock.
+# Pending dispatches may be superseded by GitHub; no in-flight release is cancelled.
+concurrency:
+  group: databricks-shared-workspace-release
+  cancel-in-progress: false
+
+jobs:
+  release-core:
+    name: Core bundle result
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation != 'monitor' &&
+      vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&
+      (inputs.operation == 'plan' || vars.PORTFOLIO_DEPLOY_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: databricks-free
+    outputs:
+      core_ready: ${{ steps.release.outputs.core_ready }}
+      app_source: ${{ steps.release.outputs.app_source }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Verify source main, exact validation run, and coordinator adoption
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PROJECT: ${{ inputs.project }}
+          RELEASE_SHA: ${{ inputs.source_sha }}
+        run: >-
+          python .github/portfolio_release.py prepare
+          --project "$RELEASE_PROJECT" --sha "$RELEASE_SHA"
+          --source-dir "$RUNNER_TEMP/portfolio-source"
+          --evidence "$RUNNER_TEMP/release-evidence/source-validation.json"
+      - name: Install checksum-pinned Databricks CLI 1.30.0
+        timeout-minutes: 2
+        run: bash .github/install_databricks_cli.sh
+      - name: Plan, apply, and verify the core bundle
+        id: release
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_AUTH_TYPE: pat
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PROJECT: ${{ inputs.project }}
+          RELEASE_SHA: ${{ inputs.source_sha }}
+          RELEASE_OPERATION: ${{ inputs.operation }}
+          DEPLOY_OPTIONAL_APP: ${{ inputs.deploy_app && inputs.project == 'retail' && inputs.operation == 'deploy' }}
+          PORTFOLIO_DEPLOY_ENABLED: ${{ vars.PORTFOLIO_DEPLOY_ENABLED }}
+          DATABRICKS_DEPLOY_LOCKED: ${{ vars.DATABRICKS_DEPLOY_LOCKED }}
+        run: >-
+          python .github/portfolio_release.py core
+          --project "$RELEASE_PROJECT" --sha "$RELEASE_SHA" --operation "$RELEASE_OPERATION"
+          --source-dir "$RUNNER_TEMP/portfolio-source"
+          --evidence "$RUNNER_TEMP/release-evidence/core.json"
+      - name: Retain sanitized core acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: core-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-evidence/*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  optional-app:
+    name: Optional Retail App result
+    needs: release-core
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'deploy' && inputs.project == 'retail' && inputs.deploy_app == true &&
+      needs.release-core.result == 'success' && needs.release-core.outputs.core_ready == 'true' &&
+      vars.PORTFOLIO_DEPLOY_ENABLED == 'true' && vars.DATABRICKS_DEPLOY_LOCKED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: databricks-free
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Recheck the exact Retail source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.source_sha }}
+        run: >-
+          python .github/portfolio_release.py prepare --project retail --sha "$RELEASE_SHA"
+          --source-dir "$RUNNER_TEMP/portfolio-source"
+          --evidence "$RUNNER_TEMP/release-evidence/source-validation.json"
+      - name: Install checksum-pinned Databricks CLI 1.30.0
+        timeout-minutes: 2
+        run: bash .github/install_databricks_cli.sh
+      - name: Deploy and verify the optional App independently
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_AUTH_TYPE: pat
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.source_sha }}
+          CORE_APP_SOURCE: ${{ needs.release-core.outputs.app_source }}
+          PORTFOLIO_DEPLOY_ENABLED: ${{ vars.PORTFOLIO_DEPLOY_ENABLED }}
+          DATABRICKS_DEPLOY_LOCKED: ${{ vars.DATABRICKS_DEPLOY_LOCKED }}
+        run: >-
+          python .github/portfolio_release.py app --project retail --sha "$RELEASE_SHA"
+          --source-dir "$RUNNER_TEMP/portfolio-source" --expected-app-source "$CORE_APP_SOURCE"
+          --evidence "$RUNNER_TEMP/release-evidence/app.json"
+      - name: Retain sanitized optional App evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-evidence/*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  monitor:
+    name: Shared operational status
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'monitor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: databricks-free
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Install checksum-pinned Databricks CLI 1.30.0
+        timeout-minutes: 2
+        run: bash .github/install_databricks_cli.sh
+      - name: Inspect existing jobs, pipelines, and the optional App
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DATABRICKS_AUTH_TYPE: pat
+        run: >-
+          python .github/portfolio_monitor.py
+          --output "$RUNNER_TEMP/release-evidence/monitor.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Retain sanitized operational observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: monitor-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-evidence/*.json
+          if-no-files-found: warn
+          retention-days: 30

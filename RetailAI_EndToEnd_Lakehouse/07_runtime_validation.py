@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 07 · End-to-End Runtime Validation — Free Edition E2E v4.0
-# MAGIC Run after `00`–`06`. It verifies object existence, referential/financial consistency, data-quality execution, ML coverage, agent evaluation, AvailableNow streaming output, and the governed Unity Catalog volume. If the DAB Lakeflow pipeline has also run, its three managed realtime outputs are validated as well.
+# MAGIC Run after `00`–`06`. It verifies object existence, referential/financial consistency, data-quality execution, ML coverage, agent evaluation, AvailableNow streaming output, and the governed Unity Catalog volume. Optional validation checks agent source-value results and log references plus the managed Lakeflow event identity, canonical order state, and sales reconciliation.
 
 # COMMAND ----------
 
@@ -85,6 +85,16 @@ if validate_optional:
     try:
         wrong = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
         add("agent_routing_eval", "genai", "PASS" if wrong == 0 else "FAIL", wrong, 0)
+        checked = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE factual_correct IS NOT NULL")
+        failures = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE factual_correct=false")
+        add("agent_factual_eval", "genai", "PASS" if checked>0 and failures==0 else "FAIL", failures, 0,f"{checked} source-value cases checked; refusals and unverified routes excluded")
+        bad_refs = scalar(f"""SELECT COUNT(*) FROM (
+          SELECT e.evaluation_id FROM {CAT}.retail_genai.evaluation_results e
+          LEFT JOIN {CAT}.retail_genai.agent_interactions i ON i.interaction_id=e.interaction_id
+          GROUP BY e.evaluation_id,e.evaluation_run_id,e.interaction_id
+          HAVING count(i.interaction_id)<>1 OR e.evaluation_run_id IS NULL
+            OR e.interaction_id IS NULL OR e.evaluation_id IS NULL)""")
+        add("agent_log_identity", "genai", "PASS" if bad_refs==0 else "FAIL",bad_refs,0)
     except Exception as exc:
         add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, str(exc))
 else:
@@ -119,16 +129,48 @@ if workflow_id:
         "PASS" if completed else "FAIL", completed, True)
 
 if validate_optional:
-    for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
+    for obj in ["orders_bronze_stream","orders_silver_stream","orders_event_identity_pipeline","orders_current_pipeline","live_sales_minute_pipeline"]:
         fq=f"{CAT}.retail_realtime.{obj}"
         try:
             if spark.catalog.tableExists(fq):
                 n=scalar(f"SELECT COUNT(*) FROM {fq}")
-                add(f"lakeflow:{obj}","lakeflow","PASS" if n>0 else "FAIL",n,">0")
+                valid = n>=0 if obj=="live_sales_minute_pipeline" else n>0
+                add(f"lakeflow:{obj}","lakeflow","PASS" if valid else "FAIL",n,">=0" if obj=="live_sales_minute_pipeline" else ">0")
             else:
-                add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
+                add(f"lakeflow:{obj}","lakeflow","FAIL",False,"table exists","Run the DAB Lakeflow pipeline to validate this requested managed path.")
         except Exception as e:
             add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",str(e))
+    lakeflow_checks = [
+        ("event_identity",f"SELECT COUNT(*) FROM {CAT}.retail_realtime.orders_event_identity_pipeline WHERE payload_count<>1"),
+        ("unique_order_state",f"SELECT COUNT(*)-COUNT(DISTINCT order_id) FROM {CAT}.retail_realtime.orders_current_pipeline"),
+        ("canonical_order_state",f"""WITH ranked AS (
+          SELECT event_id,order_id,row_number() OVER(PARTITION BY order_id ORDER BY event_time DESC,event_id DESC) AS state_rank
+          FROM {CAT}.retail_realtime.orders_silver_stream
+        ), expected AS (SELECT event_id,order_id FROM ranked WHERE state_rank=1),
+        actual AS (SELECT event_id,order_id FROM {CAT}.retail_realtime.orders_current_pipeline)
+        SELECT COUNT(*) FROM (
+          (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
+          UNION ALL (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected))"""),
+        ("current_sales",f"""WITH expected AS (
+          SELECT date_trunc('minute',event_time) AS event_minute,channel,count(*) AS order_count,
+            count(DISTINCT customer_id) AS unique_customers,round(sum(order_total),2) AS gross_sales,
+            round(sum(discount_amount),2) AS discounts,round(sum(net_revenue),2) AS revenue,
+            round(avg(net_revenue),2) AS avg_order_value
+          FROM {CAT}.retail_realtime.orders_current_pipeline
+          WHERE lower(trim(order_status)) NOT IN ('cancelled','canceled')
+          GROUP BY date_trunc('minute',event_time),channel
+        ), actual AS (SELECT event_minute,channel,order_count,unique_customers,gross_sales,discounts,revenue,avg_order_value
+          FROM {CAT}.retail_realtime.live_sales_minute_pipeline)
+        SELECT COUNT(*) FROM (
+          (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
+          UNION ALL (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected))"""),
+    ]
+    for name,query in lakeflow_checks:
+        try:
+            mismatches=scalar(query)
+            add(f"lakeflow:{name}","lakeflow","PASS" if mismatches==0 else "FAIL",mismatches,0)
+        except Exception as error:
+            add(f"lakeflow:{name}","lakeflow","FAIL","ERROR",0,type(error).__name__)
 else:
     add("managed_lakeflow", "lakeflow", "SKIP", "manual pipeline", "requested")
 
