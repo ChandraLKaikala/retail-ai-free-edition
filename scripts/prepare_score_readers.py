@@ -12,6 +12,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"RetailAI_EndToEnd_La
 from retail_score_contract import output_queries
 
 
+def seed_required(sql, source, columns):
+    """Nullable legacy fields must be seeded together, never guessed from a partial row."""
+    missing = [name + " STRING" for name in ("segment_label", "scoring_run_id") if name not in columns]
+    if missing:
+        return missing, True
+    rows = sql(f"SELECT count_if(scoring_run_id IS NULL OR segment_label IS NULL) FROM {source}")
+    if len(rows) != 1 or len(rows[0]) != 1 or rows[0][0] is None:
+        raise RuntimeError("Cannot verify legacy score lineage")
+    return missing, int(rows[0][0]) > 0
+
+
+def validate_seed(sql, source, legacy):
+    rows = sql(f"""SELECT count(*),count(DISTINCT p.customer_id),
+         count_if(p.customer_id IS NULL OR p.cluster IS NULL OR p.model_run_id IS NULL
+            OR p.scored_at IS NULL OR s.segment_label IS NULL
+            OR NOT (s.segment_id <=> p.cluster) OR NOT (s.model_run_id <=> p.model_run_id)),
+         count(DISTINCT p.scored_at), count(DISTINCT p.model_run_id)
+         FROM {source} p LEFT JOIN {legacy} s USING(customer_id)""")
+    if len(rows) != 1 or len(rows[0]) != 5 or any(value is None for value in rows[0]):
+        raise RuntimeError("Incomplete score/segment reconciliation")
+    n, unique, bad, times, runs = map(int, rows[0])
+    if n == 0 or n != unique or bad or times != 1 or runs != 1:
+        raise RuntimeError("Existing scores and segments do not form a consistent generation")
+
+
 def prepare(client, warehouse, catalog):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",catalog):
         raise ValueError("Expected catalog identifier")
@@ -35,21 +60,18 @@ def prepare(client, warehouse, catalog):
     source_acl = acl(source)
     if not before.table_id:
         raise ValueError("Expected an existing UC score table")
-    missing = [c+" STRING" for c in ("segment_label","scoring_run_id") if c not in {f.name for f in before.columns}]
-    # Check old projections can be reconciled before touching their source.
-    needs_seed = bool(missing) or int(sql(f"SELECT count_if(scoring_run_id IS NULL) FROM {source}")[0][0])>0
+    missing, needs_seed = seed_required(sql, source, {f.name for f in before.columns})
     if needs_seed:
-        data = sql(f"""SELECT count(*),count(DISTINCT p.customer_id),count_if(s.segment_label IS NULL
-         OR s.segment_id<>p.cluster OR s.model_run_id<>p.model_run_id),count(DISTINCT p.scored_at)
-         FROM {source} p LEFT JOIN {legacy} s USING(customer_id)""")[0]
-        n,unique,bad,times = map(int,data)
-        if n==0 or n!=unique or bad or times!=1:
-            raise RuntimeError("Existing scores and segments do not form a consistent generation")
+        validate_seed(sql, source, legacy)
         if missing:
             sql(f"ALTER TABLE {source} ADD COLUMNS ({','.join(missing)})")
         sql(f"""MERGE INTO {source} p USING {legacy} s ON p.customer_id=s.customer_id
-         WHEN MATCHED AND p.scoring_run_id IS NULL THEN UPDATE SET segment_label=s.segment_label,
-         scoring_run_id=sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256)""")
+         WHEN MATCHED AND (p.scoring_run_id IS NULL OR p.segment_label IS NULL) THEN UPDATE SET
+         segment_label=coalesce(p.segment_label,s.segment_label),
+         scoring_run_id=coalesce(p.scoring_run_id,sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256))""")
+        remaining = sql(f"SELECT count_if(scoring_run_id IS NULL OR segment_label IS NULL) FROM {source}")
+        if remaining != [["0"]] and remaining != [[0]]:
+            raise RuntimeError("Score lineage remains incomplete after seed")
     for name,query in output_queries(source).items():
         schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
         prefix = f"{catalog}.{schema}."
