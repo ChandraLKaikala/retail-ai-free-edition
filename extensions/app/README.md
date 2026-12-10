@@ -31,3 +31,5 @@ Routing regression tests cover unsupported questions and instruction-like input;
 The score timestamp card flags data older than 48 hours. Invalid or future timestamps show freshness as unavailable. The timestamp is interpreted in UTC when no offset is present. This is a visible dashboard indicator, not an external notification.
 
 The Data publication card shows the curation state, published version and timestamp. A transforming or verifying state indicates an in-progress publication; the individual metrics are separate SQL queries and do not provide a cross-query atomic snapshot.
+
+SQL responses with truncated results, additional chunks, duplicate column names or inconsistent row widths are reported unavailable; partial data is not cached as a complete metric. The application does not request additional warehouse resources.

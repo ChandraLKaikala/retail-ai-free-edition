@@ -52,8 +52,15 @@ def run_sql(sql):
         if state != "SUCCEEDED":
             app.logger.warning("Retail SQL ended in state %s", state)
             return [{"error": "The Retail data query did not complete."}]
+        if (response.manifest is None or response.result is None
+                or getattr(response.manifest, "truncated", False)
+                or getattr(response.result, "next_chunk_index", None) is not None):
+            return [{"error": "Retail query result is incomplete."}]
         columns = [column.name for column in response.manifest.schema.columns]
-        return [dict(zip(columns, row)) for row in (response.result.data_array or [])]
+        rows = response.result.data_array or []
+        if len(set(columns)) != len(columns) or any(len(row) != len(columns) for row in rows):
+            return [{"error": "Retail query result has an unexpected schema."}]
+        return [dict(zip(columns, row)) for row in rows]
     except Exception as exc:
         app.logger.warning("Retail data query failed (%s)", type(exc).__name__)
         return [{"error": "Retail data is unavailable. Check the app logs."}]
