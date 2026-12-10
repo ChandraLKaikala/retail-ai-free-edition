@@ -770,6 +770,27 @@ def test_temporal_inputs_and_model_lineage_are_bounded():
     assert 'release["churn_model"]["version"]' in source
     assert 'release["churn_model"]["run_id"]' in source
 
+def test_score_reader_seed_requires_complete_single_generation():
+    source = ROOT / "scripts/prepare_score_readers.py"
+    tree = ast.parse(source.read_text())
+    nodes = [n for n in tree.body if getattr(n, "name", "") in {"seed_required", "validate_seed"}]
+    scope = {}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<seed>", "exec"), scope)
+    seed, validate = scope["seed_required"], scope["validate_seed"]
+    assert seed(lambda _: [["3", "3", "1", "1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], True)
+    assert seed(lambda _: [["3", "3", "0", "1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], False)
+    with pytest.raises(RuntimeError):
+        seed(lambda _: [[None]], "fixture", {"segment_label", "scoring_run_id"})
+    assert seed(lambda _: pytest.fail("missing columns must short circuit"), "fixture", set())[1]
+    for response in ([[3,3,0,1,2]], [[3,3,1,1,1]], [[4,3,0,1,1]], [[3,3,None,1,1]], []):
+        with pytest.raises(RuntimeError):
+            validate(lambda _: response, "fixture", "legacy", set())
+    queries = []
+    validate(lambda q: queries.append(q) or [[3,3,0,1,1]], "fixture", "legacy", {"scoring_run_id", "segment_label"})
+    assert "NOT (s.model_run_id <=> p.model_run_id)" in queries[0]
+    assert "NOT (p.scoring_run_id <=> sha2" in queries[0]
+
+
 def test_registered_model_readback_precedes_release():
     source = read_notebook("04_ml_training.py")
     module = ast.parse(source)
@@ -1304,23 +1325,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_score_reader_seed_requires_complete_single_generation():
-    source = ROOT / "scripts/prepare_score_readers.py"
-    tree = ast.parse(source.read_text())
-    nodes = [n for n in tree.body if getattr(n, "name", "") in {"seed_required", "validate_seed"}]
-    scope = {}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<seed>", "exec"), scope)
-    seed, validate = scope["seed_required"], scope["validate_seed"]
-    assert seed(lambda _: [["1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], True)
-    assert seed(lambda _: [["0"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], False)
-    with pytest.raises(RuntimeError):
-        seed(lambda _: [[None]], "fixture", {"segment_label", "scoring_run_id"})
-    assert seed(lambda _: pytest.fail("missing columns must short circuit"), "fixture", set())[1]
-    for response in ([[3,3,0,1,2]], [[3,3,1,1,1]], [[4,3,0,1,1]], [[3,3,None,1,1]], []):
-        with pytest.raises(RuntimeError):
-            validate(lambda _: response, "fixture", "legacy")
-    queries = []
-    validate(lambda q: queries.append(q) or [[3,3,0,1,1]], "fixture", "legacy")
-    assert "NOT (s.model_run_id <=> p.model_run_id)" in queries[0]

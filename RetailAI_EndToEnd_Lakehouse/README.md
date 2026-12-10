@@ -338,6 +338,8 @@ The release and monitoring MERGEs name their target columns explicitly for serve
 
 ### Databricks Genie
 
+For the manual score-reader preparation tool, legacy seeding requires non-null join lineage and exactly one model run and scoring timestamp. A partially populated scoring ID or segment label is repaired only from reconciled legacy data; incomplete results block view setup. No manual preparation is part of the scheduled job. A partial snapshot is seedable only when existing non-null labels and generation IDs match the reconciled legacy snapshot.
+
 The standalone **Retail AI Agent** uses curated Gold tables for sales, data
 quality, and model anomaly reporting. Its versioned configuration, sample
 questions, and example SQL are in
@@ -402,5 +404,3 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
 
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
-
-For the manual score-reader preparation tool, legacy seeding requires non-null join lineage and exactly one model run and scoring timestamp. A partially populated scoring ID or segment label is repaired only from reconciled legacy data; incomplete results block view setup. No manual preparation is part of the scheduled job.

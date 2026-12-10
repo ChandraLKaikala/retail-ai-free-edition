@@ -17,17 +17,30 @@ def seed_required(sql, source, columns):
     missing = [name + " STRING" for name in ("segment_label", "scoring_run_id") if name not in columns]
     if missing:
         return missing, True
-    rows = sql(f"SELECT count_if(scoring_run_id IS NULL OR segment_label IS NULL) FROM {source}")
-    if len(rows) != 1 or len(rows[0]) != 1 or rows[0][0] is None:
+    rows = sql(f"""SELECT count(*), count(DISTINCT customer_id),
+        count_if(scoring_run_id IS NULL OR trim(scoring_run_id) = '' OR segment_label IS NULL OR trim(segment_label) = ''),
+        count(DISTINCT scoring_run_id) FROM {source}""")
+    if len(rows) != 1 or len(rows[0]) != 4 or any(value is None for value in rows[0]):
         raise RuntimeError("Cannot verify legacy score lineage")
-    return missing, int(rows[0][0]) > 0
+    total, customers, incomplete, generations = map(int, rows[0])
+    if not total or total != customers or generations > 1:
+        raise RuntimeError("Existing scores do not form a consistent generation")
+    return missing, incomplete > 0
 
 
-def validate_seed(sql, source, legacy):
+def validate_seed(sql, source, legacy, columns):
+    inconsistent = []
+    if "segment_label" in columns:
+        inconsistent.append("(p.segment_label IS NOT NULL AND NOT (p.segment_label <=> s.segment_label))")
+    if "scoring_run_id" in columns:
+        inconsistent.append("(p.scoring_run_id IS NOT NULL AND NOT (p.scoring_run_id <=> "
+                            "sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256)))")
+    existing = "".join(f" OR {condition}" for condition in inconsistent)
     rows = sql(f"""SELECT count(*),count(DISTINCT p.customer_id),
          count_if(p.customer_id IS NULL OR p.cluster IS NULL OR p.model_run_id IS NULL
-            OR p.scored_at IS NULL OR s.segment_label IS NULL
-            OR NOT (s.segment_id <=> p.cluster) OR NOT (s.model_run_id <=> p.model_run_id)),
+            OR p.scored_at IS NULL OR s.segment_label IS NULL OR trim(s.segment_label) = ''
+            OR NOT (s.segment_id <=> p.cluster) OR NOT (s.model_run_id <=> p.model_run_id)
+            {existing}),
          count(DISTINCT p.scored_at), count(DISTINCT p.model_run_id)
          FROM {source} p LEFT JOIN {legacy} s USING(customer_id)""")
     if len(rows) != 1 or len(rows[0]) != 5 or any(value is None for value in rows[0]):
@@ -60,17 +73,18 @@ def prepare(client, warehouse, catalog):
     source_acl = acl(source)
     if not before.table_id:
         raise ValueError("Expected an existing UC score table")
-    missing, needs_seed = seed_required(sql, source, {f.name for f in before.columns})
+    columns = {f.name for f in before.columns}
+    missing, needs_seed = seed_required(sql, source, columns)
     if needs_seed:
-        validate_seed(sql, source, legacy)
+        validate_seed(sql, source, legacy, columns)
         if missing:
             sql(f"ALTER TABLE {source} ADD COLUMNS ({','.join(missing)})")
         sql(f"""MERGE INTO {source} p USING {legacy} s ON p.customer_id=s.customer_id
          WHEN MATCHED AND (p.scoring_run_id IS NULL OR p.segment_label IS NULL) THEN UPDATE SET
          segment_label=coalesce(p.segment_label,s.segment_label),
          scoring_run_id=coalesce(p.scoring_run_id,sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256))""")
-        remaining = sql(f"SELECT count_if(scoring_run_id IS NULL OR segment_label IS NULL) FROM {source}")
-        if remaining != [["0"]] and remaining != [[0]]:
+        _, still_incomplete = seed_required(sql, source, columns | {"segment_label", "scoring_run_id"})
+        if still_incomplete:
             raise RuntimeError("Score lineage remains incomplete after seed")
     for name,query in output_queries(source).items():
         schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
