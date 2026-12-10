@@ -90,6 +90,37 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
 
     assert app.health() == {"status": "ok"}
 
+    # An in-flight refresh must never launch another warehouse-query batch.
+    class BusyRefresh:
+        def acquire(self, timeout):
+            assert timeout == 5
+            return False
+        def release(self):
+            raise AssertionError("Did not acquire refresh lock")
+
+    class AcquiredRefresh:
+        def __init__(self):
+            self.released = False
+        def acquire(self, timeout):
+            assert timeout == 5
+            # Simulate a previous worker completing while we waited.
+            app.metrics_cache.update(value={"fresh": True}, expires=float("inf"))
+            return True
+        def release(self):
+            self.released = True
+
+    with monkeypatch.context() as patch:
+        app.metrics_cache.update(value=None, expires=0.0)
+        patch.setattr(app, "collect_metrics", lambda: (_ for _ in ()).throw(
+            AssertionError("Duplicate query batch")))
+        patch.setattr(app, "metrics_refresh_lock", BusyRefresh())
+        assert app.metrics()[1] == 503
+        lock = AcquiredRefresh()
+        patch.setattr(app, "metrics_refresh_lock", lock)
+        assert app.metrics() == {"fresh": True}
+        assert lock.released
+    app.metrics_cache.update(value=None, expires=0.0)
+
     # Unsupported requests must not query; instruction-like text cannot become SQL.
     dispatched = []
     monkeypatch.setattr(app, "run_sql", lambda statement: dispatched.append(statement) or [{"value": "42"}])

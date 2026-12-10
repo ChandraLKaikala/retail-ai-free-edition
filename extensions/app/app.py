@@ -14,6 +14,7 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16384
 query_slots = BoundedSemaphore(3)
 metrics_lock = Lock()
+metrics_refresh_lock = Lock()
 metrics_cache = {"value": None, "expires": 0.0}
 w = WorkspaceClient()
 
@@ -49,12 +50,12 @@ def run_sql(sql):
         )
         state = getattr(response.status.state, "value", response.status.state)
         if state != "SUCCEEDED":
-            app.logger.warning("Retail SQL ended in state %s: %s", state, response.status.error)
+            app.logger.warning("Retail SQL ended in state %s", state)
             return [{"error": "The Retail data query did not complete."}]
         columns = [column.name for column in response.manifest.schema.columns]
         return [dict(zip(columns, row)) for row in (response.result.data_array or [])]
-    except Exception:
-        app.logger.exception("Retail data query failed")
+    except Exception as exc:
+        app.logger.warning("Retail data query failed (%s)", type(exc).__name__)
         return [{"error": "Retail data is unavailable. Check the app logs."}]
     finally:
         query_slots.release()
@@ -81,7 +82,17 @@ def metrics():
     with metrics_lock:
         if metrics_cache["value"] is not None and time.monotonic() < metrics_cache["expires"]:
             return jsonify(metrics_cache["value"])
-    return collect_metrics()
+    # One refresh per app process. Concurrent misses must not enqueue another
+    # set of warehouse queries while the first refresh is still running.
+    if not metrics_refresh_lock.acquire(timeout=5):
+        return jsonify({"error": "Retail metrics refresh is in progress. Retry shortly."}), 503
+    try:
+        with metrics_lock:
+            if metrics_cache["value"] is not None and time.monotonic() < metrics_cache["expires"]:
+                return jsonify(metrics_cache["value"])
+        return collect_metrics()
+    finally:
+        metrics_refresh_lock.release()
 
 
 METRIC_QUERIES = {
