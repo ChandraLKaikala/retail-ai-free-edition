@@ -352,6 +352,8 @@ The release and monitoring MERGEs name their target columns explicitly for serve
 
 ### Databricks Genie
 
+For the manual score-reader preparation tool, legacy seeding requires non-null join lineage and exactly one model run and scoring timestamp. A partially populated scoring ID or segment label is repaired only from reconciled legacy data; incomplete results block view setup. No manual preparation is part of the scheduled job. A partial snapshot is seedable only when existing non-null labels and generation IDs match the reconciled legacy snapshot.
+
 The standalone **Retail AI Agent** uses curated Gold tables for sales, data
 quality, and model anomaly reporting. Its versioned configuration, sample
 questions, and example SQL are in
