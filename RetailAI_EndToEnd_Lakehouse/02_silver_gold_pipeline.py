@@ -133,7 +133,8 @@ if has_daily_batch:
     ) s ON t.batch_id = s.batch_id AND t.order_id = s.order_id
         AND t.customer_id <=> s.customer_id AND t.store_id <=> s.store_id
         AND t.order_date <=> s.order_date AND t.channel <=> s.channel AND t.product_id <=> s.product_id
-    WHEN NOT MATCHED THEN INSERT *
+    WHEN NOT MATCHED THEN INSERT (batch_id, order_id, customer_id, store_id, order_date, channel, product_id)
+    VALUES (s.batch_id, s.order_id, s.customer_id, s.store_id, s.order_date, s.channel, s.product_id)
     """)
 
 # COMMAND ----------
