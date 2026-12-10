@@ -211,6 +211,75 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Provider authorization must default to false: {resource}")
 
 
+def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
+    """The same task keys can point to different executable targets."""
+    label = "Saved plan" if saved_plan else "Live job"
+
+    def mismatch(task_key=None):
+        location = f"{resource}/{task_key}" if task_key else resource
+        sys.exit(f"{label} task entry point differs from the bundle target: {location}")
+
+    def index_tasks(job):
+        if not isinstance(job, dict) or not isinstance(job.get("tasks"), list) or not job["tasks"]:
+            mismatch()
+        tasks = {}
+        for task in job["tasks"]:
+            key = task.get("task_key") if isinstance(task, dict) else None
+            if not isinstance(key, str) or not key or key in tasks:
+                mismatch()
+            tasks[key] = task
+        return tasks
+
+    def resolve_pipeline(pipeline_id, task_key):
+        if not isinstance(pipeline_id, str) or not pipeline_id:
+            mismatch(task_key)
+        if pipeline_id.startswith("${"):
+            match = re.fullmatch(r"\$\{resources\.(pipelines\.[A-Za-z0-9_-]+)\.id\}", pipeline_id)
+            binding = PROTECTED_RESOURCES.get(match[1]) if match else None
+            if not binding or binding[0] != "pipeline_id":
+                mismatch(task_key)
+            return binding[1]
+        return pipeline_id
+
+    target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
+    if target_tasks.keys() != actual_tasks.keys():
+        mismatch()
+    for key, target in target_tasks.items():
+        actual = actual_tasks[key]
+        kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
+        actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
+        if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
+            mismatch(key)
+        kind, = kinds
+        target_entry, actual_entry = target[kind], actual[kind]
+        if not isinstance(target_entry, dict) or not isinstance(actual_entry, dict):
+            mismatch(key)
+        if kind == "notebook_task":
+            path = target_entry.get("notebook_path")
+            if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
+                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
+                mismatch(key)
+        elif kind == "pipeline_task":
+            target_id = resolve_pipeline(target_entry.get("pipeline_id"), key)
+            actual_id = actual_entry.get("pipeline_id")
+            if saved_plan:
+                actual_id = resolve_pipeline(actual_id, key)
+            if actual_id != target_id or actual_entry.get("full_refresh", False) is not target_entry.get("full_refresh", False):
+                mismatch(key)
+        else:
+            mismatch(key)
+
+
+def check_saved_job_entrypoints(plan, config):
+    for resource in PROTECTED_RESOURCES:
+        kind, key = resource.split(".", 1)
+        if kind != "jobs":
+            continue
+        entry = plan["plan"][f"resources.{resource}"]
+        observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
+        check_job_entrypoints(observed, config["resources"]["jobs"][key], resource, saved_plan=True)
+
+
 def smoke_check(summary, config):
     resources = summary["resources"]
     for resource, (_, identity) in PROTECTED_RESOURCES.items():
@@ -223,6 +292,7 @@ def smoke_check(summary, config):
             live_schedule = live["settings"].get("schedule", {})
             target = config["resources"]["jobs"][key]
             check_job_timeouts(live["settings"], target, resource)
+            check_job_entrypoints(live["settings"], target, resource)
             target_schedule = target["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")
             if any(live_schedule.get(field) != target_schedule[field] for field in fields):
@@ -270,7 +340,9 @@ if __name__ == "__main__":
     data = load_release_json(path)
     if phase == "plan":
         check_compatibility(data)
-        check_plan(load_release_json(rest[0]))
+        plan = load_release_json(rest[0])
+        check_plan(plan)
+        check_saved_job_entrypoints(plan, data)
     elif phase == "smoke":
         smoke_check(data, load_release_json(rest[0]))
     elif phase == "app":

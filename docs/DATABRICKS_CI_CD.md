@@ -34,6 +34,11 @@ attempt, saved-plan validation, core apply completion, and the read-back result.
 The summary identifies which stage failed. An apply that completed before a
 read-back failure still needs live verification.
 
+The saved-plan guard and live read-back compare each protected job task's
+notebook and source, environment, or bound pipeline and refresh setting with
+the resolved target. Matching job IDs and task names cannot certify the
+correct executable targets on their own.
+
 The installer retries transient download errors at most twice using the official
 Databricks CLI release and a bounded time budget. The same pinned checksum
 must pass before extraction. A checksum mismatch stops installation.
