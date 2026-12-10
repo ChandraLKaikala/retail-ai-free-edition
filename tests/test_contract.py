@@ -748,3 +748,9 @@ def test_discount_quality_compares_decimal_cents():
     rule = next(line for line in setup.splitlines() if '"QR026"' in line)
     assert "SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6)))" in rule
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
+
+def test_stream_run_log_uses_committed_rows():
+    notebook = read_notebook("06_realtime_streaming.py")
+    assert 'progress["numInputRows"] > 0' in notebook
+    assert '.where(F.col("_microbatch_id").isin(processed_batches))' in notebook
+    assert "'realtime','SUCCEEDED',rows_written" in notebook

@@ -235,7 +235,17 @@ print("Re-run this notebook later to land and process the next incremental event
 display(spark.sql(f"""SELECT event_minute, channel, order_count, unique_customers, revenue, avg_order_value, last_updated FROM {CAT}.retail_gold.live_sales_minute ORDER BY event_minute DESC, revenue DESC LIMIT 30"""))
 display(spark.sql(f"""SELECT stream_name, microbatch_id, input_rows, processing_ms, event_lag_seconds, status, batch_finished_at FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='{STREAM_NAME}' ORDER BY microbatch_id DESC LIMIT 20"""))
 print("Free Edition streaming pattern: finite landing batch + Trigger.AvailableNow() + persistent checkpoint.")
-_stream_end = datetime.now(timezone.utc).replace(tzinfo=None); _stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
-_run_df = spark.createDataFrame([(RUN_TOKEN,'06_realtime_streaming','realtime','SUCCEEDED',EVENTS_PER_RUN,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
+# AvailableNow emits an empty progress record when retrying a drained checkpoint.
+# Count durable Bronze rows for this run's nonempty microbatches.
+processed_batches = sorted({int(progress["batchId"]) for progress in query.recentProgress
+                            if progress["numInputRows"] > 0})
+rows_written = 0
+if processed_batches:
+    rows_written = (spark.table(f"{CAT}.retail_bronze.realtime_order_events")
+                    .where(F.col("_microbatch_id").isin(processed_batches))
+                    .count())
+_stream_end = datetime.now(timezone.utc).replace(tzinfo=None)
+_stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
+_run_df = spark.createDataFrame([(RUN_TOKEN,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 _run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
-print(f"Pipeline monitoring row recorded | duration={_stream_duration}s")
+print(f"Pipeline monitoring row recorded | Bronze rows={rows_written} | duration={_stream_duration}s")
