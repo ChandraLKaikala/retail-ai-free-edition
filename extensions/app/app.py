@@ -112,6 +112,11 @@ METRIC_QUERIES = {
             GROUP BY GROUPING SETS ((scoring_run_id,segment_label),(scoring_run_id))
             ORDER BY customers DESC
         """,
+        "publication": f"""
+            SELECT publication_id, status, published_version, candidate_version, started_at, published_at
+            FROM {CATALOG}.retail_monitoring.curation_publication
+            WHERE dataset_group = 'retail_silver_gold' LIMIT 1
+        """,
         "pipeline_runs": f"""
             SELECT notebook, status, start_time, end_time
             FROM {CATALOG}.retail_monitoring.pipeline_runs
@@ -133,7 +138,7 @@ METRIC_QUERIES = {
 
 def collect_metrics():
     queries = METRIC_QUERIES
-    single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn"}
+    single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn", "publication"}
     result = {}
     unavailable = []
     with ThreadPoolExecutor(max_workers=3) as executor:
@@ -466,6 +471,11 @@ async function loadMetrics() {
     }
     if (data.churn) {
       grid.append(card('30-day inactivity risk', displayValue(data.churn.churn_rate_pct, '', '%'), displayValue(data.churn.churn_count, '', ' predicted inactive')));
+    }
+    if (data.publication) {
+      const p = data.publication;
+      grid.append(card('Data publication', p.status ?? 'Unavailable',
+        'Published: ' + (p.published_at ?? 'Unavailable') + ' | Version: ' + (p.published_version ?? 'Unavailable')));
     }
     if (data.scored_at) {
       grid.append(card('Model scores updated', data.scored_at, scoreFreshness(data.scored_at)));

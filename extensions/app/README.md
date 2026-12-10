@@ -27,3 +27,5 @@ The app accepts only exact, predefined dashboard and chat SQL statements for exe
 Routing regression tests cover unsupported questions and instruction-like input; only the selected fixed query is executed. This keyword router is not a general-purpose language model and does not answer arbitrary questions.
 
 The score timestamp card flags data older than 48 hours. Invalid or future timestamps show freshness as unavailable. The timestamp is interpreted in UTC when no offset is present. This is a visible dashboard indicator, not an external notification.
+
+The Data publication card shows the curation state, published version and timestamp. A transforming or verifying state indicates an in-progress publication; the individual metrics are separate SQL queries and do not provide a cross-query atomic snapshot.
