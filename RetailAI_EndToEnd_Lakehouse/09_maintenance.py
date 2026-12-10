@@ -147,11 +147,27 @@ def maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible,
     return actions
 
 
+def describe_maintenance_table(table_fqn, mode, streaming_table, streaming_eligible):
+    if table_fqn == streaming_table and mode != "inspect" and not streaming_eligible:
+        print(f"{table_fqn}: maintenance deferred until its streaming recovery checks pass")
+        return None
+    try:
+        detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
+        if detail is None or detail.format != "delta":
+            raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
+        return detail
+    except Exception as error:
+        if table_fqn != streaming_table:
+            raise
+        print(f"{table_fqn}: metadata unavailable ({type(error).__name__}); continuing other tables")
+        return None
+
+
 for table_fqn in TABLES:
     started = perf_counter()
-    detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
-    if detail is None or detail.format != "delta":
-        raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
+    detail = describe_maintenance_table(table_fqn, mode, streaming_table, streaming_eligible)
+    if detail is None:
+        continue
     print(f"{table_fqn}: files={detail.numFiles:,}, bytes={detail.sizeInBytes:,}")
     actions = maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible, consumer_retention_verified)
     print(f"{table_fqn}: actions={','.join(actions) or 'none'}")
