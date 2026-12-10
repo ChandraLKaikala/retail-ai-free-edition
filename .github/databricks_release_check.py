@@ -1,0 +1,113 @@
+"""Validate the Free Edition bundle plan and verify the deployed resource bindings."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+# The live resources adopted by the GitHub Actions target.
+PROTECTED_RESOURCES = {
+    "jobs.retail_ai_e2e_job": ("job_id", "811838708955398"),
+    "pipelines.retail_ai_realtime_pipeline": ("pipeline_id", "1db25312-b953-48a5-8a4f-93911b371c9d"),
+}
+
+
+def check_compatibility(config):
+    resources = config["resources"]
+    for key, job in resources["jobs"].items():
+        compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
+        if job.get("job_clusters") or any(
+            compute_keys.intersection(task) for task in job["tasks"]
+        ):
+            sys.exit(f"Free Edition job must use serverless compute: {key}")
+
+    for key, pipeline in resources.get("pipelines", {}).items():
+        if pipeline.get("serverless") is not True or pipeline.get("continuous") is not False:
+            sys.exit(f"Free Edition pipeline must be triggered and serverless: {key}")
+
+
+def check_plan(plan):
+    entries = plan.get("plan")
+    if plan.get("plan_version") != 2 or plan.get("cli_version") != "1.30.0":
+        sys.exit("Unexpected Databricks deployment plan format or CLI version.")
+    if not isinstance(entries, dict) or not entries:
+        sys.exit("Databricks returned an empty or invalid deployment plan.")
+
+    for resource, (identity_key, identity) in PROTECTED_RESOURCES.items():
+        entry = entries.get(f"resources.{resource}", {})
+        actual = (entry.get("remote_state") or {}).get(identity_key)
+        if str(actual) != identity:
+            sys.exit(f"Expected deployed resource binding is missing or changed: {resource}")
+        if entry.get("action") not in {"skip", "update"}:
+            sys.exit(f"Expected deployed resource requires separate review: {resource}")
+
+    for resource, entry in sorted(entries.items()):
+        action = entry.get("action")
+        if action not in {"skip", "create", "update"}:
+            sys.exit(f"Review required for deployment action on {resource}.")
+        if action != "skip":
+            print(f"{action} {resource}")
+
+
+def databricks_get(kind, identity):
+    try:
+        result = subprocess.run(
+            ["databricks", kind, "get", identity, "-o", "json"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (subprocess.SubprocessError, OSError):
+        sys.exit(f"Read-only Databricks smoke check failed for {kind} {identity}.")
+    return json.loads(result.stdout)
+
+
+def smoke_check(summary, config):
+    resources = summary["resources"]
+    for resource, (_, identity) in PROTECTED_RESOURCES.items():
+        kind, key = resource.split(".", 1)
+        if str(resources.get(kind, {}).get(key, {}).get("id")) != identity:
+            sys.exit(f"Post-deployment bundle binding changed: {resource}")
+        if kind == "jobs":
+            live = databricks_get(kind, identity)
+            live_schedule = live["settings"].get("schedule", {})
+            target_schedule = config["resources"]["jobs"][key]["schedule"]
+            fields = ("pause_status", "quartz_cron_expression", "timezone_id")
+            if any(live_schedule.get(field) != target_schedule[field] for field in fields):
+                sys.exit(f"Live job schedule differs from the deployment target: {resource}")
+        if kind == "pipelines":
+            live = databricks_get(kind, identity)["spec"]
+            if live.get("serverless") is not True or live.get("continuous") is not False:
+                sys.exit(f"Live pipeline is not triggered and serverless: {resource}")
+        print(f"Verified {resource}")
+
+
+if __name__ == "__main__":
+    phase, path, *rest = sys.argv[1:]
+    with Path(path).open(encoding="utf-8") as document:
+        data = json.load(document)
+    if phase == "plan":
+        check_compatibility(data)
+        with Path(rest[0]).open(encoding="utf-8") as document:
+            check_plan(json.load(document))
+    elif phase == "smoke":
+        with Path(rest[0]).open(encoding="utf-8") as document:
+            smoke_check(data, json.load(document))
+    elif phase == "app":
+        identity = "retail-ai-platform"
+        expected_source = data["workspace"]["file_path"] + "/extensions/app"
+        live = databricks_get("apps", identity)
+        deployment = live.get("active_deployment", {})
+        if (
+            live.get("compute_status", {}).get("state") != "ACTIVE"
+            or live.get("app_status", {}).get("state") != "RUNNING"
+            or deployment.get("status", {}).get("state") != "SUCCEEDED"
+            or deployment.get("source_code_path") != expected_source
+            or deployment.get("deployment_id") != rest[0]
+        ):
+            sys.exit("The expected Retail app snapshot is not running.")
+        print("Verified Retail app snapshot")
+    else:
+        sys.exit(f"Unknown deployment check: {phase}")
