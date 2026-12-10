@@ -666,6 +666,13 @@ def test_maintenance_sql_uses_retain_168_hours():
 
 
 
+def test_chat_sales_uses_exact_requested_calendar_window():
+    source = (NB_DIR / "AGENT_CHAT.py").read_text()
+    assert "BETWEEN date_sub(current_date(),{days-1}) AND current_date()" in source
+    assert "GROUP BY order_date ORDER BY order_date DESC LIMIT {days}" in source
+    assert "missing dates are not zero-filled" in source
+
+
 def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
     import re
     tree = ast.parse(read_notebook("AGENT_CHAT.py"))
@@ -1304,10 +1311,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_chat_sales_uses_exact_requested_calendar_window():
-    source = (NB_DIR / "AGENT_CHAT.py").read_text()
-    assert "BETWEEN date_sub(current_date(),{days-1}) AND current_date()" in source
-    assert "GROUP BY order_date ORDER BY order_date DESC LIMIT {days}" in source
-    assert "missing dates are not zero-filled" in source

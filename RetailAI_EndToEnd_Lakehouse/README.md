@@ -146,6 +146,8 @@ Product demand compares an eight-week weekday mean, an unseasonal eight-week mea
 
 ### GenAI / Agent Layer
 
+Notebook sales answers cover the requested 1–90 UTC calendar days, including today, and show only dates with observed sales.
+
 The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sales lookback of 1–90 days. It reports a generic unavailable response on query failures rather than displaying raw backend exception text.
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
