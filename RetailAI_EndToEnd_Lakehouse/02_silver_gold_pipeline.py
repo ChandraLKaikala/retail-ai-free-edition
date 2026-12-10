@@ -84,10 +84,12 @@ def publish(table, key, source):
     source_list = ", ".join(f"s.`{column}`" for column in columns)
     join = " AND ".join(f"t.{col} <=> s.{col}" for col in key.split()) or "true"
     changed = " OR ".join(f"NOT (t.{col} <=> s.{col})" for col in columns)
+    stale_rows = "WHEN NOT MATCHED BY SOURCE THEN DELETE" if full_snapshot else ""
     spark.sql(f"""
     MERGE INTO {full_name} t USING ({source}) s ON {join}
     WHEN MATCHED AND ({changed}) THEN UPDATE SET {assignments}
     WHEN NOT MATCHED THEN INSERT ({target_list}) VALUES ({source_list})
+    {stale_rows}
     """)
 
 def affected(name):
