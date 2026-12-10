@@ -574,6 +574,8 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     parameters = {task["task_key"]: task["notebook_task"]["base_parameters"] for task in tasks}
     assert parameters["bronze_ingestion"]["business_date"] == "{{job.start_time.iso_date}}"
     assert parameters["realtime_streaming"]["event_batch_id"] == "{{job.start_time.iso_date}}"
+    assert parameters["bronze_ingestion"]["catch_up"] == "true"
+    assert parameters["realtime_streaming"]["recover_missing_dates"] == "true"
     target_job = load_yaml(ROOT / "databricks.yml")["targets"]["free"]["resources"]["jobs"]["retail_ai_e2e_job"]
     assert target_job["schedule"]["pause_status"] == "UNPAUSED"
     maintenance = tasks[-1]
@@ -731,7 +733,29 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     assert all(step in bronze for step in ("'STARTED'", "'BRONZE_WRITTEN'", "WHEN NOT MATCHED THEN INSERT"))
     assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
     assert "WHERE status = 'BRONZE_WRITTEN'" in silver
-    assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'CURATED'")
+    quality = read_notebook("03_data_quality_checks.py")
+    assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'TRANSFORMED'")
+    assert quality.index("if critical_failures:") < quality.index("SET status = 'CURATED'")
+    assert "WHERE status = 'TRANSFORMED'" in quality
+    assert bronze.index("CREATE VIEW IF NOT EXISTS") < bronze.index("def merge_batch_rows")
+    assert "status = 'CURATED' AND batch_id RLIKE" in bronze
+    assert silver.index("MERGE INTO {AFFECTED_KEYS}") < silver.index('publish("retail_silver.fact_orders"')
+    assert "WHEN MATCHED THEN DELETE" in silver
+
+
+def test_scheduled_backfill_recovers_oldest_gaps_with_a_fixed_bound():
+    from datetime import date, timedelta
+
+    source = read_notebook("01_bronze_ingestion.py")
+    tree = ast.parse(source)
+    helper = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "pending_dates")
+    scope = {"timedelta": timedelta}
+    exec(compile(ast.Module(body=[helper], type_ignores=[]), "catch_up", "exec"), scope)
+    start = date(2026, 12, 1)
+    known = {start: "CURATED", start + timedelta(days=2): "STARTED", start + timedelta(days=4): "TRANSFORMED"}
+    actual = scope["pending_dates"](start, start + timedelta(days=10), known, 4)
+    assert actual == [start + timedelta(days=n) for n in (1, 2, 3, 5)]
+
 
 def test_daily_finance_uses_spark_half_up_rounding():
     from decimal import Decimal, ROUND_HALF_UP

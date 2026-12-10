@@ -37,7 +37,7 @@ expected = [
 for obj in expected:
     ok=spark.catalog.tableExists(f"{CAT}.{obj}"); add(f"object:{obj}","objects","PASS" if ok else "FAIL",ok,True)
 queries=[
-("uncurated_ingestion_batches",f"SELECT COUNT(*) FROM {CAT}.retail_monitoring.ingestion_manifest WHERE status <> 'CURATED'",0),
+("uncurated_ingestion_batches",f"SELECT COUNT(*) FROM {CAT}.retail_monitoring.ingestion_manifest WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')",0),
 ("orders_customer_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT ANTI JOIN {CAT}.retail_bronze.customers c ON o.customer_id=c.customer_id",0),
 ("items_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items i LEFT ANTI JOIN {CAT}.retail_bronze.orders o ON i.order_id=o.order_id",0),
 ("returns_product_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r LEFT ANTI JOIN {CAT}.retail_bronze.order_items i ON r.order_id=i.order_id AND r.product_id=i.product_id",0),

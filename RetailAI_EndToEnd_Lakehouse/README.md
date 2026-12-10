@@ -57,9 +57,11 @@ This folder contains 13 Databricks Python notebook source files plus this README
 
 ## Incremental ingestion
 
-A fresh catalog initializes deterministic history through September 21, 2026. An existing complete set of 15 Bronze tables is adopted in place, preserving its historical dates and IDs. The job uses its UTC start date to identify the daily synthetic batch. Run `01_bronze_ingestion.py` with an explicit `business_date` to replay or backfill a date. One batch generates 30 orders with matching line items and payments. Discounts and taxes round half up to match Spark SQL. Data quality compares discounts in decimal cents and allows at most one cent of historical rounding variance. To correct an existing batch from updated source logic, use an explicit date with `reconcile_batch=true`, then rerun Silver/Gold and validation.
+A fresh catalog initializes deterministic history through September 21, 2026. The bundle adopts an existing complete Bronze snapshot in place. For existing daily manifests, the first recorded daily date establishes the automatic catch-up start. For a new deployment, catch-up starts after the historical snapshot. Scheduled runs recover up to seven oldest missing or interrupted UTC business dates per run. Explicit manual dates process a single batch. Each date adds 30 synthetic orders, 30 matching items, and 30 payments.
 
-`retail_monitoring.ingestion_manifest` records `STARTED`, `BRONZE_WRITTEN`, and `CURATED`, with timestamps and expected rows. An interrupted Bronze batch resumes through idempotent Delta merges keyed by the source IDs. Silver and Gold apply eligible batches to affected keys, then mark those manifests curated. Age-dependent customer fields advance with the daily clock, including for customers without new orders. The scheduled stream uses one stable landing file per UTC date and retains the existing AvailableNow checkpoint. Its run log sums persisted Bronze Delta MERGE insert counts for successful microbatches in the invocation, including zero rows on an already processed replay. Failed attempts may have committed Bronze rows before retry; the count reflects the successful microbatch attempt, not those earlier attempts.
+`retail_monitoring.ingestion_manifest` tracks `STARTED`, `BRONZE_WRITTEN`, `TRANSFORMED`, and `CURATED`. Bronze verifies its writes before advancing. Silver reconciles each of the three daily cohorts, and its persisted affected keys support recovery after a partial publication or order correction. A correction that empties a date/channel group removes that stale Gold row. Data quality publishes temporal coverage only after the transformation completes and its blocking checks pass. The `ingestion_date_coverage` view includes observed historical dates and quality-approved daily dates. A daily batch awaiting reconciliation is excluded even when its date overlaps the historical snapshot.
+
+Discounts and taxes round half up; quality checks compare discounts in decimal cents with one cent of historical rounding tolerance. For repair, supply an existing explicit `business_date` and `reconcile_batch=true`, then rerun Silver/Gold and data quality. AvailableNow reuses the stable landing files and its checkpoint, and creates up to seven missing quality-approved daily files on each scheduled run. Earlier dates receive an event timestamp on their business date. Run monitoring reports committed Bronze rows, including zero on an already drained replay.
 
 ## Recommended Manual Run Order
 
@@ -230,7 +232,7 @@ The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaik
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with multiple files and runs `VACUUM RETAIN 168 HOURS` on these 11 owned tables.
+The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. It runs `VACUUM RETAIN 168 HOURS` on the 11 owned tables when the AvailableNow checkpoint has a commit younger than the retention window.
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`

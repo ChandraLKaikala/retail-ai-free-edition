@@ -24,6 +24,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid, random
 from datetime import datetime, timedelta, date, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from types import SimpleNamespace
 from pyspark.sql import Row
 from pyspark.sql.functions import lit
 
@@ -462,6 +463,7 @@ elif BASELINE_TABLES - existing:
 
 # DBTITLE 1,Incremental Order Batch
 dbutils.widgets.text("business_date", "", "UTC date (YYYY-MM-DD)")
+dbutils.widgets.dropdown("catch_up", "false", ["false", "true"], "Fill gaps up to the requested date")
 dbutils.widgets.dropdown("reconcile_batch", "false", ["false", "true"], "Reconcile an existing batch")
 requested = dbutils.widgets.get("business_date").strip()
 business_date = date.fromisoformat(requested) if requested else NOW.date()
@@ -469,20 +471,79 @@ if business_date <= BASE or business_date > NOW.date():
     raise ValueError("The batch business date must be after the historical anchor and through the current UTC date.")
 
 ORDERS_PER_BATCH = 30
+MAX_DAILY_BATCHES = 7
+CUTOVER = "daily_cutover_v2"
+
+def pending_dates(first_day, last_day, statuses, limit):
+    days = []
+    while first_day <= last_day and len(days) < limit:
+        if statuses.get(first_day) in (None, "STARTED"):
+            days.append(first_day)
+        first_day += timedelta(days=1)
+    return days
+
 batch_id = f"daily_{business_date:%Y%m%d}"
-start_batch(batch_id, business_date, ORDERS_PER_BATCH * 3)
-if dbutils.widgets.get("reconcile_batch") == "true":
-    if not requested:
-        raise ValueError("Provide an explicit business_date to reconcile an existing batch.")
+catch_up = dbutils.widgets.get("catch_up") == "true"
+reconcile = dbutils.widgets.get("reconcile_batch") == "true"
+if reconcile and (not requested or catch_up):
+    raise ValueError("Supply one existing business_date with catch_up=false to reconcile it.")
+
+known_rows = spark.sql(f"""
+SELECT business_date, status FROM {MANIFEST}
+WHERE batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
+""", args={"through": business_date}).collect()
+known = {row.business_date: row.status for row in known_rows}
+if reconcile:
+    if business_date not in known:
+        raise ValueError("The requested batch does not exist.")
     spark.sql(f"""
     UPDATE {MANIFEST}
     SET status = 'STARTED', bronze_completed_at = NULL, curated_completed_at = NULL
-    WHERE batch_id = :batch_id AND status IN ('BRONZE_WRITTEN', 'CURATED')
+    WHERE batch_id = :batch_id AND status IN ('BRONZE_WRITTEN', 'TRANSFORMED', 'CURATED')
     """, args={"batch_id": batch_id})
-remaining = spark.sql(f"""
-SELECT batch_id, business_date FROM {MANIFEST}
-WHERE status = 'STARTED' AND batch_id LIKE 'daily_%' ORDER BY business_date
-""").collect()
+    known[business_date] = "STARTED"
+
+dates = pending_dates(business_date, business_date, known, 1)
+if catch_up:
+    cutover = spark.sql(f"SELECT business_date FROM {MANIFEST} WHERE batch_id = :id",
+                        args={"id": CUTOVER}).first()
+    if cutover is None:
+        snapshot_end = spark.sql(f"""
+        SELECT MAX(TO_DATE(order_date)) AS end_date FROM {BRONZE}.orders
+        WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')
+        """).first().end_date
+        anchor = (min(known) - timedelta(days=1) if known
+                  else min(snapshot_end or BASE, business_date - timedelta(days=1)))
+        spark.sql(f"""
+        MERGE INTO {MANIFEST} t USING (SELECT :id AS batch_id, :anchor AS business_date) s
+        ON t.batch_id = s.batch_id
+        WHEN NOT MATCHED THEN INSERT
+          (batch_id, business_date, status, expected_rows, started_at, bronze_completed_at, curated_completed_at)
+          VALUES (s.batch_id, s.business_date, 'CURATED', 0, current_timestamp(), current_timestamp(), current_timestamp())
+        """, args={"id": CUTOVER, "anchor": anchor})
+    else:
+        anchor = cutover.business_date
+    dates = pending_dates(anchor + timedelta(days=1), business_date, known, MAX_DAILY_BATCHES)
+    # Explicit legacy backfills can predate the automatic cutover.
+    previous = sorted(day for day, status in known.items() if day <= anchor and status == "STARTED")
+    dates = (previous + dates)[:MAX_DAILY_BATCHES]
+    print(f"Scheduled catch-up through {business_date}: {[day.isoformat() for day in dates]}")
+
+remaining = [SimpleNamespace(batch_id=f"daily_{day:%Y%m%d}", business_date=day) for day in dates]
+for entry in remaining:
+    start_batch(entry.batch_id, entry.business_date, ORDERS_PER_BATCH * 3)
+
+spark.sql(f"""
+CREATE VIEW IF NOT EXISTS {CAT}.retail_monitoring.ingestion_date_coverage AS
+SELECT DISTINCT TO_DATE(o.order_date) AS business_date
+FROM {BRONZE}.orders o
+WHERE (o._batch_id IS NULL OR NOT (o._batch_id RLIKE '^daily_[0-9]{{8}}$'))
+  AND EXISTS (SELECT 1 FROM {MANIFEST} m WHERE m.batch_id = 'snapshot_v1' AND m.status = 'CURATED')
+  AND NOT EXISTS (SELECT 1 FROM {MANIFEST} d
+                  WHERE d.business_date = TO_DATE(o.order_date) AND d.batch_id RLIKE '^daily_[0-9]{{8}}$')
+UNION
+SELECT business_date FROM {MANIFEST} WHERE status = 'CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
+""")
 
 def merge_batch_rows(rows, table, key, batch):
     (spark.createDataFrame(rows)
