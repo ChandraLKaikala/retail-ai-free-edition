@@ -29,6 +29,11 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
 
 ## Free Edition and release checks
 
+After the release step starts, its Actions summary records the exact run and
+attempt, saved-plan validation, core apply completion, and the read-back result.
+The summary identifies which stage failed. An apply that completed before a
+read-back failure still needs live verification.
+
 The installer retries transient download errors at most twice using the official
 Databricks CLI release and a bounded time budget. The same pinned checksum
 must pass before extraction. A checksum mismatch stops installation.
