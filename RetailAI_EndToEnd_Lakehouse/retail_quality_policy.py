@@ -23,28 +23,28 @@ def reviewed_rules(CAT):
     return [
       ("QR001","customers","customer_id","uniqueness","No duplicate customer IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT customer_id) FROM {CAT}.retail_bronze.customers"),
       ("QR002","customers","email","completeness","Email is populated","error",1.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email IS NULL OR TRIM(email) = ''"),
-      ("QR003","customers","email","validity","Email has a basic valid shape","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email NOT LIKE '%@%.%'"),
+      ("QR003","customers","email","validity","Email has a basic valid shape","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email IS NULL OR email NOT LIKE '%@%.%'"),
       ("QR004","customers","registration_date","validity","Registration date is not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE to_date(registration_date) > current_date()"),
       ("QR005","orders","customer_id","referential_integrity","Orders reference valid customers","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.customers c WHERE c.customer_id = o.customer_id)"),
-      ("QR006","orders","order_total","validity","Gross order total is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total <= 0"),
+      ("QR006","orders","order_total","validity","Gross order total is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total IS NULL OR order_total <= 0"),
       ("QR007","orders","order_date","timeliness","Order date is not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE to_date(order_date) > current_date()"),
-      ("QR008","order_items","quantity","validity","Item quantity is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity <= 0"),
-      ("QR009","order_items","unit_price","validity","Item price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE unit_price <= 0"),
-      ("QR010","payments","amount","validity","Payment/refund amount is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE amount <= 0"),
+      ("QR008","order_items","quantity","validity","Item quantity is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity IS NULL OR quantity <= 0"),
+      ("QR009","order_items","unit_price","validity","Item price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE unit_price IS NULL OR unit_price <= 0"),
+      ("QR010","payments","amount","validity","Payment/refund amount is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE amount IS NULL OR amount <= 0"),
       ("QR011","payments","order_id","referential_integrity","Payments reference valid orders","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments p WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = p.order_id)"),
       ("QR012","products","product_id","uniqueness","No duplicate product IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT product_id) FROM {CAT}.retail_bronze.products"),
-      ("QR013","products","price","validity","Product price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products WHERE price <= 0"),
-      ("QR014","inventory_events","quantity","validity","Inventory movement is non-zero; signed quantities are valid","informational",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.inventory_events WHERE quantity = 0"),
+      ("QR013","products","price","validity","Product price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products WHERE price IS NULL OR price <= 0"),
+      ("QR014","inventory_events","quantity","validity","Inventory movement is non-zero; signed quantities are valid","informational",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.inventory_events WHERE quantity IS NULL OR quantity = 0"),
       ("QR015","shipments","order_id","referential_integrity","Shipments reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments s WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = s.order_id)"),
       ("QR016","clickstream_events","session_id","completeness","Clickstream session is populated","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.clickstream_events WHERE session_id IS NULL OR TRIM(session_id)=''"),
       ("QR017","support_tickets","customer_id","referential_integrity","Tickets reference valid customers","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.support_tickets t WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.customers c WHERE c.customer_id = t.customer_id)"),
       ("QR018","returns","order_id","referential_integrity","Returns reference valid orders","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.orders o WHERE o.order_id = r.order_id)"),
-      ("QR019","customers","customer_segment","validity","Customer segment is recognized","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE customer_segment NOT IN ('Basic','Standard','Premium','VIP')"),
-      ("QR020","orders","status","validity","Order status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE status NOT IN ('Processing','Shipped','Completed','Cancelled','Returned')"),
+      ("QR019","customers","customer_segment","validity","Customer segment is recognized","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE customer_segment IS NULL OR customer_segment NOT IN ('Basic','Standard','Premium','VIP')"),
+      ("QR020","orders","status","validity","Order status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE status IS NULL OR status NOT IN ('Processing','Shipped','Completed','Cancelled','Returned')"),
       ("QR021","products","category_id","referential_integrity","Products reference valid categories","warning",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products p WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.categories c WHERE c.category_id = p.category_id)"),
-      ("QR022","shipments","status","validity","Shipment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE status NOT IN ('Processing','In Transit','Delivered','Failed')"),
-      ("QR023","payments","status","validity","Payment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE status NOT IN ('Completed','Failed','Refunded')"),
-      ("QR024","customers","country","validity","Country code is two characters","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE LENGTH(country) != 2"),
+      ("QR022","shipments","status","validity","Shipment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE status IS NULL OR status NOT IN ('Processing','In Transit','Delivered','Failed')"),
+      ("QR023","payments","status","validity","Payment status is recognized","warning",2.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE status IS NULL OR status NOT IN ('Completed','Failed','Refunded')"),
+      ("QR024","customers","country","validity","Country code is two characters","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE country IS NULL OR LENGTH(country) != 2"),
       ("QR025","orders","order_total","consistency","Gross order total reconciles to item lines","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT JOIN (SELECT order_id, ROUND(SUM(line_total),2) item_total FROM {CAT}.retail_bronze.order_items GROUP BY order_id HAVING COUNT(*) = COUNT(line_total)) i ON o.order_id=i.order_id WHERE o.order_total IS NULL OR i.item_total IS NULL OR ROUND(ABS(o.order_total-i.item_total),2)>0.01"),
       ("QR026","orders","discount_amount","consistency","Header discount reconciles to line discounts","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT JOIN (SELECT order_id, ROUND(SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6))),2) discount_total FROM {CAT}.retail_bronze.order_items GROUP BY order_id HAVING COUNT(*) = COUNT(line_total) AND COUNT(*) = COUNT(discount_pct)) i ON o.order_id=i.order_id WHERE o.discount_amount IS NULL OR i.discount_total IS NULL OR ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01"),
       ("QR027","orders","tax_amount","consistency","Tax equals 8% of discounted gross","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE tax_amount IS NULL OR order_total IS NULL OR discount_amount IS NULL OR ROUND(ABS(tax_amount-ROUND((order_total-discount_amount)*0.08,2)),2)>0.01"),
@@ -67,11 +67,23 @@ def reviewed_rules(CAT):
 
 def previous_rules(CAT):
     return {
-        row[0]: row[8] for row in (
+        "QR003": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email NOT LIKE '%@%.%'",
+        "QR006": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total <= 0",
+        "QR008": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity <= 0",
+        "QR009": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE unit_price <= 0",
+        "QR010": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE amount <= 0",
+        "QR013": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.products WHERE price <= 0",
+        "QR014": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.inventory_events WHERE quantity = 0",
+        "QR019": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE customer_segment NOT IN ('Basic','Standard','Premium','VIP')",
+        "QR020": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE status NOT IN ('Processing','Shipped','Completed','Cancelled','Returned')",
+        "QR022": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE status NOT IN ('Processing','In Transit','Delivered','Failed')",
+        "QR023": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE status NOT IN ('Completed','Failed','Refunded')",
+        "QR024": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE LENGTH(country) != 2",
+        **{row[0]: row[8] for row in (
           ("QR025","orders","order_total","consistency","Gross order total reconciles to item lines","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o JOIN (SELECT order_id, ROUND(SUM(line_total),2) item_total FROM {CAT}.retail_bronze.order_items GROUP BY order_id) i ON o.order_id=i.order_id WHERE ROUND(ABS(o.order_total-i.item_total),2)>0.01"),
           ("QR026","orders","discount_amount","consistency","Header discount reconciles to line discounts","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o JOIN (SELECT order_id, ROUND(SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6))),2) discount_total FROM {CAT}.retail_bronze.order_items GROUP BY order_id) i ON o.order_id=i.order_id WHERE ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01"),
           ("QR027","orders","tax_amount","consistency","Tax equals 8% of discounted gross","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE ROUND(ABS(tax_amount-ROUND((order_total-discount_amount)*0.08,2)),2)>0.01"),
-        )
+        )}
     }
 
 

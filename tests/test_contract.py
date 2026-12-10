@@ -1304,3 +1304,27 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_reviewed_retail_validity_rules_reject_nulls_and_preserve_migration_sources():
+    import runpy
+    import sqlite3
+    policy = runpy.run_path(str(ROOT / "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py"))
+    rules = {row[0]: row for row in policy["reviewed_rules"]("workspace")}
+    previous = policy["previous_rules"]("workspace")
+    fixtures = {
+        "QR006": ("orders", "order_total", "REAL", (None, -1, 10), 2),
+        "QR008": ("order_items", "quantity", "INTEGER", (None, 0, 2), 2),
+        "QR014": ("inventory_events", "quantity", "INTEGER", (None, 0, -2), 2),
+        "QR019": ("customers", "customer_segment", "TEXT", (None, "invalid", "VIP"), 2),
+        "QR020": ("orders", "status", "TEXT", (None, "invalid", "Completed"), 2),
+        "QR024": ("customers", "country", "TEXT", (None, "USA", "US"), 2),
+    }
+    for rule, (table, column, kind, values, expected) in fixtures.items():
+        with sqlite3.connect(":memory:") as db:
+            db.execute(f"CREATE TABLE {table} ({column} {kind})")
+            db.executemany(f"INSERT INTO {table} VALUES (?)", [(value,) for value in values])
+            query = rules[rule][8].replace("workspace.retail_bronze.", "")
+            assert db.execute(query).fetchone()[0] == expected
+        assert previous[rule] != rules[rule][8]
+        assert "IS NULL" not in previous[rule]
