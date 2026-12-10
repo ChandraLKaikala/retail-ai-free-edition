@@ -481,7 +481,26 @@ elif BASELINE_TABLES - existing:
 # COMMAND ----------
 
 # DBTITLE 1,Certify Historical Input Keys and Dates
-certification = spark.sql(f"SELECT 1 FROM {MANIFEST} WHERE batch_id = 'history_certified_v2'").first()
+def read_historical_certificate(spark, manifest, today):
+    rows = spark.sql(f"""
+        SELECT status, expected_rows, business_date, started_at, bronze_completed_at, curated_completed_at
+        FROM {manifest} WHERE batch_id = 'history_certified_v2' LIMIT 2
+    """).collect()
+    if len(rows) > 1:
+        raise RuntimeError("Conflicting historical certification markers.")
+    if not rows:
+        return None
+    row = rows[0]
+    if (row.status != "CURATED" or row.expected_rows != 0
+            or not isinstance(row.business_date, date) or row.business_date > today
+            or any(value is None for value in
+                   (row.started_at, row.bronze_completed_at, row.curated_completed_at))
+            or not row.started_at <= row.bronze_completed_at <= row.curated_completed_at):
+        raise RuntimeError("Historical certification marker is incomplete or invalid.")
+    return row
+
+
+certification = read_historical_certificate(spark, MANIFEST, NOW.date())
 if certification is None:
     key_columns = {
         "categories": "category_id", "suppliers": "supplier_id", "stores": "store_id", "products": "product_id",

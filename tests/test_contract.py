@@ -1483,3 +1483,28 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+def test_historical_certification_requires_one_completed_receipt():
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    tree = ast.parse(read_notebook("01_bronze_ingestion.py"))
+    node = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                and node.name == "read_historical_certificate")
+    scope = {"date": date}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<certificate>", "exec"), scope)
+    read = scope["read_historical_certificate"]
+    today = date(2026, 12, 10)
+    timestamp = datetime(2026, 12, 9)
+    receipt = dict(status="CURATED", expected_rows=0, business_date=today,
+                   started_at=timestamp, bronze_completed_at=timestamp, curated_completed_at=timestamp)
+    def spark(rows):
+        return SimpleNamespace(sql=lambda statement: (
+            SimpleNamespace(collect=lambda: rows) if "LIMIT 2" in statement else None))
+    valid = SimpleNamespace(**receipt)
+    assert read(spark([]), "manifest", today) is None
+    assert read(spark([valid]), "manifest", today) is valid
+    for rows in ([valid, valid], [SimpleNamespace(**{**receipt, "status": "STARTED"})],
+                 [SimpleNamespace(**{**receipt, "business_date": date(2027, 1, 1)})],
+                 [SimpleNamespace(**{**receipt, "curated_completed_at": None})]):
+        with pytest.raises(RuntimeError, match="historical certification|Historical certification"):
+            read(spark(rows), "manifest", today)
