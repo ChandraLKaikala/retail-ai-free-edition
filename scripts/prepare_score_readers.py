@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.catalog import PermissionsChange, Privilege, SecurableType
+from databricks.sdk.service.catalog import PermissionsChange, Privilege
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"RetailAI_EndToEnd_Lakehouse"))
 from retail_score_contract import output_queries
@@ -29,7 +29,7 @@ def prepare(client, warehouse, catalog):
     source = catalog+".retail_ml.churn_predictions"
     legacy = catalog+".retail_ml.customer_segments"
     def acl(table):
-        assignments = client.grants.get(SecurableType.TABLE,table).privilege_assignments or []
+        assignments = client.grants.get("table",table).privilege_assignments or []
         return {(g.principal,p.value) for g in assignments for p in (g.privileges or [])}
     before = client.tables.get(source)
     source_acl = acl(source)
@@ -58,7 +58,7 @@ def prepare(client, warehouse, catalog):
         actual = client.tables.get(new)
         if " ".join(actual.view_definition.lower().split()) != " ".join(query.lower().split()):
             raise RuntimeError("Existing view definition differs: "+new)
-        grants = client.grants.get(SecurableType.TABLE,prefix+name).privilege_assignments or []
+        grants = client.grants.get("table",prefix+name).privilege_assignments or []
         original_acl = acl(prefix+name)
         initial_acl = acl(new)
         expected_select = {(principal,permission) for principal,permission in original_acl if permission=="SELECT"}
@@ -66,7 +66,7 @@ def prepare(client, warehouse, catalog):
             raise RuntimeError("Existing view has unrecognized grants: "+new)
         approved = [PermissionsChange(principal=g.principal, add=[Privilege.SELECT]) for g in grants if Privilege.SELECT in (g.privileges or [])]
         if approved:
-            client.grants.update(SecurableType.TABLE,new,changes=approved)
+            client.grants.update("table",new,changes=approved)
         if acl(new)!=expected_select or acl(prefix+name)!=original_acl:
             raise RuntimeError("Reader permission verification failed: "+new)
     after = client.tables.get(source)
