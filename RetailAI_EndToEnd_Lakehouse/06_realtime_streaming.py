@@ -312,8 +312,17 @@ def process_microbatch(batch_df, batch_id):
         silver_result = session.sql(f"""
         MERGE INTO {CAT}.retail_silver.fact_orders_realtime t
         USING _rt_silver_batch s ON t.order_id = s.order_id
-        WHEN MATCHED AND s.event_time > t.event_time THEN UPDATE SET *
-        WHEN NOT MATCHED THEN INSERT *
+        WHEN MATCHED AND s.event_time > t.event_time THEN UPDATE SET
+          t.customer_id = s.customer_id, t.store_id = s.store_id, t.event_time = s.event_time,
+          t.channel = s.channel, t.order_total = s.order_total, t.discount_amount = s.discount_amount,
+          t.tax_amount = s.tax_amount, t.net_revenue = s.net_revenue, t.order_status = s.order_status,
+          t.source = s.source, t._microbatch_id = s._microbatch_id, t._processed_at = s._processed_at
+        WHEN NOT MATCHED THEN INSERT
+          (order_id, customer_id, store_id, event_time, channel, order_total, discount_amount,
+           tax_amount, net_revenue, order_status, source, _microbatch_id, _processed_at)
+        VALUES (s.order_id, s.customer_id, s.store_id, s.event_time, s.channel, s.order_total,
+                s.discount_amount, s.tax_amount, s.net_revenue, s.order_status, s.source,
+                s._microbatch_id, s._processed_at)
         """).first()
         counters["silver"] = int(silver_result["num_affected_rows"])
         # Bronze retains historic event keys, including an order's previous
@@ -342,8 +351,14 @@ def process_microbatch(batch_df, batch_id):
             t.order_count <=> s.order_count AND t.unique_customers <=> s.unique_customers
             AND t.gross_sales <=> s.gross_sales AND t.discounts <=> s.discounts
             AND t.revenue <=> s.revenue AND t.avg_order_value <=> s.avg_order_value
-        ) THEN UPDATE SET *
-        WHEN NOT MATCHED AND s.order_count > 0 THEN INSERT *
+        ) THEN UPDATE SET t.order_count = s.order_count, t.unique_customers = s.unique_customers,
+          t.gross_sales = s.gross_sales, t.discounts = s.discounts, t.revenue = s.revenue,
+          t.avg_order_value = s.avg_order_value, t.last_updated = s.last_updated
+        WHEN NOT MATCHED AND s.order_count > 0 THEN INSERT
+          (event_minute, channel, order_count, unique_customers, gross_sales, discounts,
+           revenue, avg_order_value, last_updated)
+        VALUES (s.event_minute, s.channel, s.order_count, s.unique_customers, s.gross_sales,
+                s.discounts, s.revenue, s.avg_order_value, s.last_updated)
         """)
         finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
         lag = max(0.0, (finished_at - stats["latest_event"].replace(tzinfo=None)).total_seconds())

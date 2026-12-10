@@ -24,6 +24,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid
 from datetime import datetime, timezone
 from retail_demo_scenarios import EXPANDED_V1_COUNTS
+from retail_publication import begin_publication, read_publication
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -32,24 +33,13 @@ NOW = _silver_start
 MANIFEST = f"{CAT}.retail_monitoring.ingestion_manifest"
 PUBLICATION = f"{CAT}.retail_monitoring.curation_publication"
 CURATION_VERSION = "retail-curation-v2"
-publication = spark.sql(f"""
-SELECT published_version FROM {PUBLICATION} WHERE dataset_group = 'retail_silver_gold'
-""").first()
+publication = read_publication(spark, PUBLICATION)
 revision_refresh = publication is None or publication.published_version != CURATION_VERSION
-spark.sql(f"""
-MERGE INTO {PUBLICATION} t USING (
-  SELECT 'retail_silver_gold' AS dataset_group, :invocation AS publication_id, :version AS candidate_version
-) s ON t.dataset_group = s.dataset_group
-WHEN MATCHED THEN UPDATE SET publication_id = s.publication_id, candidate_version = s.candidate_version,
-  status = 'TRANSFORMING', started_at = current_timestamp()
-WHEN NOT MATCHED THEN INSERT (dataset_group, publication_id, candidate_version, status, started_at)
-VALUES (s.dataset_group, s.publication_id, s.candidate_version, 'TRANSFORMING', current_timestamp())
-""", args={"invocation": RUN_ID, "version": CURATION_VERSION})
-batches = spark.sql(f"SELECT batch_id, expected_rows FROM {MANIFEST} WHERE status = 'BRONZE_WRITTEN'").collect()
+batches = spark.sql(f"""
+SELECT batch_id, expected_rows FROM {MANIFEST} WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')
+""").collect()
 batch_ids = [row.batch_id for row in batches]
-for batch_id in batch_ids:
-    if not re.fullmatch(r"snapshot_v1|(?:daily_|expanded_v1_)[0-9]{8}", batch_id):
-        raise RuntimeError("Unexpected ingestion manifest batch ID")
+begin_publication(spark, PUBLICATION, RUN_ID, CURATION_VERSION, batch_ids, publication)
 full_snapshot = "snapshot_v1" in batch_ids or revision_refresh
 has_expanded_batch = any(batch_id.startswith("expanded_v1_") for batch_id in batch_ids)
 has_daily_batch = has_expanded_batch or any(batch_id.startswith("daily_") for batch_id in batch_ids)
@@ -473,10 +463,6 @@ for tbl, comment in ([
 ] if full_snapshot else []):
     spark.sql(f"COMMENT ON TABLE {CAT}.{tbl} IS '{comment}'")
 
-spark.sql(f"""
-INSERT INTO {CAT}.retail_monitoring.pipeline_runs
-VALUES ('{RUN_ID}','02_silver_gold_pipeline','silver_gold','SUCCEEDED',{curated_rows},timestamp('{_silver_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _silver_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition','')
-""")
 if has_daily_batch:
     base_counts = {"orders": 30, "order_items": 30, "payments": 30}
     publish_keys = {
@@ -511,11 +497,21 @@ if has_daily_batch:
             raise RuntimeError(f"Silver reconciliation failed for {batch.batch_id}")
 if batch_ids:
     spark.sql(f"""
-    UPDATE {MANIFEST} SET status = 'TRANSFORMED'
-    WHERE status = 'BRONZE_WRITTEN' AND batch_id IN ({batch_sql})
-    """)
+    MERGE INTO {MANIFEST} m USING (
+      SELECT explode(candidate_batch_ids) AS batch_id FROM {PUBLICATION}
+      WHERE dataset_group = 'retail_silver_gold' AND publication_id = :invocation AND status = 'TRANSFORMING'
+    ) p ON m.batch_id = p.batch_id
+    WHEN MATCHED AND m.status = 'BRONZE_WRITTEN' THEN UPDATE SET status = 'TRANSFORMED'
+    """, args={"invocation": RUN_ID})
 spark.sql(f"""
 UPDATE {PUBLICATION} SET status = 'VERIFYING'
 WHERE dataset_group = 'retail_silver_gold' AND publication_id = :invocation AND status = 'TRANSFORMING'
 """, args={"invocation": RUN_ID})
+verification = read_publication(spark, PUBLICATION)
+if verification is None or verification.publication_id != RUN_ID or verification.status != "VERIFYING":
+    raise RuntimeError("Curation publication changed before quality verification.")
+spark.sql(f"""
+INSERT INTO {CAT}.retail_monitoring.pipeline_runs
+VALUES ('{RUN_ID}','02_silver_gold_pipeline','silver_gold','SUCCEEDED',{curated_rows},timestamp('{_silver_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _silver_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition','')
+""")
 print(f"Silver & Gold complete. Incremental order rows: {curated_rows:,}")

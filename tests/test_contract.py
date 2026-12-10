@@ -733,11 +733,11 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     assert 'BASE = date(2026, 9, 21)' in bronze
     assert all(step in bronze for step in ("'STARTED'", "'BRONZE_WRITTEN'", "WHEN NOT MATCHED THEN INSERT"))
     assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
-    assert "WHERE status = 'BRONZE_WRITTEN'" in silver
+    assert "WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')" in silver
     quality = read_notebook("03_data_quality_checks.py")
     assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'TRANSFORMED'")
-    assert quality.index("if critical_failures:") < quality.index("SET status = 'CURATED'")
-    assert "WHERE status = 'TRANSFORMED'" in quality
+    assert quality.index("if critical_failures:") < quality.index("    publish_quality_candidate(")
+    assert "WHEN MATCHED AND m.status = 'TRANSFORMED'" in read_notebook("retail_publication.py")
     assert bronze.index("{cover_ddl} {coverage_view} AS") < bronze.index("def merge_batch_rows")
     assert "status = 'CURATED' AND batch_id RLIKE" in bronze
     assert silver.index("MERGE INTO {AFFECTED_KEYS}") < silver.index('publish("retail_silver.fact_orders"')
@@ -864,7 +864,7 @@ def test_curation_schema_and_publication_contract():
     assert "WHEN NOT MATCHED THEN INSERT ({target_list}) VALUES ({source_list})" in silver
     assert '"WHEN NOT MATCHED BY SOURCE THEN DELETE" if full_snapshot else ""' in silver
     assert silver.index("SET status = 'TRANSFORMED'") < silver.index("SET status = 'VERIFYING'")
-    assert dq.index("if errored:") < dq.index("SET published_version = candidate_version")
+    assert dq.index("if errored:") < dq.index("    publish_quality_candidate(")
     assert "p.status = 'PUBLISHED'" in bronze
 
 
@@ -877,6 +877,7 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert "AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id" in stream
     assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
     assert stream.index("query.awaitTermination()") < stream.index("INSERT INTO {CAT}.retail_monitoring.stream_executions")
+    assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
     assert "max(offsets) <= int(latest_commit.name)" in maintenance
     assert "unresolved == 0 and missing == 0" in maintenance
@@ -1076,3 +1077,67 @@ def test_expanded_curation_routes_affected_dimensions_and_checks_per_table_count
     assert 'expanded_dimensions_and_returns = {"dim_customers", "dim_products", "fact_returns"}' in silver
     assert 'WHERE {affected(\'retail_silver.fact_returns\')}' in silver
     assert "actual.get((batch.batch_id, name)) != (rows, rows)" in silver
+
+
+def test_stale_quality_results_cannot_approve_a_different_publication(monkeypatch):
+    import importlib.util
+    import sys
+    from unittest.mock import MagicMock
+
+    name = "retail_publication_test"
+    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
+    policy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, policy)
+    spec.loader.exec_module(policy)
+    first = policy.Publication("first", "VERIFYING", "v1", ("daily_20261209",))
+    second = policy.Publication("second", "VERIFYING", "v1", ("daily_20261210",))
+    monkeypatch.setattr(policy, "read_publication", lambda *args: second)
+    spark = MagicMock()
+    with pytest.raises(RuntimeError, match="changed while quality"):
+        policy.publish_quality_candidate(spark, "publication", "manifest", first)
+    spark.sql.assert_not_called()
+
+
+def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatch):
+    import importlib.util
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    name = "retail_publication_candidate_test"
+    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
+    policy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, policy)
+    spec.loader.exec_module(policy)
+    candidate = policy.Publication("requested", "VERIFYING", "v1", ("daily_20261209",))
+    monkeypatch.setattr(policy, "read_publication", lambda *args: candidate)
+    spark = MagicMock()
+    spark.sql.return_value.first.return_value = SimpleNamespace(n=1)
+    with pytest.raises(RuntimeError, match="unpublished manifest"):
+        policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
+    statements = [call.args[0] for call in spark.sql.call_args_list]
+    assert len(statements) == 2
+    assert all("explode(candidate_batch_ids)" in statement for statement in statements)
+    assert all("publication_id = :id" in statement for statement in statements)
+    assert not any("SET published_version" in statement for statement in statements)
+
+
+def test_curated_schema_drift_fails_before_table_mutation():
+    from unittest.mock import MagicMock
+
+    tree = ast.parse(read_notebook("02_silver_gold_pipeline.py"))
+    publish = next(node for node in tree.body if getattr(node, "name", "") == "publish")
+    spark = MagicMock()
+    spark.catalog.tableExists.return_value = True
+    spark.table.return_value.columns = ["order_id", "amount"]
+    spark.sql.return_value.columns = ["order_id", "amount", "unexpected"]
+    scope = {
+        "spark": spark, "CAT": "workspace", "full_snapshot": False, "date_sensitive": set(),
+        "expanded_dimensions_and_returns": set(), "has_daily_batch": True,
+        "incremental_silver": {"fact_orders": "true"}, "incremental_gold": {},
+    }
+    exec(compile(ast.Module(body=[publish], type_ignores=[]), "curation_schema_test", "exec"), scope)
+    source = "SELECT order_id, amount, unexpected FROM versioned_source"
+    with pytest.raises(RuntimeError, match="Reviewed curation schema differs"):
+        scope["publish"]("retail_silver.fact_orders", "order_id", source)
+    spark.sql.assert_called_once_with(source)
