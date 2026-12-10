@@ -57,9 +57,9 @@ This folder contains 13 Databricks Python notebook source files plus this README
 
 ## Incremental ingestion
 
-A fresh catalog initializes deterministic history through September 21, 2026. An existing complete set of 15 Bronze tables is adopted in place, preserving its historical dates and IDs. The job uses its UTC start date to identify the daily synthetic batch. Run `01_bronze_ingestion.py` with an explicit `business_date` to replay or backfill a date. One batch generates 30 orders with matching line items and payments.
+A fresh catalog initializes deterministic history through September 21, 2026. An existing complete set of 15 Bronze tables is adopted in place, preserving its historical dates and IDs. The job uses its UTC start date to identify the daily synthetic batch. Run `01_bronze_ingestion.py` with an explicit `business_date` to replay or backfill a date. One batch generates 30 orders with matching line items and payments. Discounts and taxes round half up to match Spark SQL. To correct an existing batch from updated source logic, use an explicit date with `reconcile_batch=true`, then rerun Silver/Gold and validation.
 
-`retail_monitoring.ingestion_manifest` records `STARTED`, `BRONZE_WRITTEN`, and `CURATED`, with timestamps and expected rows. An interrupted Bronze batch resumes through insert-only Delta merges. Silver and Gold apply eligible batches to affected keys, then mark those manifests curated. Age-dependent customer fields advance with the daily clock, including for customers without new orders. The scheduled stream uses one stable landing file per UTC date and retains the existing AvailableNow checkpoint.
+`retail_monitoring.ingestion_manifest` records `STARTED`, `BRONZE_WRITTEN`, and `CURATED`, with timestamps and expected rows. An interrupted Bronze batch resumes through idempotent Delta merges keyed by the source IDs. Silver and Gold apply eligible batches to affected keys, then mark those manifests curated. Age-dependent customer fields advance with the daily clock, including for customers without new orders. The scheduled stream uses one stable landing file per UTC date and retains the existing AvailableNow checkpoint.
 
 ## Recommended Manual Run Order
 

@@ -730,3 +730,13 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
     assert "WHERE status = 'BRONZE_WRITTEN'" in silver
     assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'CURATED'")
+
+def test_daily_finance_uses_spark_half_up_rounding():
+    from decimal import Decimal, ROUND_HALF_UP
+
+    tree = ast.parse(read_notebook("01_bronze_ingestion.py"))
+    charge = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "charge")
+    scope = {"Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP}
+    exec(compile(ast.Module(body=[charge], type_ignores=[]), "incremental_finance", "exec"), scope)
+    assert scope["charge"](2.50, 1) == (2.5, 0.13, 0.19, 2.56)
+    assert scope["charge"](37.50, 1) == (37.5, 1.88, 2.85, 38.47)
