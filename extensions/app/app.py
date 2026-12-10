@@ -1,5 +1,7 @@
 import os
 import json
+import re
+from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from flask import Flask, request, jsonify
@@ -7,9 +9,13 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 16384
+query_slots = BoundedSemaphore(3)
 w = WorkspaceClient()
 
 CATALOG = os.environ.get("RETAIL_CATALOG", "workspace")
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CATALOG):
+    raise ValueError("RETAIL_CATALOG must be a valid unquoted identifier")
 
 
 @lru_cache(maxsize=1)
@@ -25,6 +31,8 @@ def warehouse_id():
 
 def run_sql(sql):
     """Execute a predefined read-only SQL statement and return named rows."""
+    if not query_slots.acquire(timeout=5):
+        return [{"error": "Retail query capacity is busy. Try again."}]
     try:
         response = w.statement_execution.execute_statement(
             warehouse_id=warehouse_id(),
@@ -42,9 +50,20 @@ def run_sql(sql):
     except Exception:
         app.logger.exception("Retail data query failed")
         return [{"error": "Retail data is unavailable. Check the app logs."}]
+    finally:
+        query_slots.release()
 
 
 # ---------- Dashboard Metrics ----------
+
+@app.after_request
+def security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.route("/api/metrics")
 def metrics():
@@ -108,8 +127,10 @@ def metrics():
         for name, rows in zip(queries, executor.map(run_sql, queries.values())):
             if rows and "error" in rows[0]:
                 unavailable.append(name)
-            elif rows:
+            elif rows and (name not in single_row_metrics or any(value is not None for value in rows[0].values())):
                 result[name] = rows[0] if name in single_row_metrics else rows
+            else:
+                unavailable.append(name)
 
     if not result:
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
@@ -391,19 +412,19 @@ async function loadMetrics() {
     }
 
     if (data.revenue) {
-      grid.append(card('Total Revenue', '$' + (data.revenue.total_revenue || 0).toLocaleString(), (data.revenue.total_orders || 0) + ' orders'));
+      grid.append(card('Total Revenue', '$' + (data.revenue.total_revenue ?? 'Unavailable').toLocaleString(), (data.revenue.total_orders || 0) + ' orders'));
     }
     if (data.customers) {
-      grid.append(card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue || 0).toLocaleString()));
+      grid.append(card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue ?? 'Unavailable').toLocaleString()));
     }
     if (data.quality) {
-      grid.append(card('DQ Pass Rate', (data.quality.overall_pass_rate_pct || 0) + '%', (data.quality.total_rules || 0) + ' rules checked'));
+      grid.append(card('DQ Pass Rate', (data.quality.overall_pass_rate_pct ?? 'Unavailable') + '%', (data.quality.total_rules || 0) + ' rules checked'));
     }
     if (data.anomaly) {
-      grid.append(card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct || 0) + '% of customers'));
+      grid.append(card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct ?? 'Unavailable') + '% of customers'));
     }
     if (data.churn) {
-      grid.append(card('30-day inactivity risk', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' predicted inactive'));
+      grid.append(card('30-day inactivity risk', (data.churn.churn_rate_pct ?? 'Unavailable') + '%', (data.churn.churn_count || 0) + ' predicted inactive'));
     }
     if (data.segments) {
       grid.append(card('Segments', (data.segments.length || 0), 'customer groups identified'));

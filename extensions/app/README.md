@@ -15,3 +15,5 @@ The app issues its predefined dashboard queries with at most three workers per r
 Dashboard and chat values are rendered as text nodes. Data returned by the warehouse, chat responses, and user messages cannot supply HTML markup to the page.
 
 The chat endpoint accepts a JSON object with a text `message` of at most 2,000 characters and rejects malformed requests.
+
+Requests are limited to 16 KiB, with up to three warehouse queries per app process and a five-second wait for a query slot. Responses carry no-store and browser security headers. Missing metric rows and entirely null aggregates are reported as unavailable.
