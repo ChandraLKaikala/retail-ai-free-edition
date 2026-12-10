@@ -1186,3 +1186,19 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
+
+def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
+    source = read_notebook("07_runtime_validation.py")
+    tree = ast.parse(source)
+    queries = next(n for n in tree.body if isinstance(n, ast.Assign)
+                   and any(isinstance(x, ast.Name) and x.id == "queries" for x in n.targets))
+    scope = {"CAT": "workspace"}
+    exec(compile(ast.Module(body=[queries], type_ignores=[]), "<runtime queries>", "exec"), scope)
+    checks = {name: (sql, expected) for name, sql, expected in scope["queries"]}
+    for name in ("silver_bronze_order_reconciliation", "gold_silver_customer_reconciliation",
+                 "ml_missing_customers", "ml_unexpected_customers"):
+        assert "LEFT ANTI JOIN" in checks[name][0] and checks[name][1] == 0
+    for name in ("duplicate_silver_order_keys", "duplicate_gold_customer_keys", "duplicate_ml_customer_keys"):
+        assert "COUNT(*)-COUNT(DISTINCT" in checks[name][0]
+    assert "NOT BETWEEN 0 AND 1" in checks["null_churn_predictions"][0]
+    assert "customers>0 and customers==scored" in source
