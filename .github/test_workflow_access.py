@@ -1,0 +1,123 @@
+"""Keep untrusted CI separate from credentials for the adopted bundle."""
+from copy import deepcopy
+from pathlib import Path
+import re
+import unittest
+
+import yaml
+
+
+def check_workflow(workflow):
+    if set(workflow["on"]) != {"push", "pull_request", "workflow_dispatch"}:
+        raise ValueError("Only main push, pull request, and manual release events are allowed")
+    if workflow["on"]["pull_request"].get("branches") != ["main"]:
+        raise ValueError("Pull requests must target main")
+    if workflow.get("permissions") != {"contents": "read"}:
+        raise ValueError("Workflow must request read-only contents permission")
+
+    secret_consumers = []
+    for name, job in workflow["jobs"].items():
+        if "permissions" in job or "uses" in job:
+            raise ValueError(f"{name} must inherit permissions and declare its own steps")
+        if "secrets" in str({key: value for key, value in job.items() if key != "steps"}):
+            raise ValueError(f"{name} must scope secrets to an individual step")
+        if name == "deploy-databricks":
+            if job.get("environment") != "databricks-free":
+                raise ValueError("Release must use the protected Databricks environment")
+            validation_job = job.get("needs")
+            if validation_job not in workflow["jobs"] or validation_job == name:
+                raise ValueError("Release must depend on a separate validation job")
+            expected_condition = f"""
+                !cancelled() &&
+                github.ref == 'refs/heads/main' &&
+                ((github.event_name == 'workflow_dispatch' && inputs.operation == 'status') ||
+                 (needs.{validation_job}.result == 'success' &&
+                  vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&
+                  (github.event_name == 'workflow_dispatch' ||
+                   (github.event_name == 'push' && vars.DATABRICKS_DEPLOY_ENABLED == 'true'))))
+            """
+            if job.get("if", "").split() != expected_condition.split():
+                raise ValueError("Release condition must enforce the main ref, CI result and lock")
+        elif "environment" in job:
+            raise ValueError(f"{name} must not have access to an environment")
+
+        for step in job["steps"]:
+            action = step.get("uses")
+            if action and not re.fullmatch(r"[\w.-]+/[\w./-]+@[a-f0-9]{40}", action):
+                raise ValueError(f"Action must be pinned to a full commit: {action}")
+            if action and action.startswith("actions/checkout@"):
+                if step.get("with", {}).get("persist-credentials") != "false":
+                    raise ValueError("Checkout must disable credential persistence")
+            env = step.get("env", {})
+            if re.search(r"\bsecrets\s*[.\[]|toJSON\s*\(\s*secrets\b", str(step), re.I):
+                secret_consumers.append(name)
+                expected = {
+                    "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
+                    "DATABRICKS_TOKEN": "${{ secrets.DATABRICKS_TOKEN }}",
+                }
+                if any(env.get(key) != expression for key, expression in expected.items()):
+                    raise ValueError("Release credentials must come from the expected secret expressions")
+                other_fields = {key: value for key, value in step.items() if key != "env"}
+                other_env = {key: value for key, value in env.items() if key not in expected}
+                if "secrets" in str(other_fields) or "secrets" in str(other_env):
+                    raise ValueError("Secret expressions may only populate the declared env keys")
+                if action or "run" not in step:
+                    raise ValueError("Release credentials may only enter a first-party shell step")
+    if secret_consumers != ["deploy-databricks"]:
+        raise ValueError("Exactly one protected deployment step must receive credentials")
+
+
+class WorkflowAccessTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        workflows = Path(__file__).resolve().parent / "workflows"
+        paths = sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
+        if len(paths) != 1:
+            raise ValueError("Review newly added workflows before allowing them in CI")
+        cls.workflow = yaml.load(paths[0].read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    def test_tracked_workflow(self):
+        check_workflow(self.workflow)
+
+    def test_rejects_untrusted_trigger(self):
+        workflow = deepcopy(self.workflow)
+        workflow["on"]["pull_request_target"] = {"branches": ["main"]}
+        with self.assertRaisesRegex(ValueError, "events"):
+            check_workflow(workflow)
+
+    def test_rejects_lock_bypass(self):
+        workflow = deepcopy(self.workflow)
+        release = workflow["jobs"]["deploy-databricks"]
+        release["if"] = release["if"].replace("vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&", "")
+        with self.assertRaisesRegex(ValueError, "lock"):
+            check_workflow(workflow)
+
+    def test_rejects_write_permission(self):
+        workflow = deepcopy(self.workflow)
+        workflow["permissions"]["contents"] = "write"
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            check_workflow(workflow)
+
+    def test_rejects_credential_persistence(self):
+        workflow = deepcopy(self.workflow)
+        job = workflow["jobs"]["deploy-databricks"]
+        job["steps"][0]["with"]["persist-credentials"] = "true"
+        with self.assertRaisesRegex(ValueError, "persistence"):
+            check_workflow(workflow)
+
+    def test_rejects_secret_in_validation(self):
+        workflow = deepcopy(self.workflow)
+        job = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
+        job["steps"].append({"run": "echo ${{ secrets.DATABRICKS_TOKEN }}"})
+        with self.assertRaisesRegex(ValueError, "credentials"):
+            check_workflow(workflow)
+
+    def test_rejects_unpinned_action(self):
+        workflow = deepcopy(self.workflow)
+        workflow["jobs"]["deploy-databricks"]["steps"][0]["uses"] = "actions/checkout@v6"
+        with self.assertRaisesRegex(ValueError, "pinned"):
+            check_workflow(workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

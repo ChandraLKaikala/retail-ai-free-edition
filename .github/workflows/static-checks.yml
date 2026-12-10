@@ -35,6 +35,8 @@ jobs:
           python .github/test_databricks_schedule_status.py
       - name: Install test-only dependencies
         run: python -m pip install pytest==9.0.3 PyYAML==6.0.3
+      - name: Verify workflow permissions and credential isolation
+        run: python .github/test_workflow_access.py
       - name: Audit resolved test and app dependencies
         timeout-minutes: 3
         run: bash .github/audit_test_dependencies.sh .github/delta_acceptance_requirements.txt extensions/app/requirements.txt
