@@ -12,5 +12,5 @@ python -m venv "$audit_dir/tool"
 
 for manifest in "$@"; do
   "$audit_dir/tool/bin/pip-audit" --progress-spinner off --timeout 25 \
-    --cache-dir "$audit_dir/cache" --requirement "$manifest"
+    --cache-dir "$audit_dir/cache" --disable-pip --require-hashes --requirement "$manifest"
 done
