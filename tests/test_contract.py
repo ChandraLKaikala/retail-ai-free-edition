@@ -1304,3 +1304,18 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_checkpoint_receipt_must_belong_to_expected_landing_root():
+    import runpy
+    import json
+    policy = runpy.run_path(str(NB_DIR / "retail_stream_policy.py"))
+    parent = "/Volumes/workspace/retail_monitoring/retail_ai_files/incoming_orders"
+    parse = policy["processed_landing_files"]
+    def log(path):
+        return lambda _: "v1\n" + json.dumps({"path":path,"batchId":0})
+    assert parse(0, ["0"], log("dbfs:" + parent + "/orders.json"), expected_parent=parent) == {"orders.json"}
+    for path in ("dbfs:/other/orders.json", "dbfs:" + parent + "/nested/orders.json",
+                 "dbfs:" + parent + "/../incoming_orders/orders.json"):
+        with pytest.raises(ValueError,match="expected landing"):
+            parse(0, ["0"], log(path), expected_parent=parent)

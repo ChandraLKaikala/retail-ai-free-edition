@@ -22,7 +22,7 @@ def committed_source_offset(content):
     return offset
 
 
-def processed_landing_files(committed_offset, log_names, read_log):
+def processed_landing_files(committed_offset, log_names, read_log, *, expected_parent=None):
     if type(committed_offset) is not int or committed_offset < 0:
         raise ValueError("Invalid committed source offset.")
     numeric, compacted = {}, {}
@@ -55,6 +55,11 @@ def processed_landing_files(committed_offset, log_names, read_log):
             if not isinstance(path, str) or not path:
                 raise ValueError("Checkpoint source entry is missing its path.")
             normalized = unquote(urlsplit(path).path)
+            if expected_parent is not None:
+                expected = PurePosixPath(expected_parent)
+                actual = PurePosixPath(normalized)
+                if actual.parent != expected or any(part == ".." for part in actual.parts):
+                    raise ValueError("Checkpoint receipt refers outside the expected landing directory.")
             filename = PurePosixPath(normalized).name
             if not filename or filename in {".", ".."} or normalized.endswith("/"):
                 raise ValueError("Checkpoint entry has no file basename.")
