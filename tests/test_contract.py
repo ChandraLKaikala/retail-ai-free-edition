@@ -1493,6 +1493,18 @@ def test_requested_optional_validation_never_passes_empty_or_missing_evidence():
     assert 'add("managed_lakeflow", "lakeflow", "SKIP"' in source
 
 
+def test_agent_cache_signature_changes_if_published_output_changes():
+    import hashlib
+    source = (NB_DIR / "05_genai_agent.py").read_text()
+    fn = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "evaluation_output_signature")
+    scope = {"hashlib": hashlib, "json": json}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<signature>", "exec"), scope)
+    signature = scope["evaluation_output_signature"]
+    assert signature("input", {"a": 1, "b": 2}) == signature("input", {"b": 2, "a": 1})
+    assert signature("input", {"a": 1}) != signature("input", {"a": 2})
+    assert signature("input", {"a": 1}) != signature("other", {"a": 1})
+
+
 def test_required_business_date_rules_do_not_ignore_missing_or_invalid_dates():
     import re
     import runpy
