@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,8 @@ def check_authentication():
 
 def check_compatibility(config):
     resources = config["resources"]
+    if any(resources.get(key) for key in ("warehouses", "sql_warehouses")):
+        sys.exit("This Free Edition bundle reuses its existing SQL warehouse.")
     if resources.get("clusters"):
         sys.exit("This Free Edition bundle cannot provision classic clusters.")
 
@@ -56,6 +59,14 @@ def check_compatibility(config):
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
+        environments = {item["environment_key"]: item["spec"] for item in job.get("environments", [])}
+        for task in (*tasks, *loop_tasks):
+            if task.get("environment_key") and task["environment_key"] not in environments:
+                sys.exit(f"Undefined serverless task environment: {key}")
+        for environment, spec in environments.items():
+            if any(not re.fullmatch(r"[A-Za-z0-9_.-]+(?:\[[^\]]+\])?==[A-Za-z0-9_.!+-]+", item)
+                   for item in spec.get("dependencies", [])):
+                sys.exit(f"Unpinned serverless environment dependency: {key}/{environment}")
 
     for key, pipeline in resources.get("pipelines", {}).items():
         if (
@@ -83,6 +94,8 @@ def check_plan(plan):
 
     for resource, entry in sorted(entries.items()):
         action = entry.get("action")
+        if action == "create" and resource.startswith(("resources.warehouses.", "resources.sql_warehouses.")):
+            sys.exit(f"Additional SQL warehouse requires review: {resource}")
         if action not in {"skip", "create", "update"}:
             sys.exit(f"Review required for deployment action on {resource}.")
         if action != "skip":

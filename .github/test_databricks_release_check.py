@@ -64,6 +64,11 @@ class DeploymentPlanTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "Review required"):
                     check_plan(invalid)
 
+    def test_additional_warehouse_creation_is_rejected(self):
+        self.plan["plan"]["resources.warehouses.extra"] = {"action": "create"}
+        with self.assertRaisesRegex(SystemExit, "Additional SQL warehouse"):
+            check_plan(self.plan)
+
     def test_invalid_plan_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
             check_plan({**self.plan, "cli_version": "1.31.0"})
@@ -86,6 +91,17 @@ class FreeEditionTests(unittest.TestCase):
     def test_classic_cluster_inside_loop_is_rejected(self):
         self.resources["jobs"]["refresh"]["tasks"][0]["for_each_task"]["task"]["existing_cluster_id"] = "test"
         with self.assertRaisesRegex(SystemExit, "serverless compute"):
+            check_compatibility({"resources": self.resources})
+
+    def test_serverless_dependency_requires_exact_version(self):
+        job = self.resources["jobs"]["refresh"]
+        job["environments"] = [{"environment_key": "ml", "spec": {"dependencies": ["mlflow>=2"]}}]
+        with self.assertRaisesRegex(SystemExit, "Unpinned serverless"):
+            check_compatibility({"resources": self.resources})
+        job["environments"][0]["spec"]["dependencies"] = ["mlflow==2.22.4"]
+        check_compatibility({"resources": self.resources})
+        job["tasks"][0]["environment_key"] = "unknown"
+        with self.assertRaisesRegex(SystemExit, "Undefined serverless"):
             check_compatibility({"resources": self.resources})
 
     def test_continuous_pipeline_is_rejected(self):
