@@ -33,3 +33,31 @@ def test_explicit_retention_and_stream_recovery_both_required():
 def test_inspection_has_no_mutations_and_zero_files_does_not_divide():
     assert exercise(mode="inspect", verified=True) == ([], [])
     assert exercise(files=0) == ([], [])
+
+
+def test_streaming_metadata_unavailability_does_not_block_other_tables():
+    from types import SimpleNamespace
+
+    import pytest
+
+    tree = ast.parse(SOURCE.read_text())
+    node = next(node for node in tree.body if getattr(node, "name", "") == "describe_maintenance_table")
+    streaming = "workspace.retail_gold.live_sales_minute"
+    unrelated = "workspace.retail_ml.churn_predictions"
+    calls = []
+
+    def sql(query):
+        calls.append(query)
+        if query.endswith(streaming):
+            raise RuntimeError("Missing streaming table")
+        return SimpleNamespace(first=lambda: SimpleNamespace(format="delta"))
+
+    scope = {"spark": SimpleNamespace(sql=sql)}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<maintenance-detail>", "exec"), scope)
+    describe = scope["describe_maintenance_table"]
+    assert describe(streaming, "weekly", streaming, False) is None
+    assert not calls
+    assert describe(streaming, "inspect", streaming, False) is None
+    assert describe(unrelated, "weekly", streaming, False).format == "delta"
+    with pytest.raises(RuntimeError, match="Missing streaming table"):
+        describe(streaming, "weekly", unrelated, True)
