@@ -57,51 +57,10 @@ print("Initializing GenAI & Agentic AI System...\n")
 # COMMAND ----------
 
 # DBTITLE 1,Knowledge Base Indexing
-# The source export includes routing, test questions, retrieval and tool SQL. If
-# notebook metadata is unavailable, execute the checks without caching a result.
-import hashlib
-import json
+# Keep the deployment parameter for existing callers. Current table versions
+# cannot establish which invocation wrote every output, so always evaluate.
 dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
-run_signature = None
-try:
-    code = dbutils.widgets.get("deployed_source_revision").strip()
-    if not re.fullmatch(r"[0-9a-f]{64}", code):
-        raise ValueError("Missing reviewed source revision; evaluation cache disabled")
-    input_tables = ("retail_bronze.knowledge_documents","retail_silver.fact_orders","retail_silver.dim_customers",
-                    "retail_ml.churn_predictions",
-                    "retail_quality.quality_results","retail_gold.data_quality_kpi")
-    versions = {table:spark.sql(f"DESCRIBE HISTORY {CAT}.{table} LIMIT 1").first().version for table in input_tables}
-    last_input_run = spark.sql(f"SELECT max(end_time) FROM {CAT}.retail_monitoring.pipeline_runs WHERE notebook <> '05_genai_agent'").first()[0]
-    parts = [code,versions,str(last_input_run)]
-    run_signature = hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest()
-except Exception as exc:
-    print(f"Evaluation cache unavailable ({type(exc).__name__}); executing all cases")
-spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_genai.evaluation_manifest (signature STRING, completed_at TIMESTAMP) USING DELTA")
-output_tables = ("document_chunks","knowledge_documents","evaluation_results","agent_interactions")
 
-
-def evaluation_output_signature(input_signature, output_versions):
-    return hashlib.sha256(json.dumps([input_signature, output_versions], sort_keys=True).encode()).hexdigest()
-
-
-def current_evaluation_signature():
-    if not run_signature:
-        return None
-    try:
-        versions = {table: spark.sql(f"DESCRIBE HISTORY {CAT}.retail_genai.{table} LIMIT 1").first().version
-                    for table in output_tables}
-        if any(type(version) is not int or version < 0 for version in versions.values()):
-            return None
-        return evaluation_output_signature(run_signature, versions)
-    except Exception:
-        return None
-
-
-cached_signature = current_evaluation_signature()
-if cached_signature:
-    cached = spark.sql(f"SELECT signature FROM {CAT}.retail_genai.evaluation_manifest ORDER BY completed_at DESC LIMIT 1").take(1)
-    if cached and cached[0].signature == cached_signature:
-        dbutils.notebook.exit("Evaluation inputs and output versions unchanged")
 # Reject ambiguous document identity and empty/oversized content before replacing
 # either public index table. The character limit bounds the 3-digit chunk key.
 documents = spark.sql(f"""
@@ -466,8 +425,3 @@ _genai_duration = round((run_finished - _genai_start).total_seconds(), 2)
 run_df = spark.createDataFrame([(RUN_ID,'05_genai_agent','genai','SUCCEEDED',int(chunk_count),_genai_start,run_finished,_genai_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print("Pipeline monitoring row recorded.")
-
-published_signature = current_evaluation_signature()
-if published_signature:
-    spark.sql(f"INSERT INTO {CAT}.retail_genai.evaluation_manifest VALUES (:signature,current_timestamp())",
-              args={"signature":published_signature})
