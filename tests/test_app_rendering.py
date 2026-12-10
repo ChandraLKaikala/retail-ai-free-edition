@@ -113,3 +113,17 @@ def test_display_value_keeps_null_distinct_from_zero():
       assert.equal(displayValue('12', '$'), '$12');
     """
     subprocess.run(["node", "-e", script], check=True)
+
+
+def test_score_freshness_is_explicit_and_deterministic():
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    function = source.split("function scoreFreshness(", 1)[1].split("\n}", 1)[0]
+    script = "function scoreFreshness(" + function + "\n}\n" + """
+      const assert = require('node:assert/strict');
+      const now = Date.parse('2026-12-10T12:00:00Z');
+      assert.equal(scoreFreshness('2026-12-10 11:00:00', now), 'Updated within 48 hours');
+      assert.match(scoreFreshness('2026-12-07T00:00:00Z', now), /^Stale/);
+      assert.equal(scoreFreshness('bad', now), 'Freshness unavailable');
+      assert.equal(scoreFreshness('2026-12-11T00:00:00Z', now), 'Freshness unavailable');
+    """
+    subprocess.run(["node", "-e", script], check=True)
