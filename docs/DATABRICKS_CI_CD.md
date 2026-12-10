@@ -175,3 +175,7 @@ Weekly model release selection requires one verified receipt per week. Model pro
 
 Schedule reporting accepts only history for the requested job. A run counts as
 successful after Databricks reports both termination and success.
+
+The installer retries transient download errors at most twice using the official
+Databricks CLI release and a bounded time budget. The same pinned checksum
+must pass before extraction. A checksum mismatch stops installation.
