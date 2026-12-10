@@ -68,3 +68,16 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn", "segments"}
 
     assert app.health() == {"status": "ok"}
+
+
+def test_display_value_keeps_null_distinct_from_zero():
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    function = source.split("function displayValue(", 1)[1].split("\n}", 1)[0]
+    script = "function displayValue(" + function + "\n}\n" + """
+      const assert = require('node:assert/strict');
+      assert.equal(displayValue(null, '$', '%'), 'Unavailable');
+      assert.equal(displayValue(undefined, '', ' orders'), 'Unavailable');
+      assert.equal(displayValue(0, '', '%'), '0%');
+      assert.equal(displayValue('12', '$'), '$12');
+    """
+    subprocess.run(["node", "-e", script], check=True)

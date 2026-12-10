@@ -19,3 +19,5 @@ The chat endpoint accepts a JSON object with a text `message` of at most 2,000 c
 Requests are limited to 16 KiB, with up to three warehouse queries per app process and a five-second wait for a query slot. Responses carry no-store and browser security headers. Missing metric rows and entirely null aggregates are reported as unavailable.
 
 The `/healthz` endpoint reports process liveness. Complete metrics responses are cached in process for 15 seconds under the app service identity. Partial or failed results are not cached. SQL requests time out after 50 seconds.
+
+Null numeric values display as unavailable rather than zero. When model scores are available, the dashboard shows their latest source timestamp.
