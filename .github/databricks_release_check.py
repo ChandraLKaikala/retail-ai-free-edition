@@ -1,9 +1,12 @@
 """Validate the Free Edition bundle plan and verify the deployed resource bindings."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 # The live resources adopted by the GitHub Actions target.
@@ -13,17 +16,53 @@ PROTECTED_RESOURCES = {
 }
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def check_authentication():
+    host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+    token = os.environ.get("DATABRICKS_TOKEN")
+    if host != "https://dbc-11dcf304-ed66.cloud.databricks.com":
+        sys.exit("DATABRICKS_HOST must identify the workspace that owns the protected resources.")
+    if not token:
+        sys.exit("Set DATABRICKS_TOKEN in the databricks-free GitHub environment.")
+    request = Request(
+        host + "/api/2.1/jobs/list?limit=1",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )
+    try:
+        with build_opener(NoRedirect()).open(request, timeout=15) as response:
+            if response.status != 200 or not isinstance(json.load(response), dict):
+                sys.exit("Databricks Jobs API returned an unexpected authentication response.")
+    except HTTPError as error:
+        sys.exit(f"Databricks Jobs API authentication probe failed with HTTP {error.code}.")
+    except (URLError, OSError, ValueError):
+        sys.exit("Databricks Jobs API authentication probe failed to return valid JSON.")
+    print("Read-only Databricks Jobs API authentication verified.")
+
+
 def check_compatibility(config):
     resources = config["resources"]
+    if resources.get("clusters"):
+        sys.exit("This Free Edition bundle cannot provision classic clusters.")
+
+    compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
-        compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
+        tasks = job["tasks"]
+        loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
-            compute_keys.intersection(task) for task in job["tasks"]
+            compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
 
     for key, pipeline in resources.get("pipelines", {}).items():
-        if pipeline.get("serverless") is not True or pipeline.get("continuous") is not False:
+        if (
+            pipeline.get("serverless") is not True
+            or pipeline.get("continuous") is not False
+            or pipeline.get("clusters")
+        ):
             sys.exit(f"Free Edition pipeline must be triggered and serverless: {key}")
 
 
@@ -85,7 +124,11 @@ def smoke_check(summary, config):
 
 
 if __name__ == "__main__":
-    phase, path, *rest = sys.argv[1:]
+    phase, *arguments = sys.argv[1:]
+    if phase == "auth":
+        check_authentication()
+        sys.exit(0)
+    path, *rest = arguments
     with Path(path).open(encoding="utf-8") as document:
         data = json.load(document)
     if phase == "plan":

@@ -29,6 +29,21 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
 
 ## Plan and recovery
 
+Run the workflow on `main` with **operation** set to `plan` for an
+authenticated preview. The workflow checks the workspace URL, makes a
+read-only Jobs API request, and prints the allowed resource actions. HTTP
+errors are reported by status code. The response body and temporary plan
+files stay off the workflow log. Select `deploy` to generate a fresh plan,
+check the same restrictions, apply it, and verify the live bindings.
+
+| Change | How to verify |
+| --- | --- |
+| Install | Validate the target and identify the existing workspace resources. A preview can show creation of new keys after all protected keys are bound. |
+| Migrate schema | Test the data migration on generated data. Check that the deployment preview proposes an in-place update for each affected bound resource. |
+| Repair ownership | Check the live workspace resource `id` and follow this guide’s adoption procedure before retrying. |
+| Roll back source | Revert the source commit on `main`, review the preview, then deploy and verify the original bindings. Use the project’s data recovery procedures for persisted Delta state. |
+
+
 CI checks Free Edition compute settings before applying the saved plan. It stops if an existing workspace ID changes or the
 plan contains an unexpected action. New resource keys can be created. After
 deployment, read-only smoke checks confirm the existing bundle bindings and

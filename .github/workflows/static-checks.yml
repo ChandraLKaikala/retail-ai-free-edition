@@ -1,6 +1,12 @@
 name: RetailAI validation
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Preview the Databricks plan or apply it
+        type: choice
+        default: deploy
+        options: [plan, deploy]
   push:
     branches: [main]
   pull_request:
@@ -18,6 +24,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
+      - name: Verify release guards
+        run: python .github/test_databricks_release_check.py
       - name: Install test-only dependencies
         run: python -m pip install pytest==8.4.2 PyYAML==6.0.3
       - name: Guard — required test dependencies must import (no silent skips)
@@ -53,37 +61,64 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DATABRICKS_AUTH_TYPE: pat
           GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATION: ${{ inputs.operation || 'deploy' }}
           BUNDLE_TARGET: free
         run: |
-          : "${DATABRICKS_HOST:?Set the Databricks workspace URL secret in the databricks-free environment}"
-          : "${DATABRICKS_TOKEN:?Set the Databricks deployment credential in the databricks-free environment}"
+          operation="${RELEASE_OPERATION:-deploy}"
+          case "$operation" in
+            plan|deploy) ;;
+            *) echo "Unknown release operation."; exit 1 ;;
+          esac
+          set +x
+          umask 077
+
           check_main_head() {
-            main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            main_sha=$(env -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
+              gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
             if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
               echo "This run has been superseded by $main_sha."
               exit 1
             fi
           }
-          check_main_head
-          config_path="$RUNNER_TEMP/databricks-bundle-config.json"
-          plan_path="$RUNNER_TEMP/databricks-bundle-plan.json"
-          summary_path="$RUNNER_TEMP/databricks-bundle-summary.json"
-          databricks bundle validate -t "$BUNDLE_TARGET" -o json > "$config_path"
-          databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
-          python .github/databricks_release_check.py plan "$config_path" "$plan_path"
-          check_main_head
-          databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
-          databricks bundle summary -t "$BUNDLE_TARGET" -o json > "$summary_path"
-          python .github/databricks_release_check.py smoke "$summary_path" "$config_path"
+          db_cli() {
+            env -u GH_TOKEN databricks "$@"
+          }
+          release_check() {
+            env -u GH_TOKEN python .github/databricks_release_check.py "$@"
+          }
 
           check_main_head
-          app_source=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace"]["file_path"])' "$summary_path")
-          app_compute=$(databricks apps get retail-ai-platform -o json |
-            python -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')
-          if [[ "$app_compute" != ACTIVE ]]; then
-            databricks apps start retail-ai-platform --timeout 5m
+          release_check auth
+          release_dir=$(mktemp -d "$RUNNER_TEMP/databricks-release.XXXXXX")
+          trap 'rm -rf -- "$release_dir"' EXIT
+          config_path="$release_dir/config.json"
+          plan_path="$release_dir/plan.json"
+          summary_path="$release_dir/summary.json"
+          db_cli bundle validate -t "$BUNDLE_TARGET" -o json > "$config_path"
+          db_cli bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
+          env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
+            python .github/databricks_release_check.py plan "$config_path" "$plan_path"
+          if [[ "$operation" == plan ]]; then
+            echo "Plan checks passed. Preview completed."
+            exit 0
           fi
-          app_deployment=$(databricks apps deploy retail-ai-platform --mode SNAPSHOT \
+
+          check_main_head
+          db_cli bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
+          db_cli bundle summary -t "$BUNDLE_TARGET" -o json > "$summary_path"
+          release_check smoke "$summary_path" "$config_path"
+
+          json_read() {
+            env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN python "$@"
+          }
+          check_main_head
+          app_source=$(json_read -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace"]["file_path"])' "$summary_path")
+          app_compute=$(db_cli apps get retail-ai-platform -o json |
+            json_read -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')
+          if [[ "$app_compute" != ACTIVE ]]; then
+            db_cli apps start retail-ai-platform --timeout 5m
+          fi
+          app_deployment=$(db_cli apps deploy retail-ai-platform --mode SNAPSHOT \
             --source-code-path "$app_source/extensions/app" --timeout 5m -o json |
-            python -c 'import json,sys; print(json.load(sys.stdin)["deployment_id"])')
-          python .github/databricks_release_check.py app "$summary_path" "$app_deployment"
+            json_read -c 'import json,sys; print(json.load(sys.stdin)["deployment_id"])')
+          release_check app "$summary_path" "$app_deployment"
