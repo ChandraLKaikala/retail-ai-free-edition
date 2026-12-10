@@ -192,6 +192,18 @@ def test_bundle_and_job_contract():
     )
 
 
+def test_ml_training_uses_pinned_sdk_artifact_upload_environment():
+    job = load_yaml(ROOT / "resources" / "job.yml")["resources"]["jobs"]["retail_ai_e2e_job"]
+    training = next(task for task in job["tasks"] if task["task_key"] == "ml_training")
+    environment = next(
+        env["spec"] for env in job["environments"]
+        if env["environment_key"] == training["environment_key"]
+    )
+    dependencies = set(environment["dependencies"])
+    assert any(requirement.startswith("mlflow-skinny==") for requirement in dependencies)
+    assert any(requirement.startswith("databricks-sdk==") for requirement in dependencies)
+
+
 def test_bundle_file_paths_resolve_like_the_validator():
     """Every bundle file reference must resolve the way DAB validates it.
 
