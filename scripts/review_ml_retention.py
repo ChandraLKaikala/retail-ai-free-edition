@@ -2,39 +2,89 @@
 import argparse
 import re
 import time
+from datetime import date
+
+MAX_INVENTORY_ROWS = 10000
 
 def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
     """No partial result may be used as evidence that an artifact is unreferenced."""
     deadline = clock() + 90
     result = service.execute_statement(warehouse_id=warehouse, statement=statement, wait_timeout="10s")
     pending = {"PENDING", "RUNNING"}
-    statement_id = result.statement_id
-    state = getattr(result.status.state, "value", result.status.state)
+    terminal = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+    statement_id = getattr(result, "statement_id", None)
+    if not isinstance(statement_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", statement_id):
+        raise RuntimeError("Invalid retention statement identity")
+    state = None
     try:
-        while state in pending:
+        while True:
+            if getattr(result, "statement_id", None) != statement_id:
+                raise RuntimeError("Retention statement identity changed")
+            raw = getattr(getattr(result, "status", None), "state", None)
+            reported = getattr(raw, "value", raw)
+            if not isinstance(reported, str) or reported not in pending | terminal:
+                raise RuntimeError("Invalid retention statement status")
+            state = reported
+            if state in terminal:
+                break
             if clock() >= deadline:
                 raise TimeoutError("Retention inventory exceeded its polling budget")
             pause(min(1, max(0, deadline-clock())))
             if clock() >= deadline:
                 raise TimeoutError("Retention inventory exceeded its polling budget")
             result = service.get_statement(statement_id)
-            state = getattr(result.status.state, "value", result.status.state)
         if state != "SUCCEEDED":
             raise RuntimeError("Retention query did not succeed")
-        if (result.manifest is None or result.result is None
-                or result.manifest.truncated or result.result.next_chunk_index is not None):
+        manifest = getattr(result, "manifest", None)
+        data = getattr(result, "result", None)
+        if (manifest is None or data is None or getattr(manifest, "truncated", None) is not False
+                or getattr(data, "next_chunk_index", None) is not None
+                or getattr(data, "next_chunk_internal_link", None)):
             raise RuntimeError("Retention reference inventory is incomplete")
-        rows = result.result.data_array or []
-        if result.manifest.total_row_count != len(rows):
+        rows = getattr(data, "data_array", None)
+        total = getattr(manifest, "total_row_count", None)
+        if rows is None and type(total) is int and total == 0:
+            rows = []
+        if (not isinstance(rows, list) or type(total) is not int or total != len(rows)
+                or any(not isinstance(row, (list, tuple)) for row in rows)):
             raise RuntimeError("Retention reference inventory is incomplete")
+        if len(rows) > MAX_INVENTORY_ROWS:
+            raise RuntimeError("Retention inventory exceeds its reviewed row budget")
         return rows
     except Exception:
-        if state in pending and statement_id:
+        if state not in terminal:
             try:
                 service.cancel_execution(statement_id)
             except Exception:
                 pass
         raise
+
+
+def run_identity(value):
+    return isinstance(value, str) and bool(value.strip()) and value == value.strip()
+
+
+def version_identity(value):
+    return (type(value) is int and value > 0) or (
+        type(value) is str and bool(re.fullmatch(r"[1-9][0-9]*", value)))
+
+
+def validate_cohorts(rows):
+    seen = set()
+    for row in rows:
+        if len(row) != 3 or not version_identity(row[1]) or not version_identity(row[2]):
+            raise RuntimeError("Malformed retention cohort evidence")
+        try:
+            stamp = date.fromisoformat(row[0])
+            if stamp.isoformat() != row[0]:
+                raise ValueError("not canonical")
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("Malformed retention cohort date") from error
+        key = (stamp, str(row[1]))
+        if key in seen:
+            raise RuntimeError("Duplicate retention cohort evidence")
+        seen.add(key)
+    return rows
 
 
 def review(client, warehouse, catalog):
@@ -54,25 +104,47 @@ def review(client, warehouse, catalog):
       AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history h
         WHERE h.feature_cutoff=s.feature_cutoff AND h.model_version=s.model_version
         AND h.matured_sample_size>0)
-      GROUP BY s.feature_cutoff,s.model_version ORDER BY s.feature_cutoff""")
+      GROUP BY s.feature_cutoff,s.model_version ORDER BY s.feature_cutoff,s.model_version LIMIT {MAX_INVENTORY_ROWS + 1}""")
+    validate_cohorts(cohorts)
     protected = query(f"""SELECT DISTINCT model_run_id FROM (
       SELECT model_run_id FROM {ml}.churn_predictions UNION ALL
       SELECT model_run_id FROM {ml}.model_monitor_history UNION ALL
       SELECT model_run_id FROM {ml}.scoring_feature_profiles UNION ALL
       SELECT get_json_object(payload,'$.churn_model.run_id') FROM {ml}.verified_releases UNION ALL
       SELECT get_json_object(payload,'$.segmentation_model.run_id') FROM {ml}.verified_releases)
-      WHERE model_run_id IS NOT NULL""")
-    runs={row[0] for row in protected}
-    cutoff_ms=int((time.time()-90*86400)*1000)
-    artifacts=[]
-    for name in ("churn_model","segmentation_model"):
+      LIMIT {MAX_INVENTORY_ROWS + 1}""")
+    if any(len(row) != 1 or not run_identity(row[0]) for row in protected):
+        raise RuntimeError("Incomplete protected model run lineage; no candidates returned")
+    runs = {row[0] for row in protected}
+    now_ms = int(time.time() * 1000)
+    cutoff_ms = now_ms - 90 * 86400 * 1000
+    failed = []
+    for name in ("churn_model", "segmentation_model"):
+        seen_versions = set()
         for index, v in enumerate(client.model_versions.list(f"{ml}.{name}")):
             if index >= 500:
                 raise RuntimeError("Registry retention inventory exceeds 500 versions; no candidates returned")
-            status = getattr(v.status,"value",v.status)
-            if status=="FAILED_REGISTRATION" and v.created_at and v.created_at<cutoff_ms and v.run_id and v.run_id not in runs:
-                artifacts.append((name,v.version,v.run_id))
-    return cohorts,artifacts
+            version = getattr(v, "version", None)
+            if not version_identity(version) or str(version) in seen_versions:
+                raise RuntimeError("Invalid or duplicate registry version identity")
+            seen_versions.add(str(version))
+            raw = getattr(v, "status", None)
+            status = getattr(raw, "value", raw)
+            if status not in ("PENDING_REGISTRATION", "FAILED_REGISTRATION", "READY"):
+                raise RuntimeError("Unknown registry version status")
+            run_id = getattr(v, "run_id", None)
+            if not run_identity(run_id):
+                raise RuntimeError("Missing registry run lineage; no candidates returned")
+            created = getattr(v, "created_at", None)
+            if type(created) is not int or not 0 < created <= now_ms:
+                raise RuntimeError("Invalid registry creation timestamp")
+            # A failed registration can share its artifact run with a READY
+            # or pending version of either registered model.
+            if status != "FAILED_REGISTRATION" or getattr(v, "aliases", None):
+                runs.add(run_id)
+            elif created < cutoff_ms:
+                failed.append((name, version, run_id))
+    return cohorts, [item for item in failed if item[2] not in runs]
 
 
 if __name__=="__main__":
