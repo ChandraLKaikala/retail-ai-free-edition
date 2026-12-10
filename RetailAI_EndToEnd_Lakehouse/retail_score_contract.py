@@ -3,6 +3,8 @@
 import re
 
 def output_queries(scores):
+    if not isinstance(scores, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}", scores):
+        raise ValueError("Invalid score source identifier")
     return {
         "customer_segments": f"""SELECT customer_id,cluster AS segment_id,segment_label,
              segmentation_version,model_run_id,scored_at,scoring_run_id FROM {scores}""",
