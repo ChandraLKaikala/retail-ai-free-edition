@@ -73,6 +73,9 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     response.result.next_chunk_index = 1
     assert app.run_sql(approved) == [{"error": "Retail query result is incomplete."}]
     response.result.next_chunk_index = None
+    response.manifest.total_row_count = 2
+    assert app.run_sql(approved) == [{"error": "Retail query result is incomplete."}]
+    response.manifest.total_row_count = 1
     response.result.data_array = [["ok", "unexpected"]]
     assert app.run_sql(approved) == [{"error": "Retail query result has an unexpected schema."}]
     response.result.data_array = [["ok"]]

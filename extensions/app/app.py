@@ -58,6 +58,9 @@ def run_sql(sql):
             return [{"error": "Retail query result is incomplete."}]
         columns = [column.name for column in response.manifest.schema.columns]
         rows = response.result.data_array or []
+        total_rows = getattr(response.manifest, "total_row_count", None)
+        if total_rows is not None and total_rows != len(rows):
+            return [{"error": "Retail query result is incomplete."}]
         if len(set(columns)) != len(columns) or any(len(row) != len(columns) for row in rows):
             return [{"error": "Retail query result has an unexpected schema."}]
         return [dict(zip(columns, row)) for row in rows]
