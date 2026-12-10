@@ -18,10 +18,9 @@
 # DBTITLE 1,Agent Tools & Routing
 from pyspark.sql import functions as F
 import re
-try:
-    _default_catalog = spark.sql("SELECT current_catalog() AS catalog").first()["catalog"]
-except Exception:
-    _default_catalog = "workspace"
+_default_catalog = spark.sql("SELECT current_catalog() AS catalog").first()["catalog"]
+if not isinstance(_default_catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", _default_catalog):
+    raise RuntimeError("Cannot establish current catalog; no fallback to adopted data.")
 dbutils.widgets.text("catalog", _default_catalog, "Target catalog")
 CAT = dbutils.widgets.get("catalog").strip() or _default_catalog
 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
@@ -33,6 +32,10 @@ score_snapshot_version = pin_score_views(spark,CAT)
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
+    if not isinstance(query, str) or not query.strip() or len(query) > 2000:
+        raise ValueError("Invalid knowledge search input")
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("Knowledge search limit must be 1 to 20")
     stop = {"with","that","what","which","show","have","about","please","does","from","process","customer"}
     terms = sorted({t for t in re.findall(r"[a-z0-9]+", str(query).lower()) if len(t)>2 and t not in stop})[:12]
     if not terms:
@@ -44,9 +47,14 @@ def search_knowledge(query, limit=5):
         for term in terms:
             score += F.when(F.array_contains(tokens, term),weight).otherwise(0)
     hits = (df.withColumn("score",score).where(F.col("score")>0)
-            .orderBy(F.desc("score"),"chunk_id").limit(max(1,min(int(limit),20)))
+            .orderBy(F.desc("score"),"chunk_id").limit(limit)
             .select("document_id","chunk_id","title","document_type","topic","chunk_text").collect())
-    return "\n\n".join(f"[{r.chunk_id}] {r.title}: {r.chunk_text[:300]}" for r in hits) or "No matching documents found."
+    if any(not isinstance(r.chunk_id, str) or not r.chunk_id.strip()
+           or not isinstance(r.chunk_text, str) or not isinstance(r.title, str) for r in hits):
+        raise RuntimeError("Incomplete knowledge search evidence")
+    if len({r.chunk_id for r in hits}) != len(hits):
+        raise RuntimeError("Duplicate knowledge chunk identity")
+    return "\n\n".join(f"[{r.chunk_id}] {r.title[:300]}: {r.chunk_text[:300]}" for r in hits) or "No matching documents found."
 
 def get_sales_summary(days=7):
     if type(days) is not int or not 1 <= days <= 90:
@@ -69,12 +77,16 @@ def get_sales_summary(days=7):
     return "\n".join(lines)
 
 def get_customer_360(customer_id):
+    if not isinstance(customer_id, str) or not re.fullmatch(r"C[0-9]{7}", customer_id):
+        raise ValueError("Expected a canonical customer ID")
     rows = (spark.table(f"{CAT}.retail_gold.customer_360")
             .where(F.col("customer_id") == str(customer_id))
             .select("customer_id","full_name","customer_segment","country","status","total_orders",
                     F.round("total_revenue",2).alias("revenue"),"days_since_last_order","recency_risk","clv_tier")
-            .limit(1).collect())
+            .limit(2).collect())
     if not rows: return f"Customer {customer_id} not found."
+    if len(rows) != 1 or rows[0].customer_id != customer_id:
+        raise RuntimeError("Ambiguous customer profile")
     r = rows[0]
     return (f"**{r.full_name}** ({r.customer_id})\n"
             f"- Segment: {r.customer_segment} | Status: {r.status} | Country: {r.country}\n"
@@ -83,11 +95,13 @@ def get_customer_360(customer_id):
             f"- Recency Risk: **{r.recency_risk}** | CLV Tier: **{r.clv_tier}**")
 
 def get_inventory_risk(limit=15):
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Reader limit must be 1 to 100")
     rows = spark.sql(f"""
         SELECT product_name, warehouse_id, current_stock, stock_status
         FROM {CAT}.retail_gold.inventory_health
         WHERE stock_status IN ('Out of Stock','Critical','Low')
-        ORDER BY current_stock ASC LIMIT {limit}""").collect()
+        ORDER BY current_stock ASC NULLS LAST, product_id, warehouse_id LIMIT {limit}""").collect()
     if not rows: return "No inventory risk found."
     lines = ["| Product | Warehouse | Stock | Status |", "|---------|-----------|-------|--------|"]
     for r in rows:
@@ -95,13 +109,15 @@ def get_inventory_risk(limit=15):
     return "\n".join(lines)
 
 def get_high_churn_customers(limit=10):
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Reader limit must be 1 to 100")
     rows = spark.sql(f"""
         SELECT c.customer_id, c.full_name, c.customer_segment,
                m.churn_probability, c.total_revenue, c.days_since_last_order
         FROM pinned_churn_predictions m
         JOIN {CAT}.retail_gold.customer_360 c ON m.customer_id = c.customer_id
         WHERE m.churn_probability >= 0.6
-        ORDER BY m.churn_probability DESC LIMIT {limit}""").collect()
+        ORDER BY m.churn_probability DESC, c.customer_id LIMIT {limit}""").collect()
     if not rows: return "No high-risk customers found."
     lines = ["| Customer | Segment | Churn Prob | Revenue | Days Inactive |",
              "|----------|---------|------------|---------|---------------|"]
@@ -110,11 +126,13 @@ def get_high_churn_customers(limit=10):
     return "\n".join(lines)
 
 def get_anomaly_details(limit=10):
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Reader limit must be 1 to 100")
     rows = spark.sql(f"""
         SELECT entity_id, ROUND(anomaly_score,4) as score,
                ROUND(churn_probability,4) as churn_prob
         FROM pinned_anomaly_events
-        ORDER BY anomaly_score DESC LIMIT {limit}""").collect()
+        ORDER BY anomaly_score DESC, entity_id LIMIT {limit}""").collect()
     if not rows: return "No anomaly events found."
     lines = ["| Customer ID | Anomaly Score | Churn Prob |", "|-------------|---------------|------------|"]
     for r in rows:
@@ -125,8 +143,10 @@ def get_data_quality_results():
     rows = spark.sql(f"""
         SELECT severity, rule_count, passed, failed, errors, pass_rate_pct
         FROM {CAT}.retail_quality.quality_summary
-        ORDER BY severity""").collect()
+        ORDER BY severity LIMIT 21""").collect()
     if not rows: return "No quality results found."
+    if len(rows) > 20 or len({r.severity for r in rows}) != len(rows) or any(not r.severity for r in rows):
+        raise RuntimeError("Ambiguous or oversized quality summary")
     lines = ["| Severity | Rules | Passed | Failed | Errors | Pass Rate |",
              "|----------|-------|--------|--------|--------|-----------|"]
     for r in rows:
@@ -146,8 +166,12 @@ def get_pipeline_status():
     return "\n".join(lines)
 
 def get_executive_kpi():
-    rows = spark.sql(f"SELECT * FROM {CAT}.retail_gold.executive_kpi LIMIT 1").collect()
+    rows = spark.sql(f"""SELECT total_customers,active_customers,total_orders,order_attempts,total_revenue,
+        avg_order_value,total_returns,active_products,open_tickets
+        FROM {CAT}.retail_gold.executive_kpi LIMIT 2""").collect()
     if not rows: return "No KPI data."
+    if len(rows) != 1:
+        raise RuntimeError("Ambiguous executive KPI snapshot")
     r = rows[0]
     return (f"**Platform Executive Summary**\n\n"
             f"| Metric | Value |\n|--------|-------|\n"
@@ -166,8 +190,13 @@ def get_ml_model_summary():
         SUM(CASE WHEN churn_probability>=0.7 THEN 1 ELSE 0 END) as high_risk,
         ROUND(AVG(churn_probability)*100,1) as avg_prob
         FROM pinned_churn_predictions""").collect()[0]
+    if type(churn.total) is not int or churn.total <= 0 or churn.high_risk is None or churn.avg_prob is None:
+        raise RuntimeError("No complete churn score evidence")
     segs = spark.sql(f"""SELECT segment_label, COUNT(*) as n
-        FROM pinned_customer_segments GROUP BY segment_label ORDER BY n DESC""").collect()
+        FROM pinned_customer_segments GROUP BY segment_label ORDER BY n DESC, segment_label LIMIT 5""").collect()
+    if len(segs) > 4 or any(not isinstance(row.segment_label, str) or not row.segment_label.strip()
+                            or type(row.n) is not int or row.n < 1 for row in segs) or sum(row.n for row in segs) != churn.total:
+        raise RuntimeError("Segmentation does not reconcile with pinned scores")
     demand_top = spark.sql(f"""SELECT product_id, predicted_units
         FROM {CAT}.retail_ml.demand_forecast ORDER BY predicted_units DESC LIMIT 5""").collect()
     out = (f"**Churn Model** (Random Forest)\n"
@@ -184,6 +213,8 @@ def get_ml_model_summary():
 
 
 def get_realtime_status(limit=10):
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Reader limit must be 1 to 100")
     sources = [
         (f"{CAT}.retail_gold.live_sales_minute", "AvailableNow"),
         (f"{CAT}.retail_realtime.live_sales_minute_pipeline", "Lakeflow"),
@@ -202,8 +233,8 @@ def get_realtime_status(limit=10):
                 for r in rows:
                     lines.append(f"| {r.event_minute} | {r.channel} | {r.order_count:,} | ${r.revenue:,.2f} |")
                 return "\n".join(lines)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(f"Cannot establish realtime output from {mode}") from exc
     return "No realtime output yet. Run 06_realtime_streaming, or deploy/run the DAB Lakeflow pipeline."
 
 # ── SAFETY FILTER ──────────────────────────────────────────────────────────

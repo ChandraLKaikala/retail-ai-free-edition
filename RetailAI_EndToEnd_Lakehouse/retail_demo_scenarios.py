@@ -19,6 +19,14 @@ def require_isolated_scenario(catalog, requested_date, catch_up):
     if (not isinstance(catalog, str) or not re.fullmatch(r"retail_demo_[A-Za-z0-9_]+", catalog)
             or not requested_date or catch_up is not False):
         raise ValueError("Expanded scenarios require a retail_demo_* catalog, an explicit date and catch_up=false.")
+    if not isinstance(requested_date, str):
+        raise ValueError("Expanded scenario date must be an ISO calendar date")
+    try:
+        parsed = date.fromisoformat(requested_date)
+    except ValueError as exc:
+        raise ValueError("Expanded scenario date must be an ISO calendar date") from exc
+    if parsed.isoformat() != requested_date or parsed <= date.min:
+        raise ValueError("Expanded scenario date must be canonical and have a preceding day")
 
 
 def cents(amount):
