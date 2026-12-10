@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The static retention safety check reconstructs literal SQL fragments in interpolated and concatenated SQL calls. A dynamic table identifier does not conceal a short or dynamically specified VACUUM retention interval. This is a source-pattern check, not a proof of every runtime SQL path.
