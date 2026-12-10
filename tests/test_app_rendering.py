@@ -23,7 +23,10 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
 
     class FakeFlask:
         def __init__(self, name):
-            pass
+            self.config = {}
+
+        def after_request(self, fn):
+            return fn
 
         def route(self, *args, **kwargs):
             return lambda fn: fn
@@ -55,3 +58,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     for value in (None, [], {"message": []}, {"message": "x" * 2001}):
         flask.request.get_json = lambda **kwargs: value
         assert app.chat()[1] == 400
+
+    monkeypatch.setattr(app, "run_sql", lambda statement: [{"value": None}])
+    partial = app.metrics()
+    assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn"}
