@@ -282,7 +282,8 @@ def train_release(as_of, previous, report_only=False):
         metadata = {
             "training_data_through":str(as_of),"gate_prevalence":prevalence,
             "configuration_digest":CONFIG_DIGEST,"training_config":TRAIN_CONFIG,"final_cohorts":cohorts,"gate_metrics":gate_metrics,
-            "incumbent_test_metrics": incumbent_scores, "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
+            "incumbent_gate_metrics": incumbent_scores,
+            "incumbent_final_metrics": report["incumbent_final_metrics"], "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
             "baseline_orders_90d": float(development.orders_90d.mean()),
             "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
             "example": example.to_dict(orient="records"),
@@ -389,9 +390,9 @@ def score_batches(frames):
                                 "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,
                                 "anomaly_score_raw":-anomaly.decision_function(values),
                                 "is_anomaly":(anomaly.predict(values)==-1).astype(int),
-                                **{f:part[f].to_numpy() for f in FEAT}})
+                                **{f:part[f].to_numpy() for f in CHURN_FEAT}})
 
-schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long, active_days_90d long, recency_days long, orders_30d long"
+schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long, active_days_90d long, recency_days long, orders_30d long, tenure_days long"
 predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("model_version", F.lit(release["churn_model"]["version"]))
                .withColumn("model_run_id", F.lit(release["churn_model"]["run_id"]))
@@ -414,7 +415,7 @@ def stage_scores():
 def reconcile_stage():
     stage = spark.table(stage_table)
     counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
-      count_if(scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
+      count_if(tenure_days IS NULL OR tenure_days < 0 OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
       anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR model_run_id <> :modelrun) bad
       FROM {stage_table}""",args={"run":RUN_ID,"modelrun":release["churn_model"]["run_id"]}).first()
@@ -430,7 +431,7 @@ def commit_stage():
         raise RuntimeError("Curation publication changed before scoring publication")
     if spark.catalog.tableExists(active_table):
         columns = set(spark.table(active_table).columns)
-        additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT"}
+        additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT"}
         missing = [f"{name} {kind}" for name,kind in additions.items() if name not in columns]
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
@@ -558,10 +559,11 @@ profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature
  percentile_approx(orders_90d,array(.1,.5,.9)) AS orders_90d_p10_p50_p90,
  percentile_approx(orders_30d,array(.1,.5,.9)) AS orders_30d_p10_p50_p90,
  percentile_approx(active_days_90d,array(.1,.5,.9)) AS active_days_p10_p50_p90,
- percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90
+ percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90,
+ percentile_approx(tenure_days,array(.1,.5,.9)) AS tenure_days_p10_p50_p90
  FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
  args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
-profile.write.format("delta").mode("append").saveAsTable(f"{ML}.scoring_feature_profiles")
+profile.write.format("delta").mode("append").option("mergeSchema","true").saveAsTable(f"{ML}.scoring_feature_profiles")
 scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
  :started,current_timestamp(),:duration,'weekly-temporal-v2','free-edition',CAST(:reason AS STRING))""",
