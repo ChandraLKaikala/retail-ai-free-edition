@@ -259,6 +259,8 @@ Alternatively, deploy with the DAB bundle (see "Deploying with Databricks Asset 
 
 ## Scope
 
+In the December 10 demonstration, the deployed job scored 10,000 synthetic customer records and automatically published churn v14 and segmentation v13. All 22 registered artifact files matched their originating MLflow files by SHA-256. The full job finished in 614 seconds. These measurements describe that run and its input size. [Databricks run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/811838708955398/runs/838735261865275)
+
 This repository is a portfolio/demo implementation intended to demonstrate how multiple data and AI workloads can be connected into a coherent retail lakehouse architecture. Synthetic data is used so the project can be explored without external source systems or proprietary datasets.
 
 ## Project Structure
