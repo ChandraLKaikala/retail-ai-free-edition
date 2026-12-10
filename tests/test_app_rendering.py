@@ -86,7 +86,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
 
     monkeypatch.setattr(app, "run_sql", lambda statement: [{"value": None}])
     partial = app.metrics()
-    assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn", "segments"}
+    assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn", "segments", "publication"}
 
     assert app.health() == {"status": "ok"}
 
