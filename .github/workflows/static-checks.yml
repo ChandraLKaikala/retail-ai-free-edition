@@ -41,7 +41,9 @@ jobs:
       - name: Install test-only dependencies
         run: python -m pip install pytest==9.0.3 PyYAML==6.0.3
       - name: Verify workflow permissions and credential isolation
-        run: python .github/test_workflow_access.py
+        run: |
+          python .github/test_workflow_access.py
+          python .github/test_databricks_release_summary.py
       - name: Audit resolved test and app dependencies
         timeout-minutes: 3
         run: bash .github/audit_test_dependencies.sh .github/delta_acceptance_requirements.txt extensions/app/requirements.txt
@@ -119,24 +121,48 @@ jobs:
             env -u GH_TOKEN python .github/databricks_release_check.py "$@"
           }
 
+          release_dir=""
+          stage="Verify current main"
+          plan_validated=no
+          core_applied=no
+          core_verified=no
+          app_verified="not requested"
           write_release_summary() {
-            {
-              printf '## Databricks %s\n\n' "$operation"
+            local result=$?
+            trap - EXIT
+            if ! {
+              printf '## Databricks %s result\n\n' "$operation"
               printf -- '- Commit `%s`\n' "$GITHUB_SHA"
               printf -- '- Bundle target `%s`\n' "$BUNDLE_TARGET"
-              printf -- '- Completed at `%s`\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-            } >> "$GITHUB_STEP_SUMMARY"
+              printf -- '- Run `%s`, attempt `%s`\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              printf -- '- Finished at `%s`\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+              printf -- '- Saved plan validated: %s\n' "$plan_validated"
+              printf -- '- Core apply command completed: %s\n' "$core_applied"
+              printf -- '- Core read-back passed: %s\n' "$core_verified"
+              printf -- '- Optional App verified: %s\n' "$app_verified"
+              if (( result != 0 )); then
+                printf -- '- Failed stage: %s\n' "$stage"
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"; then
+              echo "::warning::Could not write the release summary."
+            fi
+            if [[ -n "$release_dir" ]]; then
+              rm -rf -- "$release_dir" || echo "::warning::Could not remove temporary release files."
+            fi
+            exit "$result"
           }
+          trap write_release_summary EXIT
 
           check_main_head
+          stage="Workspace authentication"
           release_check auth
           if [[ "$operation" == status ]]; then
-            write_release_summary
+            stage="Schedule read-back"
             env -u GH_TOKEN python .github/databricks_schedule_status.py | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          stage="Plan validation"
           release_dir=$(mktemp -d "$RUNNER_TEMP/databricks-release.XXXXXX")
-          trap 'rm -rf -- "$release_dir"' EXIT
           config_path="$release_dir/config.json"
           plan_path="$release_dir/plan.json"
           summary_path="$release_dir/summary.json"
@@ -144,27 +170,34 @@ jobs:
           db_cli bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
           env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
             python .github/databricks_release_check.py plan "$config_path" "$plan_path"
+          plan_validated=yes
           if [[ "$operation" == plan ]]; then
             echo "Plan checks passed. Preview completed."
-            write_release_summary
             exit 0
           fi
 
+          stage="Verify current main before apply"
           check_main_head
+          stage="Core apply"
           db_cli bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
+          core_applied=yes
+          stage="Core read-back"
           db_cli bundle summary -t "$BUNDLE_TARGET" -o json > "$summary_path"
           release_check smoke "$summary_path" "$config_path"
+          core_verified=yes
 
           if [[ "$DEPLOY_OPTIONAL_APP" != true ]]; then
             echo "Core bundle deployed; optional App deployment skipped."
-            write_release_summary
             exit 0
           fi
 
           json_read() {
             env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN python "$@"
           }
+          app_verified=no
+          stage="Verify current main before optional App deploy"
           check_main_head
+          stage="Optional App deploy"
           app_source=$(json_read -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace"]["file_path"])' "$summary_path")
           app_compute=$(db_cli apps get retail-ai-platform -o json |
             json_read -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')
@@ -174,5 +207,6 @@ jobs:
           app_deployment=$(db_cli apps deploy retail-ai-platform --mode SNAPSHOT \
             --source-code-path "$app_source/extensions/app" --timeout 5m -o json |
             json_read -c 'import json,sys; print(json.load(sys.stdin)["deployment_id"])')
+          stage="Optional App read-back"
           release_check app "$summary_path" "$app_deployment"
-          write_release_summary
+          app_verified=yes
