@@ -35,6 +35,24 @@
       ],
       "catalog": "workspace",
       "schema": "retail_gold"
+    },
+    {
+      "name": "forecast_accuracy",
+      "displayName": "Forecast accuracy by method · 7-day holdout",
+      "queryLines": [
+        "SELECT forecast_method, COUNT(*) AS products, COUNT(holdout_wape) AS wape_products, AVG(holdout_wape)*100.0 AS mean_product_wape_pct, AVG(holdout_mean_signed_error) AS mean_daily_bias_units FROM `workspace`.`retail_ml`.`demand_forecast` WHERE holdout_days=7 GROUP BY forecast_method ORDER BY forecast_method"
+      ],
+      "catalog": "workspace",
+      "schema": "retail_ml"
+    },
+    {
+      "name": "customer_cohort_outcomes",
+      "displayName": "Customer inactivity outcomes by scoring date · latest 30 cohorts",
+      "queryLines": [
+        "SELECT CAST(feature_cutoff AS STRING) AS scoring_date, model_version, COUNT(*) AS sampled_customers, COUNT(actual) AS observed_customers, CASE WHEN COUNT(actual)=0 THEN NULL ELSE 100.0*SUM(actual)/COUNT(actual) END AS observed_inactivity_pct, 2.0*SUM(CASE WHEN actual=1 AND predicted=1 THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN actual IS NOT NULL THEN actual+predicted END),0) AS observed_f1 FROM `workspace`.`retail_ml`.`churn_monitor_sample` GROUP BY feature_cutoff,model_version ORDER BY feature_cutoff DESC,model_version LIMIT 30"
+      ],
+      "catalog": "workspace",
+      "schema": "retail_ml"
     }
   ],
   "pages": [
@@ -323,6 +341,175 @@
             "y": 10,
             "width": 12,
             "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "forecast_accuracy_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "forecast_accuracy",
+                  "fields": [
+                    {
+                      "name": "forecast_method",
+                      "expression": "`forecast_method`"
+                    },
+                    {
+                      "name": "products",
+                      "expression": "`products`"
+                    },
+                    {
+                      "name": "wape_products",
+                      "expression": "`wape_products`"
+                    },
+                    {
+                      "name": "mean_product_wape_pct",
+                      "expression": "`mean_product_wape_pct`"
+                    },
+                    {
+                      "name": "mean_daily_bias_units",
+                      "expression": "`mean_daily_bias_units`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "forecast_method",
+                    "displayName": "Selected method",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "products",
+                    "displayName": "Products",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "wape_products",
+                    "displayName": "Products with defined WAPE",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "mean_product_wape_pct",
+                    "displayName": "Mean product WAPE (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "mean_daily_bias_units",
+                    "displayName": "Mean daily bias (units/product)",
+                    "type": "float"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Forecast accuracy by method · 7-day holdout"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "customer_cohort_outcomes_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "customer_cohort_outcomes",
+                  "fields": [
+                    {
+                      "name": "scoring_date",
+                      "expression": "`scoring_date`"
+                    },
+                    {
+                      "name": "model_version",
+                      "expression": "`model_version`"
+                    },
+                    {
+                      "name": "sampled_customers",
+                      "expression": "`sampled_customers`"
+                    },
+                    {
+                      "name": "observed_customers",
+                      "expression": "`observed_customers`"
+                    },
+                    {
+                      "name": "observed_inactivity_pct",
+                      "expression": "`observed_inactivity_pct`"
+                    },
+                    {
+                      "name": "observed_f1",
+                      "expression": "`observed_f1`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "scoring_date",
+                    "displayName": "Scoring date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "model_version",
+                    "displayName": "Model",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "sampled_customers",
+                    "displayName": "Sampled customers",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "observed_customers",
+                    "displayName": "Observed customers",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "observed_inactivity_pct",
+                    "displayName": "Observed inactivity (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "observed_f1",
+                    "displayName": "Observed F1",
+                    "type": "float"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Customer inactivity outcomes by scoring date · latest 30 cohorts"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 19,
+            "width": 12,
+            "height": 5
           }
         }
       ],
