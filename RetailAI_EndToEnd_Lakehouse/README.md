@@ -116,17 +116,19 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 **DQ fix — `NOT IN` → `NOT EXISTS`:** the referential-integrity rules QR005, QR011, QR015, QR017, QR018, and QR021 use `NOT EXISTS` (correlated subquery) instead of `NOT IN`. `NOT IN` returns no rows — and can silently pass a broken check — when the compared column contains a `NULL`; `NOT EXISTS` is NULL-safe, so orphaned rows are actually detected. If you add a new referential-integrity rule, use the `NOT EXISTS` pattern, not `NOT IN`.
 
-### Machine Learning & MLflow
+### Machine learning and MLflow
 
-`04_ml_training.py` classifies the synthetic churn label in the current customer snapshot, and demonstrates segmentation, anomaly detection, a demand baseline, and MLflow tracking. Churn candidates are selected on a stratified validation set, then the chosen model is refitted and evaluated on a separate customer holdout. Features and labels come from the same snapshot, so these metrics do not estimate future churn.
+The daily ML task uses order placement dates to predict synthetic inactivity over the following 30 days. Each training, validation and test window ends before the next observation date. Customers can appear at successive cutoffs. Features use counts, active days and recency available at the cutoff. Current status and subsequent refunds are excluded. Each window collects at most 4,000 deterministic customer samples. The test figure measures synthetic order inactivity and depends on the simulator.
 
-**Demand forecast — read this before quoting it:** the demand output in `04_ml_training.py` (`retail_ml.demand_forecast`) is a deterministic **90-day daily-average baseline**, not a calibrated forecast. For each product it takes total units over the last 90 days, divides by 90, and projects that daily average over the next 30 days (`forecast_method = '90d_calendar_daily_average_baseline'`, `forecast_period = 'next_30d_baseline'`), with a stability score based on how many of those 90 days had orders and how variable daily units were. It has no seasonality, trend, price/promotion, or uncertainty modelling, and it must not be presented as a predictive forecast or used for ordering decisions without a real forecasting model.
+The first successful run of each UTC week trains the models. The task loads the exact registered churn and segmentation versions, checks sample predictions, and verifies the anomaly run artifact before committing all three references in one Delta release row. Subsequent runs reuse that row. Distributed daily inference uses batches of up to 512 customers per sklearn call. Each prediction carries the churn version, original MLflow run, feature cutoff and scoring timestamp. Forward labels remain null until observations mature.
+
+Product demand uses eight weeks of weekday-specific demand with zero-sale days included. Three historical 7-day rolling windows measure per-product daily mean absolute error. The output covers the next 30 days and excludes promotions and price changes. `retail_gold.model_monitoring` provides held-out F1 and average precision, order frequency shift relative to the training distribution, score time and source age.
 
 ### GenAI / Agent Layer
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
-The agent's lexical retrieval splits documents into windows of up to 500 words.
+The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. A completed evaluation is reused when the notebook source, relevant table versions and latest upstream run match. If the notebook cannot fingerprint its source, it executes the evaluation.
 
 `AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge.
 
@@ -302,33 +304,9 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 
 ## Model publishing status
 
-The training task writes scored tables and logs the selected models to the
-MLflow experiment. The bundle gives the training task its own serverless
-environment with MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. Together
-with the notebook's SDK artifact-upload setting, these versions publish the
-model files through the workspace Files API. Use the same dependencies for
-interactive runs that need to publish models.
+The verified dependency pins are MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. The [December 10 run before the weekly-release change](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/838735261865275) automatically published churn v14 and segmentation v13. For the new workflow, inspect `retail_ml.verified_releases` and compare its model version and MLflow run with the prediction rows. An interrupted run can be retried using the existing release for that week. If training failed before committing a release, inspect candidate versions and run artifacts before retrying. A failed inference can be rerun without training again after a successful publication. To roll back, redeploy the previous reviewed commit and retain existing model versions and release manifests.
 
-Unity Catalog publishing has a separate outcome. Look at
-`retail_monitoring.pipeline_runs.error_message` for the `04_ml_training` row.
-If an earlier version of a model remains pending, training skips another
-publish attempt for that model to avoid accumulating incomplete versions.
-Inspect the pending version and retain the last ready version. Once the
-pending registration is resolved, the next training run can publish again.
-
-The [verified training run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/87878353835231) scored 10,000 rows and logged skipped publishing for pending churn versions 10 and 11 and segmentation version 10. The run created no new Unity Catalog model versions. Version 9 was ready for both models at verification time.
-
-On December 10, 2026 UTC, the three pending versions were recovered from
-their original MLflow runs. Unity Catalog subsequently reported churn versions
-10 and 11 and segmentation version 10 as `READY`. Each registered artifact
-directory contained 11 source files whose contents were verified by SHA-256.
-Recovery used the workspace Files API to upload to the existing model versions.
-These checks cover the recovered versions. Verify the registry status and run
-history separately when a later training run publishes a new model.
-
-The [pinned-environment verification run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/822466975790051)
-scored 10,000 rows, left the publishing error field empty, and automatically
-published churn version 13 and segmentation version 12 as `READY`.
+A read-only SQL check on December 10 found both inactivity labels at all three temporal cutoffs and 21 backtest days for each of 1,000 products. This check exercised the feature and forecasting SQL against existing Silver data.
 
 ### Databricks Genie
 

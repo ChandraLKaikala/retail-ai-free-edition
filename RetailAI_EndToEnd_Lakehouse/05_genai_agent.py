@@ -55,6 +55,34 @@ print("Initializing GenAI & Agentic AI System...\n")
 # COMMAND ----------
 
 # DBTITLE 1,Knowledge Base Indexing
+# The source export includes routing, test questions, retrieval and tool SQL. If
+# notebook metadata is unavailable, execute the checks without caching a result.
+import hashlib
+import json
+from databricks.sdk import WorkspaceClient
+from databricks.sdk.service.workspace import ExportFormat
+
+run_signature = None
+try:
+    path = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
+    code = WorkspaceClient().workspace.export(path, format=ExportFormat.SOURCE).content
+    if not code:
+        raise ValueError("Empty notebook export")
+    input_tables = ("retail_bronze.knowledge_documents","retail_silver.fact_orders","retail_silver.dim_customers",
+                    "retail_ml.churn_predictions","retail_ml.anomaly_scores","retail_monitoring.anomaly_events",
+                    "retail_quality.quality_results","retail_gold.data_quality_kpi")
+    versions = {table:spark.sql(f"DESCRIBE HISTORY {CAT}.{table} LIMIT 1").first().version for table in input_tables}
+    last_input_run = spark.sql(f"SELECT max(end_time) FROM {CAT}.retail_monitoring.pipeline_runs WHERE notebook <> '05_genai_agent'").first()[0]
+    parts = [code,versions,str(last_input_run)]
+    run_signature = hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest()
+except Exception as exc:
+    print(f"Evaluation cache unavailable ({type(exc).__name__}); executing all cases")
+spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_genai.evaluation_manifest (signature STRING, completed_at TIMESTAMP) USING DELTA")
+output_tables = ("document_chunks","knowledge_documents","evaluation_results","agent_interactions")
+if run_signature and all(spark.catalog.tableExists(f"{CAT}.retail_genai.{table}") for table in output_tables):
+    cached = spark.sql(f"SELECT signature FROM {CAT}.retail_genai.evaluation_manifest ORDER BY completed_at DESC LIMIT 1").take(1)
+    if cached and cached[0].signature == run_signature:
+        dbutils.notebook.exit("Evaluation inputs unchanged")
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents AS
 SELECT doc_id AS document_id, title, doc_type AS document_type, topic,
@@ -130,17 +158,20 @@ class SQLTool:
 class RetrievalTool:
     """Lexical search without interpolating raw user text into SQL."""
     def search(self, query, top_k=5):
-        terms = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", str(query)) if len(t) > 3][:8]
+        stop = {"with","that","what","which","show","have","about","please","does","from","process","customer"}
+        terms = sorted({t for t in re.findall(r"[a-z0-9]+", str(query).lower()) if len(t)>2 and t not in stop})[:12]
+        if not terms:
+            return []
         df = spark.table(f"{CAT}.retail_genai.document_chunks")
-        if terms:
-            predicate = None
-            for t in terms:
-                term_pred = (F.lower(F.col("chunk_text")).contains(t) |
-                             F.lower(F.col("title")).contains(t) |
-                             F.lower(F.col("topic")).contains(t))
-                predicate = term_pred if predicate is None else (predicate | term_pred)
-            df = df.where(predicate)
-        return [r.asDict() for r in df.select("document_id","title","document_type","topic","chunk_text").limit(int(top_k)).collect()]
+        score = F.lit(0)
+        for column, weight in [("title",4),("topic",3),("chunk_text",1)]:
+            tokens = F.split(F.lower(F.coalesce(F.col(column),F.lit(""))), "[^a-z0-9]+")
+            for term in terms:
+                score += F.when(F.array_contains(tokens, term),weight).otherwise(0)
+        hits = (df.withColumn("score",score).where(F.col("score")>0)
+                .orderBy(F.desc("score"),"chunk_id").limit(max(1,min(int(top_k),20)))
+                .select("document_id","chunk_id","title","document_type","topic","chunk_text").collect())
+        return [r.asDict() for r in hits]
 
 class MetricTool:
     METRICS = {
@@ -255,7 +286,7 @@ class KnowledgeAgent:
     def handle(self, query):
         docs = TOOLS["retrieval"].search(query, top_k=3)
         if not docs: return f"No grounded document matched: '{query}'"
-        return "Grounded matches | " + " | ".join(f"[{x['document_id']}] {x['title']}: {x['chunk_text'][:180]}" for x in docs)
+        return "Grounded matches | " + " | ".join(f"[{x['chunk_id']}] {x['title']}: {x['chunk_text'][:180]}" for x in docs)
 class QualityAgent:
     name = "quality_agent"
     def handle(self, query):
@@ -351,9 +382,9 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_genai.agent_interactions IS 'Agent int
 interaction_rows_enhanced = []
 for row in interaction_rows:
     int_id, sess, q, agent, tool, resp, stat, lat, ts = row; route = agent; source_docs = ""
-    if tool == "knowledge" and "document" in resp.lower():
+    if tool == "knowledge":
         import re
-        doc_ids = re.findall(r'DOC\d{3}', resp); source_docs = ",".join(doc_ids) if doc_ids else ""
+        doc_ids = re.findall(r'\[([^\]]+)_\d+\]', resp); source_docs = ",".join(doc_ids) if doc_ids else ""
     interaction_rows_enhanced.append((int_id, sess, q, agent, tool, route, source_docs, resp, stat, lat, ts))
 spark.createDataFrame(interaction_rows_enhanced,["interaction_id","session_id","query","agent_name","tool_used","route","source_document_ids","response_summary","status","latency_ms","created_at"]) \
     .write.mode("append").format("delta").option("mergeSchema", "true").saveAsTable(f"{CAT}.retail_genai.agent_interactions")
@@ -393,3 +424,7 @@ _genai_duration = round((run_finished - _genai_start).total_seconds(), 2)
 run_df = spark.createDataFrame([(RUN_ID,'05_genai_agent','genai','SUCCEEDED',int(chunk_count),_genai_start,run_finished,_genai_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print("Pipeline monitoring row recorded.")
+
+if run_signature:
+    spark.sql(f"INSERT INTO {CAT}.retail_genai.evaluation_manifest VALUES (:signature,current_timestamp())",
+              args={"signature":run_signature})

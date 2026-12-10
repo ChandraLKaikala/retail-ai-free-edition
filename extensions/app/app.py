@@ -390,7 +390,7 @@ async function loadMetrics() {
       grid.innerHTML += card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct || 0) + '% of customers');
     }
     if (data.churn) {
-      grid.innerHTML += card('Snapshot Churn Classification', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' classified as churned');
+      grid.innerHTML += card('30-day inactivity risk', (data.churn.churn_rate_pct || 0) + '%', (data.churn.churn_count || 0) + ' predicted inactive');
     }
     if (data.segments) {
       grid.innerHTML += card('Segments', (data.segments.length || 0), 'customer groups identified');

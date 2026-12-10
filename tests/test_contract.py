@@ -200,8 +200,8 @@ def test_ml_training_uses_pinned_sdk_artifact_upload_environment():
         if env["environment_key"] == training["environment_key"]
     )
     dependencies = set(environment["dependencies"])
-    assert any(requirement.startswith("mlflow-skinny==") for requirement in dependencies)
-    assert any(requirement.startswith("databricks-sdk==") for requirement in dependencies)
+    assert "mlflow-skinny==2.22.4" in dependencies
+    assert "databricks-sdk==0.174.0" in dependencies
 
 
 def test_bundle_file_paths_resolve_like_the_validator():
@@ -715,10 +715,10 @@ def test_setup_preserves_pipeline_run_history():
     assert "CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs" not in setup
 
 
-def test_snapshot_churn_selection_does_not_read_test_partition():
+def test_temporal_churn_selection_does_not_read_test_partition():
     tree = ast.parse((NB_DIR / "04_ml_training.py").read_text(encoding="utf-8"))
     candidate_loop = next(
-        node for node in tree.body
+        node for node in ast.walk(tree)
         if isinstance(node, ast.For) and isinstance(node.iter, ast.Name)
         and node.iter.id == "models_to_compare"
     )
@@ -733,3 +733,32 @@ def test_snapshot_churn_selection_does_not_read_test_partition():
     ]
     assert len(held_out_evaluations) == 1
     assert held_out_evaluations[0].lineno > candidate_loop.end_lineno
+
+def test_temporal_inputs_and_model_lineage_are_bounded():
+    source = read_notebook("04_ml_training.py")
+    assert ".limit(sample_limit).toPandas()" in source and source.count(".toPandas()") == 1
+    assert "sample_limit = 4000" in source and "range(0, len(frame), 512)" in source
+    assert "(90, 60, 30)" in source and "d > :cutoff AND d <= date_add(:cutoff,30)" in source
+    assert 'release["churn_model"]["version"]' in source
+    assert 'release["churn_model"]["run_id"]' in source
+
+def test_registered_model_readback_precedes_release():
+    source = read_notebook("04_ml_training.py")
+    module = ast.parse(source)
+    verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
+    def run_verified(client):
+        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "registry": SimpleNamespace(search_model_versions=lambda name: []), "MlflowException": RuntimeError}
+        exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
+        return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
+    from types import SimpleNamespace
+    import pytest
+    pending = SimpleNamespace(register_model=lambda *args: SimpleNamespace(status="PENDING_REGISTRATION", version="3"))
+    with pytest.raises(RuntimeError, match="PENDING_REGISTRATION"):
+        run_verified(pending)
+    def missing_artifact(uri):
+        assert uri == "models:/demo.retail_ml.churn_model/4"
+        raise FileNotFoundError("model.pkl")
+    missing = SimpleNamespace(register_model=lambda *args: SimpleNamespace(status="READY", version="4"),
+                              sklearn=SimpleNamespace(load_model=missing_artifact))
+    with pytest.raises(FileNotFoundError, match="model.pkl"):
+        run_verified(missing)

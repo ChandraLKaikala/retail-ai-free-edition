@@ -133,7 +133,7 @@ LIMIT 20
 
 display(spark.sql(f"""
 SELECT d.product_id, p.product_name, p.category_name, p.price,
-  d.predicted_units, ROUND(d.stability_score*100,1) as stability_score_pct,
+  d.predicted_units, d.backtest_mae, d.backtest_days,
   ROUND(d.predicted_units * p.price, 2) as baseline_revenue_estimate
 FROM {CAT}.retail_ml.demand_forecast d
 JOIN {CAT}.retail_silver.dim_products p ON d.product_id = p.product_id
