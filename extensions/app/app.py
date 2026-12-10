@@ -35,6 +35,8 @@ def warehouse_id():
 
 def run_sql(sql):
     """Execute a predefined read-only SQL statement and return named rows."""
+    if sql not in APPROVED_QUERIES:
+        return [{"error": "Query is not approved."}]
     if not query_slots.acquire(timeout=5):
         return [{"error": "Retail query capacity is busy. Try again."}]
     try:
@@ -82,8 +84,7 @@ def metrics():
     return collect_metrics()
 
 
-def collect_metrics():
-    queries = {
+METRIC_QUERIES = {
         "revenue": f"""
             SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
                    SUM(total_orders) AS total_orders,
@@ -128,6 +129,10 @@ def collect_metrics():
             ORDER BY revenue DESC
         """,
     }
+
+
+def collect_metrics():
+    queries = METRIC_QUERIES
     single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn"}
     result = {}
     unavailable = []
@@ -240,6 +245,9 @@ QUERIES = {
         ORDER BY total_revenue DESC LIMIT 10
     """,
 }
+
+# Only these complete static statements may reach the service principal.
+APPROVED_QUERIES = frozenset(METRIC_QUERIES.values()) | frozenset(QUERIES.values())
 
 AGENT_DESCRIPTIONS = {
     "revenue": "Revenue & Sales Analytics",

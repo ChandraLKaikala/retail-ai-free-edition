@@ -21,3 +21,5 @@ Requests are limited to 16 KiB, with up to three warehouse queries per app proce
 The `/healthz` endpoint reports process liveness. Complete metrics responses are cached in process for 15 seconds under the app service identity. Partial or failed results are not cached. SQL requests time out after 50 seconds.
 
 Null numeric values display as unavailable rather than zero. When model scores are available, the dashboard shows their latest source timestamp.
+
+The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL.

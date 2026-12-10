@@ -47,6 +47,25 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     app = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(app)
 
+    calls = []
+    response = types.SimpleNamespace(
+        status=types.SimpleNamespace(state="SUCCEEDED"),
+        manifest=types.SimpleNamespace(schema=types.SimpleNamespace(columns=[types.SimpleNamespace(name="value")])),
+        result=types.SimpleNamespace(data_array=[["ok"]]),
+    )
+    def execute_statement(**kwargs):
+        calls.append(kwargs["statement"])
+        return response
+    app.w = types.SimpleNamespace(statement_execution=types.SimpleNamespace(execute_statement=execute_statement))
+    monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
+    assert app.run_sql("SELECT * FROM private.secret") == [{"error": "Query is not approved."}]
+    assert calls == []
+    approved = app.QUERIES["quality"]
+    assert app.run_sql(approved) == [{"value": "ok"}]
+    assert calls == [approved]
+    assert app.run_sql(approved + "; DELETE FROM private.secret") == [{"error": "Query is not approved."}]
+    assert calls == [approved]
+
     def query(statement):
         if "GROUPING SETS" in statement:
             return [{"is_total":"1","scoring_run_id":"generation","churn_count":0,"churn_rate_pct":0,"customers":1,
