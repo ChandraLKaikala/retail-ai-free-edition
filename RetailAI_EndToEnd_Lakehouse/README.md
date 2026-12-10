@@ -91,7 +91,7 @@ Do **not** execute `06B_lakeflow_pipeline_source.py` as a normal notebook. It im
 
 `01_bronze_ingestion.py` creates a deterministic synthetic retail dataset covering customers, products, orders, order items, payments, shipments, returns, inventory, reviews, and other retail domains.
 
-The generator is designed to maintain business consistency such as valid order/customer relationships, coherent payment states, realistic returns, inventory constraints, and purchase-linked reviews.
+The generator is designed to maintain valid order/customer relationships, coherent payment states, realistic returns, inventory constraints, and purchase-linked reviews. Setup creates the notebook run audit table only when absent, preserving prior run records.
 
 ### Silver — Curated Data
 
@@ -126,7 +126,7 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
-Document chunking for the agent's knowledge retrieval uses **~500-word chunks** — small enough to keep retrieved context focused and within token limits, large enough to preserve a complete idea per chunk.
+The agent's lexical retrieval splits documents into windows of up to 500 words.
 
 `AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge.
 
@@ -156,7 +156,7 @@ The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/da
 
 ### Runtime Validation
 
-`07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, referential and financial consistency, data-quality execution, ML coverage, GenAI evaluation, streaming output, and the governed Unity Catalog volume.
+`07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, referential and financial consistency, data-quality execution, ML coverage, GenAI evaluation, streaming output, and the governed Unity Catalog volume. Check `retail_monitoring.validation_results_latest` and `validation_results_history` for individual outcomes. Failures in the `core` or `objects` categories fail the job task. Other failures are logged and can coexist with a successful job status.
 
 ## Databricks Free Edition Design
 
