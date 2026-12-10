@@ -1304,3 +1304,21 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_expanded_fixture_rejects_ambiguous_revision_and_catalog():
+    import importlib.util
+    from datetime import date, datetime
+    spec = importlib.util.spec_from_file_location("expanded_parameters", NB_DIR / "retail_demo_scenarios.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for revision in (True, 1.0, "1", 3):
+        with pytest.raises(ValueError):
+            module.expanded_v1(date(2026, 12, 1), revision)
+    for day in (date.min, datetime(2026, 12, 1), "2026-12-01"):
+        with pytest.raises(ValueError):
+            module.expanded_v1(day)
+    for catalog in ("retail_demo_", "retail_demo_bad-name", "workspace"):
+        with pytest.raises(ValueError):
+            module.require_isolated_scenario(catalog, "2026-12-01", False)
+    module.require_isolated_scenario("retail_demo_test", "2026-12-01", False)
