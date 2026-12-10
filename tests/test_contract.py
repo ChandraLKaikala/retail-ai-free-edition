@@ -1176,6 +1176,24 @@ def test_financial_check_distinguishes_failed_attempts_from_settled_payments():
         assert {row[0] for row in database.execute(query)} == {"absent", "duplicate", "null", "mismatch"}
 
 
+def test_expanded_fixture_rejects_ambiguous_revision_and_catalog():
+    import importlib.util
+    from datetime import date, datetime
+    spec = importlib.util.spec_from_file_location("expanded_parameters", NB_DIR / "retail_demo_scenarios.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for revision in (True, 1.0, "1", 3):
+        with pytest.raises(ValueError):
+            module.expanded_v1(date(2026, 12, 1), revision)
+    for day in (date.min, datetime(2026, 12, 1), "2026-12-01"):
+        with pytest.raises(ValueError):
+            module.expanded_v1(day)
+    for catalog in ("retail_demo_", "retail_demo_bad-name", "workspace"):
+        with pytest.raises(ValueError):
+            module.require_isolated_scenario(catalog, "2026-12-01", False)
+    module.require_isolated_scenario("retail_demo_test", "2026-12-01", False)
+
+
 def test_expanded_scenario_isolated_and_replays_exact_business_rows():
     from datetime import date
     import runpy

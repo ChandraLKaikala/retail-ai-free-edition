@@ -71,6 +71,8 @@ For capacity review, ingestion and publication manifests are recovery records, p
 
 ### Expanded scenarios in an isolated catalog
 
+Expanded fixture generation requires a complete `retail_demo_*` catalog identifier, an explicit business date, and disabled catch-up. The generator accepts only integer revisions 1 or 2.
+
 Use a writable Unity Catalog whose name begins with `retail_demo_`. Run setup, then run Bronze with `scenario_profile=expanded_v1`, an explicit UTC `business_date` after September 22, 2026, and `catch_up=false`. Revision 1 adds three orders, five line items, three payments, one approved late return, and one synthetic record each for customer and product. The cancelled order has a refunded payment and the returned order belongs to the previous order date. This profile leaves the scheduled `workspace` scope and its temporal coverage untouched.
 
 To exercise an incremental customer and product correction, rerun that exact isolated batch with `reconcile_batch=true` and `scenario_revision=2`, then rerun Silver/Gold and data quality. The profile keeps business keys and historical order prices stable while revising the synthetic customer and product attributes. Replays use the same record IDs and expected counts. A stored revision cannot be replaced without explicit reconciliation.
