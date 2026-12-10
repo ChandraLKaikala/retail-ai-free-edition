@@ -152,7 +152,7 @@ The agent ranks chunks of up to 500 words by whole-token matches weighted toward
 
 `06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
-This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Re-run the notebook to simulate the next batch of events.
+This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Identical event-ID replays are deduplicated; differing payloads with the same ID (within a microbatch or against retained Bronze) fail before serving writes and retain failed-attempt evidence. Investigate the original landing source and do not reset the checkpoint to bypass an identity conflict. For affected orders, Silver uses the latest event across retained Bronze, breaking timestamp ties by descending event ID, rather than selecting winners from the incoming microbatch alone. This also enables recovery when a previously committed equal-time winner differs from a legacy Silver row. Re-run the notebook to simulate the next batch of events.
 
 ### Lakeflow Pipeline
 

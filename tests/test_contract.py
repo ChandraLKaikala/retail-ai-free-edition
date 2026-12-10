@@ -914,6 +914,7 @@ def test_stream_recovers_after_partial_table_write(failure_table):
 
     source = ast.parse(read_notebook("06_realtime_streaming.py"))
     processor = next(node for node in source.body if getattr(node, "name", "") == "process_microbatch")
+    identity = next(node for node in source.body if getattr(node, "name", "") == "verify_event_id_contract")
     frame = MagicMock()
     for operation in ("withColumn", "drop", "dropDuplicates", "where", "select"):
         getattr(frame, operation).return_value = frame
@@ -928,7 +929,7 @@ def test_stream_recovers_after_partial_table_write(failure_table):
         "classify_event_rows": lambda batch: batch,
         "write_metrics": lambda session, batch, counts, *args: metrics.append((dict(counts), args[-2])),
     }
-    exec(compile(ast.Module(body=[processor], type_ignores=[]), "stream_replay", "exec"), scope)
+    exec(compile(ast.Module(body=[identity, processor], type_ignores=[]), "stream_replay", "exec"), scope)
 
     committed = False
     failed = False
@@ -936,7 +937,9 @@ def test_stream_recovers_after_partial_table_write(failure_table):
     def execute(query, **kwargs):
         nonlocal committed, failed
         result = MagicMock()
-        if "existing, COUNT_IF" in query:
+        if "HAVING COUNT(DISTINCT STRUCT" in query or "HAVING COUNT(*) > 1 OR COUNT_IF" in query:
+            result.first.return_value = None
+        elif "existing, COUNT_IF" in query:
             result.first.return_value = SimpleNamespace(existing=int(committed), recovered=int(committed))
         elif "MERGE INTO workspace.retail_bronze" in query:
             result.first.return_value = {"num_inserted_rows": int(not committed)}
@@ -1157,3 +1160,28 @@ def test_new_release_metadata_distinguishes_incumbent_gate_and_final():
     assert '"incumbent_gate_metrics": incumbent_scores' in metadata
     assert '"incumbent_final_metrics": report["incumbent_final_metrics"]' in metadata
     assert "incumbent_test_metrics" not in metadata
+
+def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
+    from types import SimpleNamespace
+    source = ast.parse(read_notebook("06_realtime_streaming.py"))
+    helper = next(node for node in source.body if getattr(node, "name", "") == "verify_event_id_contract")
+    scope = {"CAT": "workspace"}
+    exec(compile(ast.Module(body=[helper], type_ignores=[]), "<identity>", "exec"), scope)
+    check = scope["verify_event_id_contract"]
+    for results in (({"event_id": "x"},), (None, {"event_id": "x"})):
+        calls = []
+        iterator = iter(results)
+        def sql(query):
+            calls.append(query)
+            return SimpleNamespace(first=lambda: next(iterator))
+        with pytest.raises(RuntimeError, match="streaming publication blocked"):
+            check(SimpleNamespace(sql=sql))
+        assert len(calls) == len(results)
+        assert all("MERGE" not in query for query in calls)
+    calls = []
+    check(SimpleNamespace(sql=lambda q: calls.append(q) or SimpleNamespace(first=lambda: None)))
+    assert len(calls) == 2
+    notebook = read_notebook("06_realtime_streaming.py")
+    assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
+    assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
+    assert "s.event_time = t.event_time AND NOT" in notebook
