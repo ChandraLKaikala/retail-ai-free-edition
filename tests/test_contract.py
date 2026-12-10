@@ -845,6 +845,13 @@ def test_stream_run_log_uses_committed_rows():
     assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
 
+def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
+    source = (ROOT / "scripts/review_ml_retention.py").read_text()
+    assert "AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history" in source
+    assert "SELECT model_run_id FROM {ml}.scoring_feature_profiles" in source
+    assert "if index >= 500:" in source
+
+
 def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
     import runpy
     from types import SimpleNamespace
@@ -1304,10 +1311,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
-    source = (ROOT / "scripts/review_ml_retention.py").read_text()
-    assert "AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history" in source
-    assert "SELECT model_run_id FROM {ml}.scoring_feature_profiles" in source
-    assert "if index >= 500:" in source
