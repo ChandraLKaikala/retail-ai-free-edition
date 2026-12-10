@@ -53,6 +53,8 @@ def check_compatibility(config):
 
     compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
+        if f"jobs.{key}" in PROTECTED_RESOURCES:
+            check_job_timeouts(job, job, f"jobs.{key}")
         tasks = job["tasks"]
         loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
@@ -116,6 +118,36 @@ def databricks_get(kind, identity):
     return json.loads(result.stdout)
 
 
+def check_job_timeouts(live, expected, resource):
+    def positive_timeout(settings):
+        value = settings.get("timeout_seconds")
+        return type(value) is int and value > 0
+    if (not positive_timeout(expected) or not positive_timeout(live)
+            or live["timeout_seconds"] != expected["timeout_seconds"]):
+        sys.exit(f"Invalid or changed job timeout: {resource}")
+    def task_map(settings):
+        tasks = settings.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            sys.exit(f"Missing task timeout metadata: {resource}")
+        result = {}
+        for task in tasks:
+            key = task.get("task_key")
+            if (not isinstance(key, str) or not key.strip() or key in result
+                    or not positive_timeout(task) or type(task.get("retry_on_timeout", False)) is not bool):
+                sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
+            result[key] = task
+        return result
+    planned, actual = task_map(expected), task_map(live)
+    if set(planned) != set(actual):
+        sys.exit(f"Live task timeout set differs from the deployment target: {resource}")
+    for key, task in planned.items():
+        observed = actual[key]
+        if observed["timeout_seconds"] != task["timeout_seconds"]:
+            sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
+        if observed.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
+            sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
+
+
 def smoke_check(summary, config):
     resources = summary["resources"]
     for resource, (_, identity) in PROTECTED_RESOURCES.items():
@@ -124,6 +156,7 @@ def smoke_check(summary, config):
             sys.exit(f"Post-deployment bundle binding changed: {resource}")
         if kind == "jobs":
             live = databricks_get(kind, identity)
+            check_job_timeouts(live["settings"], config["resources"]["jobs"][key], resource)
             live_schedule = live["settings"].get("schedule", {})
             target_schedule = config["resources"]["jobs"][key]["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")

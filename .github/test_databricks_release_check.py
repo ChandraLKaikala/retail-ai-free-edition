@@ -13,6 +13,7 @@ from databricks_release_check import (
     check_authentication,
     check_compatibility,
     check_plan,
+    check_job_timeouts,
 )
 
 
@@ -108,6 +109,24 @@ class FreeEditionTests(unittest.TestCase):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
             check_compatibility({"resources": self.resources})
+
+
+class ExactTimeoutTests(unittest.TestCase):
+    def test_exact_positive_timeout_and_task_set_required(self):
+        planned = {"timeout_seconds": 3600, "tasks": [{"task_key": "work", "timeout_seconds": 900}]}
+        check_job_timeouts(planned, copy.deepcopy(planned), "jobs.example")
+        for observed in (
+            {**planned, "timeout_seconds": 0}, {**planned, "timeout_seconds": True},
+            {**planned, "tasks": []},
+            {**planned, "tasks": planned["tasks"] * 2},
+            {**planned, "tasks": planned["tasks"] + [{"task_key": "extra", "timeout_seconds": 900}]},
+            {**planned, "tasks": [{"task_key": "work", "timeout_seconds": 0}]},
+            {**planned, "tasks": [{"task_key": "work", "timeout_seconds": 900, "retry_on_timeout": True}]},
+        ):
+            with self.subTest(observed=observed), self.assertRaisesRegex(SystemExit, "timeout"):
+                check_job_timeouts(observed, planned, "jobs.example")
+        with self.assertRaisesRegex(SystemExit, "timeout"):
+            check_job_timeouts({**planned, "timeout_seconds": 0}, {**planned, "timeout_seconds": 0}, "jobs.example")
 
 
 class AuthenticationTests(unittest.TestCase):

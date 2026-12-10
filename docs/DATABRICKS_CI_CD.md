@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The protected job must declare a positive job deadline and a positive deadline for every unique task. The resolved target is checked before planning; the live readback must have exactly the planned task keys, deadlines and timeout-retry flags. Added, duplicate, missing, or unbounded tasks cannot pass the readback.
