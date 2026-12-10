@@ -39,7 +39,7 @@ def processed_landing_files(committed_offset, log_names, read_log):
     required = []
     if last_compaction >= 0:
         required.append(compacted[last_compaction])
-    if committed_offset - last_compaction > 10000:
+    if len(required) + committed_offset - last_compaction > 10000:
         raise ValueError("Checkpoint inspection exceeds the bounded source-log budget.")
     for offset in range(last_compaction + 1, committed_offset + 1):
         if offset not in numeric:
