@@ -32,3 +32,31 @@ def test_genai_explicit_revision_and_total_budget():
     assert 'dbutils.widgets.get("deployed_source_revision")' in source
     assert "getContext().notebookPath()" not in source
     assert "documents.corpus_characters > 10_000_000" in source
+
+def test_model_recovery_paginates_and_bounds_before_registration():
+    import ast
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import pytest
+    source = (NB / "04_ml_training.py").read_text()
+    fn = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "verified_version")
+    class Page(list):
+        def __init__(self, rows, token):
+            super().__init__(rows)
+            self.token = token
+    version = SimpleNamespace(name="demo.retail_ml.churn_model", version="1", run_id="abc", status="READY")
+    registry = Mock()
+    registry.search_model_versions.side_effect = [Page([version], "next"), Page([], "next")]
+    mlflow = Mock()
+    scope = {"registry": registry, "mlflow": mlflow, "ML": "demo.retail_ml", "MlflowException": RuntimeError}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<registry>", "exec"), scope)
+    with pytest.raises(RuntimeError, match="pagination token"):
+        scope["verified_version"]("churn_model", "runs:/abc/model", [1])
+    mlflow.register_model.assert_not_called()
+    assert registry.search_model_versions.call_args_list[1].kwargs["page_token"] == "next"
+
+def test_stream_missing_dates_are_limited_before_driver_collection():
+    source = (NB / "06_realtime_streaming.py").read_text()
+    assert "LEFT ANTI JOIN landed" in source
+    assert "ORDER BY business_date LIMIT 7" in source
+    assert "dbutils.fs.ls(INPUT_PATH)" not in source

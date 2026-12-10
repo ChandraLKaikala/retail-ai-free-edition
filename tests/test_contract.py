@@ -870,7 +870,7 @@ def test_registered_model_readback_precedes_release():
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace

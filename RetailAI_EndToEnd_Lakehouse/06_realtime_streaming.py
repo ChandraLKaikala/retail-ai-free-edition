@@ -142,23 +142,38 @@ print("Real-time target tables ready.")
 # COMMAND ----------
 
 dbutils.fs.mkdirs(INPUT_PATH)
-existing_files = {file.name for file in dbutils.fs.ls(INPUT_PATH)}
 landing_tokens = [RUN_TOKEN]
 recover = dbutils.widgets.get("recover_missing_dates") == "true"
 if recover:
     through = date.fromisoformat(RUN_TOKEN)
+    # File metadata stays in Spark; only the seven missing dates reach the driver.
     published = spark.sql(f"""
-    SELECT business_date FROM {CAT}.retail_monitoring.ingestion_manifest
-    WHERE status = 'CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
-    ORDER BY business_date
+    WITH landed AS (
+      SELECT DISTINCT regexp_extract(path, '[^/]+$', 0) AS filename
+      FROM read_files('{INPUT_PATH}/', format => 'binaryFile')
+    ), eligible AS (
+      SELECT DISTINCT business_date
+      FROM {CAT}.retail_monitoring.ingestion_manifest
+      WHERE status = 'CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
+        AND business_date <= :through
+    )
+    SELECT business_date FROM eligible e LEFT ANTI JOIN landed l
+      ON l.filename = concat('orders_', cast(e.business_date AS STRING), '.json')
+    ORDER BY business_date LIMIT 7
     """, args={"through": through}).collect()
-    landing_tokens = [row.business_date.isoformat() for row in published
-                      if f"orders_{row.business_date.isoformat()}.json" not in existing_files][:7]
+    landing_tokens = [row.business_date.isoformat() for row in published]
     print(f"Scheduled landing recovery through {through}: {landing_tokens}")
 
 def land_events(batch_token):
     landing_file = f"orders_{batch_token}.json"
-    if landing_file in existing_files:
+    # A direct file check avoids materializing a directory inventory. Only an
+    # explicit missing-file error permits creation; permission failures propagate.
+    try:
+        dbutils.fs.head(f"{INPUT_PATH}/{landing_file}", 1)
+    except Exception as error:
+        if not any(marker in str(error) for marker in ("FileNotFoundException", "PATH_NOT_FOUND", "RESOURCE_DOES_NOT_EXIST")):
+            raise
+    else:
         print(f"Reusing previously landed batch {batch_token}")
         return
     event_time = datetime.now(timezone.utc)

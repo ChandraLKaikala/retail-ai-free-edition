@@ -171,12 +171,36 @@ def verified_version(name, uri, example):
     run_id = uri.split("/")[1]
     # UC can finish registration before the client receives its acknowledgement.
     # An interrupted release reuses the exact version for the original training run.
-    try:
-        existing = registry.search_model_versions(f"name = '{full_name}'")
-    except MlflowException as exc:
-        if exc.error_code != "RESOURCE_DOES_NOT_EXIST":
-            raise
-        existing = []
+    existing = []
+    token = None
+    seen_tokens = set()
+    seen_versions = set()
+    for page_number in range(100):
+        try:
+            page = registry.search_model_versions(
+                f"name = '{full_name}'", max_results=100, page_token=token)
+        except MlflowException as exc:
+            if exc.error_code != "RESOURCE_DOES_NOT_EXIST" or page_number:
+                raise
+            break
+        if len(page) > 100:
+            raise RuntimeError("Registry returned an oversized recovery page")
+        for item in page:
+            identity = str(item.version)
+            if (item.name != full_name or not identity.isascii()
+                    or not identity.isdecimal() or int(identity) < 1
+                    or identity in seen_versions):
+                raise RuntimeError("Registry returned invalid or duplicate version identity")
+            seen_versions.add(identity)
+            existing.append(item)
+        token = getattr(page, "token", None)
+        if token is None:
+            break
+        if not isinstance(token, str) or not token or token in seen_tokens:
+            raise RuntimeError("Registry returned an invalid or repeated pagination token")
+        seen_tokens.add(token)
+    else:
+        raise RuntimeError("Registry recovery exceeded its bounded pagination budget")
     matches = sorted((v for v in existing if v.run_id == run_id), key=lambda v: int(v.version))
     usable = [v for v in matches if v.status=="READY"] or [v for v in matches if v.status=="PENDING_REGISTRATION"]
     if len(matches)>=2 and not usable:
