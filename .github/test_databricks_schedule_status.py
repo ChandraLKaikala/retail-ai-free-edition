@@ -1,0 +1,66 @@
+"""Check schedule reporting without yielding to unrelated manual successes."""
+
+from datetime import datetime, timedelta, timezone
+import unittest
+
+from databricks_schedule_status import latest_daily_tick, summarize
+
+
+UTC = timezone.utc
+
+
+def fake_run(run_id, when, trigger="PERIODIC", state="TERMINATED", result="SUCCESS"):
+    return {
+        "run_id": run_id,
+        "start_time": int(when.timestamp() * 1000),
+        "trigger": trigger,
+        "state": {"life_cycle_state": state, "result_state": result},
+    }
+
+
+class ScheduleStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.tick = datetime(2026, 12, 10, 2, tzinfo=UTC)
+        self.now = self.tick + timedelta(hours=3)
+        self.schedule = {"quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC", "pause_status": "UNPAUSED"}
+
+    def test_pause_and_missing_schedule_do_not_claim_a_missed_run(self):
+        self.assertEqual(summarize({**self.schedule, "pause_status": "PAUSED"}, [], self.now)["status"], "PAUSED")
+        self.assertEqual(summarize({}, [], self.now)["status"], "SCHEDULE_NOT_EVALUATED")
+
+    def test_only_manual_success_and_grace_window(self):
+        manual = [fake_run(99, self.tick, trigger="ONE_TIME")]
+        self.assertEqual(summarize(self.schedule, manual, self.now)["status"], "NO_SCHEDULED_RUN_OBSERVED")
+        early = self.tick + timedelta(minutes=30)
+        self.assertEqual(summarize(self.schedule, manual, early)["status"], "AWAITING_SCHEDULED_RUN")
+
+    def test_scheduled_failure_is_retained_when_a_later_scheduled_run_succeeds(self):
+        fail = fake_run(100, self.tick, result="FAILED")
+        manual = fake_run(101, self.tick + timedelta(minutes=5), trigger="ONE_TIME")
+        result = summarize(self.schedule, [manual, fail], self.now)
+        self.assertEqual(result["status"], "UNSUCCESSFUL")
+        self.assertEqual(result["latest_success"]["run_id"], 101)
+        retry = fake_run(102, self.tick + timedelta(minutes=10))
+        recovered = summarize(self.schedule, [retry, manual, fail], self.now)
+        self.assertEqual(recovered["status"], "LATER_SCHEDULED_SUCCESS")
+        self.assertEqual(recovered["last_failure"]["run_id"], 100)
+
+    def test_active_periodic_run_and_history_limit(self):
+        active = fake_run(21, self.tick, state="RUNNING", result=None)
+        self.assertEqual(summarize(self.schedule, [active], self.now)["status"], "IN_PROGRESS")
+        manuals = [fake_run(1, self.tick + timedelta(minutes=5), trigger="ONE_TIME")]
+        self.assertEqual(summarize(self.schedule, manuals, self.now, history_limit=1)["status"],
+                         "HISTORY_LIMIT_REACHED")
+
+    def test_date_rollover_and_dst_in_schedule_timezone(self):
+        schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}
+        self.assertEqual(latest_daily_tick(schedule, datetime(2026, 3, 9, 5, 1, tzinfo=UTC)),
+                         datetime(2026, 3, 9, 5, 0, tzinfo=UTC))
+        self.assertEqual(latest_daily_tick(schedule, datetime(2026, 3, 9, 4, 59, tzinfo=UTC)),
+                         datetime(2026, 3, 8, 6, 0, tzinfo=UTC))
+        exotic = {**schedule, "quartz_cron_expression": "0 30 2 * * ?"}
+        self.assertIsNone(latest_daily_tick(exotic, datetime(2026, 3, 8, 15, tzinfo=UTC)))
+
+
+if __name__ == "__main__":
+    unittest.main()
