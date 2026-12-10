@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "f3f0f98701a24f888f8eb52468252934",
+        "question": [
+          "How much revenue did each channel generate?"
+        ]
+      },
+      {
+        "id": "e44f8ef5f6c745f68ce7d0cad08b5c07",
+        "question": [
+          "What is the latest data quality pass rate?"
+        ]
+      },
+      {
+        "id": "738dce18cf3240edb470efac2128f2ad",
+        "question": [
+          "What anomaly rate did the latest scoring run report?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "workspace.retail_gold.anomaly_kpi"
+      },
+      {
+        "identifier": "workspace.retail_gold.daily_sales_summary"
+      },
+      {
+        "identifier": "workspace.retail_gold.data_quality_kpi"
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "242524612dcb4cc5bf37eabbd9765be2",
+        "content": [
+          "Use the curated Gold tables for aggregate sales, quality, and anomaly reporting. The data are synthetic. Treat model anomalies as flags for review. Use the latest report date for current quality and anomaly questions. Ask for clarification when a period is ambiguous."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "d396d634f6f5443a8ca3d010d30c7043",
+        "question": [
+          "How much revenue did each channel generate?"
+        ],
+        "sql": [
+          "SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue FROM workspace.retail_gold.daily_sales_summary GROUP BY channel ORDER BY revenue DESC"
+        ]
+      },
+      {
+        "id": "0481d802a81344e6ad8ddf7a51aaf4d3",
+        "question": [
+          "What is the latest data quality pass rate?"
+        ],
+        "sql": [
+          "SELECT report_date, overall_pass_rate_pct, total_rules, total_failed FROM workspace.retail_gold.data_quality_kpi ORDER BY report_date DESC LIMIT 1"
+        ]
+      },
+      {
+        "id": "78a5dc16afef4e7a9e7916d0b2fa1fd9",
+        "question": [
+          "What anomaly rate did the latest scoring run report?"
+        ],
+        "sql": [
+          "SELECT report_date, total_scored, anomaly_count, anomaly_rate_pct FROM workspace.retail_gold.anomaly_kpi ORDER BY report_date DESC LIMIT 1"
+        ]
+      }
+    ]
+  }
+}
