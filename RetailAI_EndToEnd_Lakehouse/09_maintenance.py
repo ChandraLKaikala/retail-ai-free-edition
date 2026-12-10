@@ -49,7 +49,7 @@ from retail_stream_policy import committed_source_offset, landing_backlog, proce
 
 dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
-dbutils.widgets.dropdown("verified_consumer_retention", "false", ["false", "true"], "Consumer recovery window verified")
+dbutils.widgets.dropdown("verified_consumer_retention", "false", ["false", "true"], "Operator confirms consumer recovery window")
 consumer_retention_verified = dbutils.widgets.get("verified_consumer_retention") == "true"
 mode = dbutils.widgets.get("maintenance_mode")
 report_row_counts = dbutils.widgets.get("report_row_counts") == "true"
@@ -130,7 +130,7 @@ def maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible,
         spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
         actions.append("VACUUM")
     else:
-        print(f"{table_fqn}: VACUUM skipped; consumer recovery window not verified")
+        print(f"{table_fqn}: VACUUM skipped; operator confirmation missing")
     return actions
 
 

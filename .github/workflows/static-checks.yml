@@ -53,7 +53,7 @@ jobs:
       - name: Guard — required test dependencies must import (no silent skips)
         run: python -c "import pytest, yaml; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
-        run: python -m pytest tests/test_contract.py tests/test_serverless_compatibility.py tests/test_app_rendering.py tests/test_maintenance_retention_gate.py -q
+        run: python -m pytest -q
 
   deploy-databricks:
     name: ${{ inputs.operation == 'status' && 'Read Databricks schedule status' || 'Deploy Databricks jobs and pipelines' }}
