@@ -44,14 +44,15 @@ registry = mlflow.MlflowClient(registry_uri="databricks-uc")
 ML = f"{CAT}.retail_ml"
 OPS = f"{CAT}.retail_monitoring"
 FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
+CHURN_FEAT = FEAT + ["tenure_days"]
 started = datetime.now(timezone.utc)
 RUN_ID = uuid.uuid4().hex
 dbutils.widgets.dropdown("run_mode","production",["production","evaluate_only"])
 evaluation_only = dbutils.widgets.get("run_mode") == "evaluate_only"
 sample_limit = 4000
 TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
-                "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-v1",
-                "transformation_version":"curated-coverage-v2","features":FEAT,
+                "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-tenure-v2",
+                "transformation_version":"curated-coverage-v2","features":CHURN_FEAT,"split":"signed-hash-cohorts-v1",
                 "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
                 "anomaly_contamination":.05}
 def published_input():
@@ -83,22 +84,29 @@ def features(cutoff, labelled=False):
         SELECT customer_id, to_date(order_date) AS d FROM ml_input_fact_orders
         WHERE order_date BETWEEN date_sub(:cutoff,89) AND date_add(:cutoff,:lookahead)
       ), customers AS (
-        SELECT DISTINCT customer_id FROM ml_input_dim_customers
-        WHERE to_date(registration_date) <= :cutoff
+        SELECT customer_id, MIN(to_date(registration_date)) AS registered FROM ml_input_dim_customers
+        WHERE to_date(registration_date) <= :cutoff GROUP BY customer_id
       )
       SELECT c.customer_id, COUNT_IF(d <= :cutoff) AS orders_90d,
         COUNT(DISTINCT IF(d <= :cutoff,d,NULL)) AS active_days_90d,
         COALESCE(datediff(:cutoff, MAX(IF(d <= :cutoff,d,NULL))),90) AS recency_days,
-        COUNT_IF(d BETWEEN date_sub(:cutoff,29) AND :cutoff) AS orders_30d {future_label}
+        COUNT_IF(d BETWEEN date_sub(:cutoff,29) AND :cutoff) AS orders_30d,
+        datediff(:cutoff,MIN(c.registered)) AS tenure_days {future_label}
       FROM customers c LEFT JOIN orders o ON c.customer_id=o.customer_id GROUP BY c.customer_id
     """, args={"cutoff": cutoff, "lookahead": 30 if labelled else 0})
 
-def sample(cutoff):
-    return (features(cutoff, labelled=True).orderBy(F.xxhash64("customer_id"), "customer_id")
+def sample(cutoff, split):
+    customer_hash = F.xxhash64("customer_id")
+    bucket = F.pmod(F.xxhash64("customer_id", F.lit("retail-holdout-v1")), F.lit(2))
+    if split in ("train", "validation"):
+        include = customer_hash < 0
+    else:
+        include = (customer_hash >= 0) & (bucket == {"gate":0, "final":1}[split])
+    return (features(cutoff, labelled=True).where(include).orderBy(F.xxhash64("customer_id"), "customer_id")
             .limit(sample_limit).toPandas())
 
 def churn_metrics(model, frame):
-    probs = model.predict_proba(frame[FEAT])[:, 1]
+    probs = model.predict_proba(frame[list(model.feature_names_in_)])[:, 1]
     predicted = probs >= .5
     tn,fp,fn,tp = confusion_matrix(frame.churn_label,predicted,labels=[0,1]).ravel()
     return {"precision":float(precision_score(frame.churn_label,predicted,zero_division=0)),
@@ -115,6 +123,8 @@ def validate_candidate(candidate, prevalence, incumbent=None):
         raise ValueError("Nonfinite held-out metrics")
     if candidate["pr_auc"] <= prevalence or candidate["f1"] <= 0:
         raise ValueError("Candidate failed the held-out prevalence/positive detection gate")
+    if candidate["balanced_accuracy"] <= .5 or min(candidate["tp"],candidate["tn"]) <= 0:
+        raise ValueError("Candidate failed held-out two-class detection")
     if incumbent and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
@@ -195,20 +205,22 @@ def verified_version(name, uri, example):
     return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
 def train_release(as_of, previous, report_only=False):
-    train, validation, gate, test = [sample(as_of - timedelta(days=offset)) for offset in TRAIN_CONFIG["cutoffs_days"]]
+    splits = dict(zip(("train","validation","gate","final"), TRAIN_CONFIG["cutoffs_days"]))
+    train, validation, gate = [sample(as_of - timedelta(days=splits[name]),name)
+                               for name in ("train","validation","gate")]
     if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, gate)):
         raise ValueError("Temporal evaluation requires both classes in each window")
     models_to_compare = [
-        make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", random_state=TRAIN_CONFIG["seed"])),
-        RandomForestClassifier(n_estimators=TRAIN_CONFIG["forest_trees"], max_depth=TRAIN_CONFIG["forest_depth"], class_weight="balanced", random_state=TRAIN_CONFIG["seed"]),
+        make_pipeline(StandardScaler(), LogisticRegression( random_state=TRAIN_CONFIG["seed"])),
+        RandomForestClassifier(n_estimators=TRAIN_CONFIG["forest_trees"], max_depth=TRAIN_CONFIG["forest_depth"], min_samples_leaf=25, random_state=TRAIN_CONFIG["seed"]),
     ]
     candidates = []
     for model in models_to_compare:
-        model.fit(train[FEAT], train.churn_label)
+        model.fit(train[CHURN_FEAT], train.churn_label)
         candidates.append((churn_metrics(model, validation)["f1"], model))
     churn = max(candidates, key=lambda result: result[0])[1]
     development = pd.concat([train, validation], ignore_index=True)
-    churn.fit(development[FEAT], development.churn_label)
+    # Freeze the validation-selected fit before loading either holdout.
     gate_metrics = churn_metrics(churn, gate)
     prevalence = float(gate.churn_label.mean())
     incumbent_scores = None
@@ -223,6 +235,7 @@ def train_release(as_of, previous, report_only=False):
             raise
         gate_reason = str(error)
     # The gate decision is frozen before the final window is evaluated.
+    test = sample(as_of - timedelta(days=splits["final"]),"final")
     metrics = churn_metrics(churn, test)
     cohorts = {}
     for key,group in test.groupby(pd.cut(test.orders_90d,[-1,0,3,float("inf")],labels=["inactive","light","frequent"]),observed=True):
@@ -242,7 +255,8 @@ def train_release(as_of, previous, report_only=False):
                   "gate_passed":gate_reason is None,"gate_reason":gate_reason,"gate_prevalence":prevalence,
                   "gate_metrics":gate_metrics,"incumbent_gate_metrics":incumbent_scores,
                   "incumbent_version":previous["churn_model"]["version"] if previous else None,
-                  "final_metrics":metrics,"final_cohorts":cohorts}
+                  "final_metrics":metrics,"final_cohorts":cohorts,
+                  "incumbent_final_metrics":churn_metrics(incumbent,test) if previous else None}
         mlflow.log_dict(report,"evaluation/report.json")
         mlflow.log_params({"label":"no_order_next_30d","as_of":str(as_of),"mode":report["mode"],
                            "configuration_digest":CONFIG_DIGEST,**{k+"_cutoff":v for k,v in cutoffs.items()}})
@@ -260,9 +274,9 @@ def train_release(as_of, previous, report_only=False):
         anomaly = make_pipeline(StandardScaler(),IsolationForest(contamination=TRAIN_CONFIG["anomaly_contamination"],
                                  random_state=TRAIN_CONFIG["seed"]))
         anomaly.fit(development[FEAT])
-        example = validation[FEAT].head(3)
+        example = validation[CHURN_FEAT].head(3)
         for path, model in [("churn_pipeline", churn), ("segmentation_pipeline", segment), ("anomaly_pipeline", anomaly)]:
-            mlflow.sklearn.log_model(model, artifact_path=path, input_example=example)
+            mlflow.sklearn.log_model(model, artifact_path=path, input_example=example[list(model.feature_names_in_)])
         run_id = run.info.run_id
         centres = development.assign(cluster=segment.predict(development[FEAT])).groupby("cluster").orders_90d.mean()
         metadata = {
@@ -278,17 +292,18 @@ def train_release(as_of, previous, report_only=False):
 
 def publish_release(run_id):
     metadata = json.loads(registry.get_run(run_id).data.tags["release_metadata"])
-    example = pd.DataFrame(metadata.pop("example"), columns=FEAT)
+    examples = pd.DataFrame(metadata.pop("example"))
     result = dict(metadata)
     for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
         uri = f"runs:/{run_id}/{path}"
-        reference = verified_version(name, uri, example)
         expected = mlflow.sklearn.load_model(uri)
+        example = examples[list(expected.feature_names_in_)]
+        reference = verified_version(name, uri, example)
         persisted = mlflow.sklearn.load_model(reference["uri"])
         np.testing.assert_array_equal(expected.predict(example), persisted.predict(example))
         result[name] = reference
     result["anomaly_uri"] = f"runs:/{run_id}/anomaly_pipeline"
-    if not np.isfinite(mlflow.sklearn.load_model(result["anomaly_uri"]).predict(example)).all():
+    if not np.isfinite(mlflow.sklearn.load_model(result["anomaly_uri"]).predict(examples[FEAT])).all():
         raise ValueError("Anomaly artifact smoke test failed")
     return result
 
@@ -368,7 +383,7 @@ def score_batches(frames):
         for start in range(0, len(frame), 512):
             part = frame.iloc[start:start+512]
             values = part[FEAT]
-            probs = churn.predict_proba(values)[:,1]
+            probs = churn.predict_proba(part[list(churn.feature_names_in_)])[:,1]
             clusters = segment.predict(values)
             yield pd.DataFrame({"customer_id":part.customer_id.to_numpy(), "churn_probability":probs,
                                 "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,
