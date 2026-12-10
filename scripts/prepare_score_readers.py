@@ -28,7 +28,11 @@ def prepare(client, warehouse, catalog):
 
     source = catalog+".retail_ml.churn_predictions"
     legacy = catalog+".retail_ml.customer_segments"
+    def acl(table):
+        assignments = client.grants.get(SecurableType.TABLE,table).privilege_assignments or []
+        return {(g.principal,p.value) for g in assignments for p in (g.privileges or [])}
     before = client.tables.get(source)
+    source_acl = acl(source)
     if not before.table_id:
         raise ValueError("Expected an existing UC score table")
     missing = [c+" STRING" for c in ("segment_label","scoring_run_id") if c not in {f.name for f in before.columns}]
@@ -55,11 +59,18 @@ def prepare(client, warehouse, catalog):
         if " ".join(actual.view_definition.lower().split()) != " ".join(query.lower().split()):
             raise RuntimeError("Existing view definition differs: "+new)
         grants = client.grants.get(SecurableType.TABLE,prefix+name).privilege_assignments or []
+        original_acl = acl(prefix+name)
+        initial_acl = acl(new)
+        expected_select = {(principal,permission) for principal,permission in original_acl if permission=="SELECT"}
+        if initial_acl - expected_select:
+            raise RuntimeError("Existing view has unrecognized grants: "+new)
         approved = [PermissionsChange(principal=g.principal, add=[Privilege.SELECT]) for g in grants if Privilege.SELECT in (g.privileges or [])]
         if approved:
             client.grants.update(SecurableType.TABLE,new,changes=approved)
+        if acl(new)!=expected_select or acl(prefix+name)!=original_acl:
+            raise RuntimeError("Reader permission verification failed: "+new)
     after = client.tables.get(source)
-    if before.table_id!=after.table_id:
+    if before.table_id!=after.table_id or acl(source)!=source_acl:
         raise RuntimeError("Unexpected change in canonical table identity")
     print("Prepared five projections. Canonical table identity and original objects preserved.")
 
