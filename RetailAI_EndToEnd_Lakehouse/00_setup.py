@@ -72,6 +72,7 @@ spark.sql(f"""
 MERGE INTO {CAT}.retail_quality.quality_rules t USING _retail_reviewed_quality_rules s
 ON t.rule_id = s.rule_id
 WHEN MATCHED AND t.check_expression = s.previous_sql
+  AND t.dataset = s.dataset AND t.field <=> s.field
 THEN UPDATE SET t.check_expression = s.check_expression
 WHEN NOT MATCHED THEN INSERT ({columns}) VALUES ({source_columns})
 """)
