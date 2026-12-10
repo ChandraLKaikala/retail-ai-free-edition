@@ -29,12 +29,27 @@ RUN_ID = str(uuid.uuid4())[:8]
 _silver_start = datetime.now(timezone.utc).replace(tzinfo=None)
 NOW = _silver_start
 MANIFEST = f"{CAT}.retail_monitoring.ingestion_manifest"
+PUBLICATION = f"{CAT}.retail_monitoring.curation_publication"
+CURATION_VERSION = "retail-curation-v2"
+publication = spark.sql(f"""
+SELECT published_version FROM {PUBLICATION} WHERE dataset_group = 'retail_silver_gold'
+""").first()
+revision_refresh = publication is None or publication.published_version != CURATION_VERSION
+spark.sql(f"""
+MERGE INTO {PUBLICATION} t USING (
+  SELECT 'retail_silver_gold' AS dataset_group, :invocation AS publication_id, :version AS candidate_version
+) s ON t.dataset_group = s.dataset_group
+WHEN MATCHED THEN UPDATE SET publication_id = s.publication_id, candidate_version = s.candidate_version,
+  status = 'TRANSFORMING', started_at = current_timestamp()
+WHEN NOT MATCHED THEN INSERT (dataset_group, publication_id, candidate_version, status, started_at)
+VALUES (s.dataset_group, s.publication_id, s.candidate_version, 'TRANSFORMING', current_timestamp())
+""", args={"invocation": RUN_ID, "version": CURATION_VERSION})
 batches = spark.sql(f"SELECT batch_id FROM {MANIFEST} WHERE status = 'BRONZE_WRITTEN'").collect()
 batch_ids = [row.batch_id for row in batches]
 for batch_id in batch_ids:
     if not re.fullmatch(r"snapshot_v1|daily_[0-9]{8}", batch_id):
         raise RuntimeError("Unexpected ingestion manifest batch ID")
-full_snapshot = "snapshot_v1" in batch_ids
+full_snapshot = "snapshot_v1" in batch_ids or revision_refresh
 has_daily_batch = any(batch_id.startswith("daily_") for batch_id in batch_ids)
 batch_sql = ", ".join(f"'{batch_id}'" for batch_id in batch_ids) or "NULL"
 incremental_silver = {
@@ -61,12 +76,18 @@ def publish(table, key, source):
         if not has_daily_batch or name not in incremental_silver.keys() | incremental_gold.keys():
             return
     columns = spark.table(full_name).columns
+    source_columns = spark.sql(source).columns
+    if sorted(source_columns) != sorted(columns):
+        raise RuntimeError(f"Reviewed curation schema differs for {full_name}: {source_columns}")
+    assignments = ", ".join(f"t.`{column}` = s.`{column}`" for column in columns)
+    target_list = ", ".join(f"`{column}`" for column in columns)
+    source_list = ", ".join(f"s.`{column}`" for column in columns)
     join = " AND ".join(f"t.{col} <=> s.{col}" for col in key.split()) or "true"
     changed = " OR ".join(f"NOT (t.{col} <=> s.{col})" for col in columns)
     spark.sql(f"""
     MERGE INTO {full_name} t USING ({source}) s ON {join}
-    WHEN MATCHED AND ({changed}) THEN UPDATE SET *
-    WHEN NOT MATCHED THEN INSERT *
+    WHEN MATCHED AND ({changed}) THEN UPDATE SET {assignments}
+    WHEN NOT MATCHED THEN INSERT ({target_list}) VALUES ({source_list})
     """)
 
 def affected(name):
@@ -474,4 +495,8 @@ if batch_ids:
     UPDATE {MANIFEST} SET status = 'TRANSFORMED'
     WHERE status = 'BRONZE_WRITTEN' AND batch_id IN ({batch_sql})
     """)
+spark.sql(f"""
+UPDATE {PUBLICATION} SET status = 'VERIFYING'
+WHERE dataset_group = 'retail_silver_gold' AND publication_id = :invocation AND status = 'TRANSFORMING'
+""", args={"invocation": RUN_ID})
 print(f"Silver & Gold complete. Incremental order rows: {curated_rows:,}")
