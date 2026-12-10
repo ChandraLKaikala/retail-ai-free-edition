@@ -640,6 +640,21 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     )
 
 
+def test_checkpoint_receipt_must_belong_to_expected_landing_root():
+    import runpy
+    import json
+    policy = runpy.run_path(str(NB_DIR / "retail_stream_policy.py"))
+    parent = "/Volumes/workspace/retail_monitoring/retail_ai_files/incoming_orders"
+    parse = policy["processed_landing_files"]
+    def log(path):
+        return lambda _: "v1\n" + json.dumps({"path":path,"batchId":0})
+    assert parse(0, ["0"], log("dbfs:" + parent + "/orders.json"), expected_parent=parent) == {"orders.json"}
+    for path in ("dbfs:/other/orders.json", "dbfs:" + parent + "/nested/orders.json",
+                 "dbfs:" + parent + "/../incoming_orders/orders.json"):
+        with pytest.raises(ValueError,match="expected landing"):
+            parse(0, ["0"], log(path), expected_parent=parent)
+
+
 def test_manual_sql_omits_checkpoint_dependent_maintenance():
     """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
 

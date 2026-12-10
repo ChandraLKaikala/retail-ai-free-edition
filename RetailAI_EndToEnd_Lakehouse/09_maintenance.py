@@ -80,8 +80,10 @@ try:
     committed_offset = committed_source_offset(read_checkpoint(f"{checkpoint_path}/offsets/{latest_commit.name}"))
     source_path = f"{checkpoint_path}/sources/0"
     source_logs = [file.name for file in dbutils.fs.ls(source_path)]
+    incoming = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/incoming_orders"
     processed = processed_landing_files(
-        committed_offset, source_logs, lambda name: read_checkpoint(f"{source_path}/{name}")
+        committed_offset, source_logs, lambda name: read_checkpoint(f"{source_path}/{name}"),
+        expected_parent=incoming,
     )
     generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
     if not re.fullmatch(r"[0-9a-f]{32}", generation):
@@ -95,7 +97,6 @@ try:
           AND s.status = 'SUCCEEDED' AND s.batch_finished_at > f.batch_finished_at
       )
     """, args={"generation": generation}).first()["count"]
-    incoming = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/incoming_orders"
     landed = {entry.name for entry in dbutils.fs.ls(incoming)}
     # Lakeflow reads the raw landing files independently. Maintenance keeps
     # those files and their consumer checkpoints outside directory cleanup.
