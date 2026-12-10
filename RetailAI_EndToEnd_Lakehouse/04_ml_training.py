@@ -20,6 +20,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 
+import os
 import uuid, mlflow, mlflow.sklearn
 import numpy as np
 import pandas as pd
@@ -51,6 +52,8 @@ except Exception:
 _default_experiment = f"/Users/{_current_user}/retail-ai-free-edition"
 dbutils.widgets.text("mlflow_experiment", _default_experiment, "MLflow experiment")
 MLFLOW_EXPERIMENT = dbutils.widgets.get("mlflow_experiment").strip() or _default_experiment
+# Use workspace SDK uploads for Unity Catalog artifacts on serverless.
+os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "True"
 mlflow.set_registry_uri("databricks-uc")
 mlflow.set_experiment(MLFLOW_EXPERIMENT)
 
@@ -202,15 +205,16 @@ segmentation_pipeline = Pipeline([
     ("scale", StandardScaler()),
     ("model", KMeans(n_clusters=best_k, random_state=42, n_init=20))
 ])
-with mlflow.start_run(run_name=f"segmentation_kmeans_final_k{best_k}_v4") as seg_run:
+with mlflow.start_run(run_name=f"segmentation_kmeans_final_k{best_k}_v4"):
     pdf["cluster"] = segmentation_pipeline.fit_predict(pdf[SEG_FEAT])
     seg_X = segmentation_pipeline.named_steps["scale"].transform(pdf[SEG_FEAT])
     km = segmentation_pipeline.named_steps["model"]
     sil = silhouette_score(seg_X, pdf["cluster"]) if len(pdf) > best_k else 0.0
     mlflow.log_params({"n_clusters": best_k, "n_init": 20, "selected_by": "max_silhouette"})
     mlflow.log_metrics({"inertia": round(km.inertia_, 2), "silhouette": round(float(sil), 4)})
-    log_sklearn_model(segmentation_pipeline, "segmentation_pipeline", pdf[SEG_FEAT].head(3))
-    segmentation_run_id = seg_run.info.run_id
+    segmentation_model_uri = log_sklearn_model(
+        segmentation_pipeline, "segmentation_pipeline", pdf[SEG_FEAT].head(3)
+    ).model_uri
     print(f"Final segmentation: k={best_k}, inertia={km.inertia_:.2f}, silhouette={sil:.4f}")
 
 # Assign business labels dynamically based on best_k
@@ -331,15 +335,16 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_summary IS 'Anomaly summa
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_kpi IS 'Anomaly KPI: total scored, anomaly count, rate, and avg churn risk'")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_monitoring.anomaly_events IS 'Top 500 anomaly events by score with severity tier and churn probability'")
 
-# Register trained models in the Unity Catalog Model Registry using captured run IDs
-try:
-    mlflow.register_model(best_model_uri, f"{CAT}.retail_ml.churn_model")
-    print(f"✓ Snapshot churn model registered to {CAT}.retail_ml.churn_model")
-    if segmentation_run_id:
-        mlflow.register_model(f"runs:/{segmentation_run_id}/segmentation_pipeline", f"{CAT}.retail_ml.segmentation_model")
-        print(f"✓ Segmentation model registered to {CAT}.retail_ml.segmentation_model (run: {segmentation_run_id[:8]})")
-except Exception as e:
-    print(f"⚠ Model registration skipped: {str(e)[:200]}")
+# The scored tables are usable even if publishing an individual artifact fails.
+for model_uri, model_name in (
+    (best_model_uri, "churn_model"),
+    (segmentation_model_uri, "segmentation_model"),
+):
+    try:
+        registered = mlflow.register_model(model_uri, f"{CAT}.retail_ml.{model_name}")
+        print(f"Unity Catalog registration: {model_name} version {registered.version}, status {registered.status}")
+    except Exception as exc:
+        print(f"Model registration failed for {model_name}: {type(exc).__name__}: {str(exc)[:200]}")
 
 spark.sql(f"""
 INSERT INTO {CAT}.retail_monitoring.pipeline_runs
