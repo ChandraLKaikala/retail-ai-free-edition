@@ -592,9 +592,20 @@ spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.model_monitor_history
  USING DELTA AS SELECT *,CAST(NULL AS STRING) AS fallback_reason FROM {CAT}.retail_gold.model_monitoring WHERE false""")
 spark.sql(f"""MERGE INTO {ML}.model_monitor_history t USING
- (SELECT *,CAST(:reason AS STRING) AS fallback_reason FROM {CAT}.retail_gold.model_monitoring) s
+ (SELECT model_version,model_run_id,feature_cutoff,scored_at,scored_customers,source_age_days,
+         mean_churn_probability,orders_mean_shift_sd,held_out_f1,held_out_pr_auc,
+         matured_sample_size,matured_f1,CAST(:reason AS STRING) AS fallback_reason
+  FROM {CAT}.retail_gold.model_monitoring) s
  ON t.model_version=s.model_version AND t.feature_cutoff=s.feature_cutoff
- WHEN NOT MATCHED THEN INSERT *""",args={"reason":fallback_reason})
+ WHEN NOT MATCHED THEN INSERT (
+  model_version,model_run_id,feature_cutoff,scored_at,scored_customers,source_age_days,
+  mean_churn_probability,orders_mean_shift_sd,held_out_f1,held_out_pr_auc,
+  matured_sample_size,matured_f1,fallback_reason
+ ) VALUES (
+  s.model_version,s.model_run_id,s.feature_cutoff,s.scored_at,s.scored_customers,s.source_age_days,
+  s.mean_churn_probability,s.orders_mean_shift_sd,s.held_out_f1,s.held_out_pr_auc,
+  s.matured_sample_size,s.matured_f1,s.fallback_reason
+ )""",args={"reason":fallback_reason})
 spark.sql(f"""MERGE INTO {ML}.model_monitor_history h USING (
  SELECT model_version,feature_cutoff,count(actual) AS n,
  2.0*count_if(actual=1 AND predicted=1)/nullif(sum(actual)+sum(if(actual IS NOT NULL,predicted,0)),0) AS f1
