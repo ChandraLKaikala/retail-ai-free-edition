@@ -5,6 +5,27 @@ from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 
+MAX_SOURCE_RECEIPTS = 100_000
+
+
+def checkpoint_object(line):
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key in checkpoint receipt.")
+            result[key] = value
+        return result
+
+    try:
+        value = json.loads(line, object_pairs_hook=unique_pairs)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Invalid or ambiguous checkpoint JSON.") from error
+    if not isinstance(value, dict):
+        raise ValueError("Checkpoint JSON must be an object.")
+    return value
+
+
 def checkpoint_lines(content):
     lines = content.splitlines()
     if not lines or lines[0] != "v1":
@@ -16,7 +37,9 @@ def committed_source_offset(content):
     lines = checkpoint_lines(content)
     if len(lines) != 2:
         raise ValueError("Expected exactly one file-source offset.")
-    offset = json.loads(lines[1]).get("logOffset")
+    # Spark writes offset-sequence metadata ahead of the source offset.
+    checkpoint_object(lines[0])
+    offset = checkpoint_object(lines[1]).get("logOffset")
     if type(offset) is not int or offset < 0:
         raise ValueError("No committed file-source offset is available.")
     return offset
@@ -46,15 +69,33 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
             raise ValueError("A required committed source log is unavailable.")
         required.append(numeric[offset])
     processed = {}
+    receipts = 0
     for log_name in required:
+        is_compact = log_name.endswith(".compact")
+        log_offset = int(log_name[:-8] if is_compact else log_name)
         for line in checkpoint_lines(read_log(log_name)):
-            entry = json.loads(line)
-            if type(entry.get("batchId")) is not int or not 0 <= entry["batchId"] <= committed_offset:
+            receipts += 1
+            if receipts > MAX_SOURCE_RECEIPTS:
+                raise ValueError("Checkpoint inspection exceeds the bounded receipt budget.")
+            entry = checkpoint_object(line)
+            batch = entry.get("batchId")
+            if (type(batch) is not int or not 0 <= batch <= log_offset
+                    or (not is_compact and batch != log_offset)):
                 raise ValueError("Checkpoint contains an uncommitted or invalid source entry.")
             path = entry.get("path")
             if not isinstance(path, str) or not path:
                 raise ValueError("Checkpoint source entry is missing its path.")
-            normalized = unquote(urlsplit(path).path)
+            parsed = urlsplit(path)
+            if (parsed.scheme not in ("", "dbfs") or parsed.netloc
+                    or parsed.query or parsed.fragment
+                    or not parsed.path.startswith("/")):
+                raise ValueError("Checkpoint source URI is not an absolute Databricks landing path.")
+            normalized = unquote(parsed.path, errors="strict")
+            if (not normalized.startswith("/") or normalized.startswith("//")
+                    or any(part in (".", "..") for part in normalized.split("/"))
+                    or any(ord(char) < 32 or ord(char) == 127 for char in normalized)
+                    or "\\" in normalized):
+                raise ValueError("Checkpoint receipt refers outside the expected landing directory.")
             if expected_parent is not None:
                 expected = PurePosixPath(expected_parent)
                 actual = PurePosixPath(normalized)
@@ -63,7 +104,7 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
             filename = PurePosixPath(normalized).name
             if not filename or filename in {".", ".."} or normalized.endswith("/"):
                 raise ValueError("Checkpoint entry has no file basename.")
-            if filename in processed and processed[filename] != normalized:
+            if filename in processed:
                 raise ValueError("Ambiguous landing filename in checkpoint history.")
             processed[filename] = normalized
     return set(processed)

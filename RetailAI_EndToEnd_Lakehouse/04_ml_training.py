@@ -121,11 +121,21 @@ def validate_candidate(candidate, prevalence, incumbent=None):
     """Use the same untouched cutoff for the prevalence baseline and active model."""
     if not all(math.isfinite(x) for x in (*candidate.values(), prevalence)):
         raise ValueError("Nonfinite held-out metrics")
+    if not 0 < prevalence < 1 or any(not 0 <= candidate[k] <= 1 for k in ("pr_auc", "f1", "balanced_accuracy")):
+        raise ValueError("Held-out metrics require valid probability ranges and both classes")
+    # An incumbent comparison with NaN silently passes Python's less-than
+    # comparison. Incomplete, malformed, or unavailable evidence is not a
+    # permission to replace the verified release.
+    if incumbent is not None:
+        for key in ("pr_auc", "f1"):
+            value = incumbent.get(key)
+            if value is None or not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError("Invalid incumbent held-out evidence")
     if candidate["pr_auc"] <= prevalence or candidate["f1"] <= 0:
         raise ValueError("Candidate failed the held-out prevalence/positive detection gate")
     if candidate["balanced_accuracy"] <= .5 or min(candidate["tp"],candidate["tn"]) <= 0:
         raise ValueError("Candidate failed held-out two-class detection")
-    if incumbent and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
+    if incumbent is not None and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
 def load_release(payload):
@@ -356,10 +366,24 @@ as_of = bounds.score_through
 if as_of is None:
     raise ValueError("No uninterrupted 90-day interval for scoring")
 week = started.date() - timedelta(days=started.weekday())
-release_rows = spark.sql(f"""SELECT release_week,payload FROM {ML}.verified_releases
-  WHERE release_week<=:week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
-current = next((json.loads(r.payload) for r in release_rows if r.release_week==week),None)
-previous = next((json.loads(r.payload) for r in release_rows if r.release_week<week),None)
+def verified_week_payload(row):
+    """A release week must identify exactly one immutable receipt."""
+    if row is None or row.copies != 1 or not isinstance(row.payload, str):
+        raise RuntimeError("Missing or ambiguous weekly release receipt")
+    try:
+        payload = json.loads(row.payload)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Malformed weekly release receipt") from exc
+    if not isinstance(payload, dict) or not payload:
+        raise RuntimeError("Malformed weekly release receipt")
+    return payload
+
+
+release_rows = spark.sql(f"""SELECT release_week,count(*) AS copies,max(payload) AS payload
+  FROM {ML}.verified_releases WHERE release_week<=:week
+  GROUP BY release_week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
+current = next((verified_week_payload(r) for r in release_rows if r.release_week==week),None)
+previous = next((verified_week_payload(r) for r in release_rows if r.release_week<week),None)
 
 def get_or_train():
     if current is not None:
@@ -378,8 +402,9 @@ def get_or_train():
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
         WHEN NOT MATCHED THEN INSERT (release_week,payload,published_at) VALUES(s.release_week,s.payload,current_timestamp())""",
         args={"week": week, "payload": json.dumps(candidate)})
-    row = spark.sql(f"SELECT payload FROM {ML}.verified_releases WHERE release_week=:week",args={"week":week}).first()
-    return json.loads(row.payload)
+    row = spark.sql(f"""SELECT count(*) AS copies,max(payload) AS payload
+        FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
+    return verified_week_payload(row)
 
 def select_release(select_current, previous, loader):
     try:

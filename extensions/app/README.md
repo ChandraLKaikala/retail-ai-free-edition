@@ -33,3 +33,5 @@ The score timestamp card flags data older than 48 hours. Invalid or future times
 The Data publication card shows the curation state, published version and timestamp. A transforming or verifying state indicates an in-progress publication; the individual metrics are separate SQL queries and do not provide a cross-query atomic snapshot.
 
 SQL responses with truncated results, additional chunks, duplicate column names or inconsistent row widths are reported unavailable; partial data is not cached as a complete metric. The application does not request additional warehouse resources.
+
+The app validates the configured SQL warehouse ID before submitting any statement. If the setting is absent, it inspects at most two warehouse entries and accepts only exactly one with a valid identity; ambiguity or invalid metadata fails closed rather than selecting an arbitrary warehouse. This never creates a warehouse.
