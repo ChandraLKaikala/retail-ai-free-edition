@@ -31,21 +31,20 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
-    terms = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", str(query)) if len(t) > 3][:8]
-    df = spark.table(f"{CAT}.retail_genai.document_chunks")
-    if terms:
-        predicate = None
-        for term in terms:
-            p = F.lower(F.col("chunk_text")).contains(term) | F.lower(F.col("title")).contains(term)
-            predicate = p if predicate is None else (predicate | p)
-        df = df.where(predicate)
-    rows = df.select("chunk_id","title","topic","chunk_text").limit(max(1,min(int(limit),20))).collect()
-    if not rows:
+    stop = {"with","that","what","which","show","have","about","please","does","from","process","customer"}
+    terms = sorted({t for t in re.findall(r"[a-z0-9]+", str(query).lower()) if len(t)>2 and t not in stop})[:12]
+    if not terms:
         return "No matching documents found."
-    out = []
-    for r in rows:
-        out.append(f"**{r.title}** (topic: {r.topic})\n> {r.chunk_text[:300]}...")
-    return "\n\n".join(out)
+    df = spark.table(f"{CAT}.retail_genai.document_chunks")
+    score = F.lit(0)
+    for column, weight in [("title",4),("topic",3),("chunk_text",1)]:
+        tokens = F.split(F.lower(F.coalesce(F.col(column),F.lit(""))), "[^a-z0-9]+")
+        for term in terms:
+            score += F.when(F.array_contains(tokens, term),weight).otherwise(0)
+    hits = (df.withColumn("score",score).where(F.col("score")>0)
+            .orderBy(F.desc("score"),"chunk_id").limit(max(1,min(int(limit),20)))
+            .select("document_id","chunk_id","title","document_type","topic","chunk_text").collect())
+    return "\n\n".join(f"[{r.chunk_id}] {r.title}: {r.chunk_text[:300]}" for r in hits) or "No matching documents found."
 
 def get_sales_summary(days=7):
     rows = spark.sql(f"""

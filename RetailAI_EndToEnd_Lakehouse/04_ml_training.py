@@ -1,372 +1,258 @@
 # Databricks notebook source
-
-# COMMAND ----------
-
 # MAGIC %md
-# MAGIC # 04 · Machine Learning + MLflow — Free Edition E2E v4.0
-# MAGIC Classifies synthetic snapshot churn labels and trains demonstration segmentation and anomaly models with preprocessing packaged inside each sklearn Pipeline. The notebook uses a per-user MLflow experiment by default, avoiding a dependency on shared workspace folders. The demand output is a deterministic 90-day daily-average baseline; it is not presented as a calibrated forecasting model.
+# MAGIC # Retail model release and daily inference
+# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation and test cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
 
 # COMMAND ----------
 
-# DBTITLE 1,ML Setup
-import re
-try:
-    _default_catalog = spark.sql("SELECT current_catalog() AS catalog").first()["catalog"]
-except Exception:
-    _default_catalog = "workspace"
-dbutils.widgets.text("catalog", _default_catalog, "Target catalog")
-CAT = dbutils.widgets.get("catalog").strip() or _default_catalog
-if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
-    raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
-PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
-
+import json
 import os
-import uuid, mlflow, mlflow.sklearn
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import mlflow
+import mlflow.sklearn
 import numpy as np
 import pandas as pd
-from datetime import datetime, timezone
-from sklearn.ensemble import RandomForestClassifier, IsolationForest
+from pyspark.sql import functions as F
 from sklearn.cluster import KMeans
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, f1_score
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.pipeline import Pipeline
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, roc_auc_score, silhouette_score
-from pyspark.sql.functions import lit, udf
-from pyspark.sql.types import StringType
+from mlflow.exceptions import MlflowException
 
-# Enable Arrow optimization for efficient Spark-to-pandas conversion
-try:
-    spark.conf.set("spark.sql.execution.arrow.pyspark.enabled", "true")
-    spark.conf.set("spark.sql.execution.arrow.pyspark.fallback.enabled", "true")
-except Exception:
-    pass
+dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0])
+CAT = dbutils.widgets.get("catalog")
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
+    raise ValueError("Invalid catalog")
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-
-RUN_ID = str(uuid.uuid4())[:8]
-_ml_start = datetime.now(timezone.utc).replace(tzinfo=None)
-NOW = _ml_start
-try:
-    _current_user = spark.sql("SELECT current_user() AS u").first()["u"]
-except Exception:
-    _current_user = "retail-ai-user"
-_default_experiment = f"/Users/{_current_user}/retail-ai-free-edition"
-dbutils.widgets.text("mlflow_experiment", _default_experiment, "MLflow experiment")
-MLFLOW_EXPERIMENT = dbutils.widgets.get("mlflow_experiment").strip() or _default_experiment
-# Use workspace SDK uploads for Unity Catalog artifacts on serverless.
 os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "True"
 mlflow.set_registry_uri("databricks-uc")
-mlflow.set_experiment(MLFLOW_EXPERIMENT)
-
-def log_sklearn_model(model, model_name, input_example):
-    try:
-        return mlflow.sklearn.log_model(model, name=model_name, input_example=input_example)
-    except TypeError:
-        return mlflow.sklearn.log_model(model, artifact_path=model_name, input_example=input_example)
-def positive_class_probability(fitted_pipeline, X):
-    probs = fitted_pipeline.predict_proba(X)
-    classes = list(fitted_pipeline.named_steps["model"].classes_)
-    if 1 in classes: return probs[:, classes.index(1)]
-    return np.ones(len(X)) if classes == [1] else np.zeros(len(X))
-
-print(f"Catalog={CAT} | Run={RUN_ID} | MLflow={mlflow.__version__}")
-
-# COMMAND ----------
-
-# DBTITLE 1,Snapshot Churn Features and Evaluation Splits
-_sql = f"""
-SELECT c.customer_id,
-       COALESCE(c.tenure_days,0) as tenure_days,
-       COALESCE(c.total_orders,0) as total_orders,
-       COALESCE(c.total_revenue,0.0) as total_revenue,
-       COALESCE(c.avg_order_value,0.0) as avg_order_value,
-       COALESCE(c.days_since_last_order,365) as days_since_last_order,
-       COALESCE(c.loyalty_points,0) as loyalty_points,
-       CASE WHEN c.customer_segment='Premium' THEN 3 WHEN c.customer_segment='VIP' THEN 4
-            WHEN c.customer_segment='Standard' THEN 2 ELSE 1 END as segment_score,
-       CASE WHEN dc.status='Churned' THEN 1
-            WHEN dc.status='Inactive' AND c.days_since_last_order>500 THEN 1 ELSE 0 END as churn_label
-FROM {CAT}.retail_gold.customer_360 c
-JOIN {CAT}.retail_silver.dim_customers dc ON c.customer_id=dc.customer_id
-"""
-pdf = spark.sql(_sql).toPandas()
-if pdf["customer_id"].isna().any() or pdf["customer_id"].duplicated().any():
-    raise ValueError("Churn evaluation requires one non-null row per customer.")
-pdf = pdf.fillna(0)
-print(f"Features: {len(pdf)} rows | snapshot churn label rate: {pdf['churn_label'].mean():.2%}")
-
-# Recency is part of the label definition. Keep it out of the churn feature set.
-FEAT = ["tenure_days","total_orders","total_revenue","avg_order_value","loyalty_points","segment_score"]
-
-def split_snapshot_customers(customers):
-    """Split unique customers into disjoint, stratified train, validation and test sets."""
-    ordered = customers.sort_values("customer_id").reset_index(drop=True)
-    labels = ordered["churn_label"]
-    counts = labels.value_counts()
-    if set(counts.index) != {0, 1} or counts.min() < 5:
-        raise ValueError("Snapshot churn evaluation requires at least five customers per binary label.")
-    train, held_out = train_test_split(
-        ordered, test_size=0.4, random_state=42, stratify=labels,
-    )
-    validation, test = train_test_split(
-        held_out, test_size=0.5, random_state=42, stratify=held_out["churn_label"],
-    )
-    return train, validation, test
-
-# Features and labels describe the same snapshot. This holdout evaluates
-# classification of synthetic labels, not prediction of future churn.
-train, validation, test = split_snapshot_customers(pdf)
-print(f"Snapshot evaluation: train={len(train)}, validation={len(validation)}, test={len(test)}")
-
-# COMMAND ----------
-
-# DBTITLE 1,Churn Model Comparison
-# MODEL COMPARISON: Logistic Regression, Random Forest, Gradient Boosting
-from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.metrics import precision_score, recall_score, f1_score, average_precision_score
-
-models_to_compare = [
-    ("Logistic Regression", Pipeline([("scale", StandardScaler()), ("model", LogisticRegression(max_iter=500, random_state=42, class_weight="balanced"))])),
-    ("Random Forest", Pipeline([("model", RandomForestClassifier(n_estimators=150, max_depth=8, min_samples_leaf=5, random_state=42, class_weight="balanced", n_jobs=-1))])),  # No scaling for tree-based
-    ("Gradient Boosting", Pipeline([("model", GradientBoostingClassifier(n_estimators=100, max_depth=5, learning_rate=0.1, random_state=42))]))
-]
-
-def churn_metrics(model, sample):
-    features = sample[FEAT]
-    labels = sample["churn_label"]
-    probabilities = positive_class_probability(model, features)
-    predictions = model.predict(features)
-    return {
-        "accuracy": accuracy_score(labels, predictions),
-        "roc_auc": roc_auc_score(labels, probabilities),
-        "pr_auc": average_precision_score(labels, probabilities),
-        "precision": precision_score(labels, predictions, zero_division=0),
-        "recall": recall_score(labels, predictions, zero_division=0),
-        "f1": f1_score(labels, predictions, zero_division=0),
-    }
-
-
-best_model, best_name, best_f1 = None, None, -1.0
-for model_name, pipeline in models_to_compare:
-    with mlflow.start_run(run_name=f"churn_{model_name.replace(' ','_').lower()}_validation"):
-        pipeline.fit(train[FEAT], train["churn_label"])
-        scores = churn_metrics(pipeline, validation)
-        mlflow.log_params({
-            "model_type": model_name, "evaluation_scope": "synthetic_snapshot",
-            "feature_count": len(FEAT), "train_size": len(train), "validation_size": len(validation),
-        })
-        mlflow.log_metrics({f"validation_{name}": value for name, value in scores.items()})
-        print(f"{model_name}: validation F1={scores['f1']:.4f} | PR-AUC={scores['pr_auc']:.4f}")
-        if scores["f1"] > best_f1:
-            best_model, best_name, best_f1 = pipeline, model_name, scores["f1"]
-
-# Evaluate the selected model once using customers held out of selection and fitting.
-development = pd.concat([train, validation])
-churn_pipeline = best_model
-with mlflow.start_run(run_name="churn_snapshot_selected_model"):
-    churn_pipeline.fit(development[FEAT], development["churn_label"])
-    test_scores = churn_metrics(churn_pipeline, test)
-    mlflow.log_params({
-        "model_type": best_name, "evaluation_scope": "synthetic_snapshot",
-        "feature_count": len(FEAT), "fit_size": len(development), "test_size": len(test),
-    })
-    mlflow.log_metrics({f"test_{name}": value for name, value in test_scores.items()})
-    best_model_uri = log_sklearn_model(
-        churn_pipeline, "churn_pipeline", development[FEAT].head(3)
-    ).model_uri
-print(f"Selected {best_name} (validation F1={best_f1:.4f}); held-out snapshot F1={test_scores['f1']:.4f}")
-
-# COMMAND ----------
-
-# DBTITLE 1,Customer Segmentation (K-selection)
-# K-SELECTION: Test k=2 through k=6, select best based on silhouette score
-SEG_FEAT = ["total_revenue","total_orders","days_since_last_order","loyalty_points"]
-scaler = StandardScaler()
-seg_X_scaled = scaler.fit_transform(pdf[SEG_FEAT])
-
-k_results = []
-for k in range(2, 7):
-    with mlflow.start_run(run_name=f"segmentation_kmeans_k{k}_v4"):
-        km = KMeans(n_clusters=k, random_state=42, n_init=20)
-        clusters = km.fit_predict(seg_X_scaled)
-        sil = silhouette_score(seg_X_scaled, clusters) if len(pdf) > k else 0.0
-        mlflow.log_params({"n_clusters": k, "n_init": 20})
-        mlflow.log_metrics({"inertia": round(km.inertia_, 2), "silhouette": round(float(sil), 4)})
-        k_results.append({"k": k, "silhouette": sil, "inertia": km.inertia_, "model": km})
-        print(f"k={k}: silhouette={sil:.4f}, inertia={km.inertia_:.2f}")
-
-# Select best k based on silhouette score
-best_k_result = max(k_results, key=lambda x: x["silhouette"])
-best_k = best_k_result["k"]
-print(f"\n✓ Best k selected: {best_k} (silhouette={best_k_result['silhouette']:.4f})")
-
-# Train final model with best k
-segmentation_pipeline = Pipeline([
-    ("scale", StandardScaler()),
-    ("model", KMeans(n_clusters=best_k, random_state=42, n_init=20))
-])
-with mlflow.start_run(run_name=f"segmentation_kmeans_final_k{best_k}_v4"):
-    pdf["cluster"] = segmentation_pipeline.fit_predict(pdf[SEG_FEAT])
-    seg_X = segmentation_pipeline.named_steps["scale"].transform(pdf[SEG_FEAT])
-    km = segmentation_pipeline.named_steps["model"]
-    sil = silhouette_score(seg_X, pdf["cluster"]) if len(pdf) > best_k else 0.0
-    mlflow.log_params({"n_clusters": best_k, "n_init": 20, "selected_by": "max_silhouette"})
-    mlflow.log_metrics({"inertia": round(km.inertia_, 2), "silhouette": round(float(sil), 4)})
-    segmentation_model_uri = log_sklearn_model(
-        segmentation_pipeline, "segmentation_pipeline", pdf[SEG_FEAT].head(3)
-    ).model_uri
-    print(f"Final segmentation: k={best_k}, inertia={km.inertia_:.2f}, silhouette={sil:.4f}")
-
-# Assign business labels dynamically based on best_k
-profile = (pdf.groupby("cluster")
-             .agg(total_revenue=("total_revenue","mean"), total_orders=("total_orders","mean"),
-                  recency=("days_since_last_order","mean")))
-profile["value_score"] = profile["total_revenue"] + profile["total_orders"]*50 - profile["recency"]*2
-ordered_clusters = profile.sort_values("value_score").index.tolist()
-
-# Dynamic label assignment based on k
-if best_k == 2:
-    label_order = ["Low Value", "High Value"]
-elif best_k == 3:
-    label_order = ["Low Value", "Medium Value", "High Value"]
-elif best_k == 4:
-    label_order = ["Low Value", "Developing", "High Value", "Champions"]
-elif best_k == 5:
-    label_order = ["Low Value", "Developing", "Medium Value", "High Value", "Champions"]
-else:  # k=6
-    label_order = ["Low Value", "Emerging", "Developing", "Growing", "High Value", "Champions"]
-
-SEG = {cluster: label_order[i] for i, cluster in enumerate(ordered_clusters)}
-print(f"Cluster labels (k={best_k}):", SEG)
-
-# COMMAND ----------
-
-anomaly_pipeline = Pipeline([
-    ("scale", StandardScaler()),
-    ("model", IsolationForest(contamination=0.05, random_state=42, n_estimators=150, n_jobs=-1))
-])
-with mlflow.start_run(run_name="anomaly_iforest_v3_2"):
-    anomaly_pipeline.fit(pdf[FEAT])
-    pdf["is_anomaly"] = (anomaly_pipeline.predict(pdf[FEAT])==-1).astype(int)
-    pdf["anomaly_score_raw"] = -anomaly_pipeline.decision_function(pdf[FEAT])
-    n = int(pdf["is_anomaly"].sum())
-    mlflow.log_metrics({"anomaly_count":n,"anomaly_rate_pct":round(n/len(pdf)*100,2)})
-    log_sklearn_model(anomaly_pipeline, "anomaly_pipeline", pdf[FEAT].head(3))
-    print(f"Anomalies: {n}")
-
-# COMMAND ----------
-
-pdf["churn_probability"] = positive_class_probability(churn_pipeline, pdf[FEAT])
-pdf["churn_predicted"] = (pdf["churn_probability"]>=0.5).astype(int)
-(spark.createDataFrame(pdf[["customer_id","churn_probability","churn_predicted","churn_label","cluster","anomaly_score_raw","is_anomaly"]]
-                       .rename(columns={"churn_label":"actual_churn"}))
- .withColumn("model_version",lit("v3.2")).withColumn("scored_at",lit(NOW).cast("timestamp"))
- .write.format("delta").mode("overwrite").option("overwriteSchema","true")
- .saveAsTable(f"{CAT}.retail_ml.churn_predictions"))
-print(f"churn_predictions: {spark.table(f'{CAT}.retail_ml.churn_predictions').count()}")
-
-# COMMAND ----------
-
-# DBTITLE 1,ML Segments
-seg_udf = udf(lambda x: SEG.get(int(x),"Unknown"), StringType())
-(spark.createDataFrame(pdf[["customer_id","cluster"]].rename(columns={"cluster":"segment_id"}))
- .withColumn("segment_label", seg_udf("segment_id"))
- .write.format("delta").mode("overwrite").option("overwriteSchema","true")
- .saveAsTable(f"{CAT}.retail_ml.customer_segments"))
-print(f"customer_segments: {spark.table(f'{CAT}.retail_ml.customer_segments').count()}")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.customer_segments IS 'KMeans customer segmentation: segment_id and label per customer'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.churn_predictions IS 'Synthetic snapshot churn classification: probability, predicted label, source-derived label, cluster and anomaly flag per customer'")
-
-# COMMAND ----------
-
-# DBTITLE 1,Anomaly & Demand Baseline (not a calibrated forecast)
-(spark.createDataFrame(pdf[["customer_id","anomaly_score_raw","is_anomaly"]])
- .write.format("delta").mode("overwrite").option("overwriteSchema","true")
- .saveAsTable(f"{CAT}.retail_ml.anomaly_scores"))
-
-# Demand baseline (not a calibrated forecast): deterministic 90-day daily-average
-# demand baseline per product. forecast_method '90d_calendar_daily_average_baseline'
-# is the 90-day total units / 90 days, projected over 30 days.
-spark.sql(f"""
-CREATE OR REPLACE TABLE {CAT}.retail_ml.demand_forecast AS
-WITH daily AS (
-  SELECT i.product_id, o.order_date, SUM(i.quantity) AS daily_units
-  FROM {CAT}.retail_silver.fact_order_items i JOIN {CAT}.retail_silver.fact_orders o ON i.order_id=o.order_id
-  WHERE o.order_date >= date_sub(current_date(),89) AND o.order_status <> 'Cancelled'
-  GROUP BY i.product_id, o.order_date
-), stats AS (
-  SELECT product_id, SUM(daily_units) AS units_90d, AVG(daily_units) AS avg_active_day_units,
-         STDDEV_POP(daily_units) AS std_active_day_units, COUNT(DISTINCT order_date) AS active_days
-  FROM daily GROUP BY product_id
-)
-SELECT p.product_id, 'next_30d_baseline' AS forecast_period,
-       CAST(ROUND(COALESCE(s.units_90d,0)/90.0*30,0) AS BIGINT) AS predicted_units,
-       CASE WHEN COALESCE(s.active_days,0)=0 THEN 0.0 ELSE ROUND(LEAST(0.95,
-         COALESCE(s.active_days,0)/90.0 * (1.0/(1.0+COALESCE(s.std_active_day_units,0)/(COALESCE(s.avg_active_day_units,0)+1.0)))),3) END AS stability_score,
-       '90d_calendar_daily_average_baseline' AS forecast_method, current_timestamp() AS generated_at
-FROM {CAT}.retail_silver.dim_products p LEFT JOIN stats s ON p.product_id=s.product_id
-""")
-print(f"anomaly_scores: {spark.table(f'{CAT}.retail_ml.anomaly_scores').count()}, demand_baseline: {spark.table(f'{CAT}.retail_ml.demand_forecast').count()}")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.anomaly_scores IS 'Isolation Forest anomaly scores: raw anomaly score and binary is_anomaly flag per customer'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_ml.demand_forecast IS 'Deterministic 90-day daily-average demand baseline per product with stability score; not a calibrated forecast'")
-
-# COMMAND ----------
-
-# DBTITLE 1,ML Pipeline Log & Registration
-spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_summary AS SELECT is_anomaly, COUNT(*) as count, round(AVG(churn_probability),4) as avg_churn FROM {CAT}.retail_ml.churn_predictions GROUP BY is_anomaly")
-spark.sql(f"CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_kpi AS SELECT current_date() as report_date, COUNT(*) as total_scored, SUM(is_anomaly) as anomaly_count, round(SUM(is_anomaly)*100.0/COUNT(*),2) as anomaly_rate_pct, round(AVG(churn_probability),4) as avg_churn_risk FROM {CAT}.retail_ml.churn_predictions")
-# CRITICAL FIX: Base anomaly severity on anomaly_score (not churn_probability)
-spark.sql(f"""
-CREATE OR REPLACE TABLE {CAT}.retail_monitoring.anomaly_events AS
-SELECT concat('ANM',cast(row_number() OVER (ORDER BY anomaly_score_raw DESC) as string)) as event_id,
-       customer_id as entity_id, 'customer' as entity_type, 'customer_behavior' as anomaly_type,
-       CASE WHEN anomaly_score_raw >= PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY anomaly_score_raw) OVER () THEN 'critical'
-            WHEN anomaly_score_raw >= PERCENTILE_CONT(0.70) WITHIN GROUP (ORDER BY anomaly_score_raw) OVER () THEN 'high'
-            ELSE 'medium' END as severity,
-       anomaly_score_raw as anomaly_score, churn_probability, current_timestamp() as detected_at
-FROM {CAT}.retail_ml.churn_predictions
-WHERE is_anomaly=1
-ORDER BY anomaly_score_raw DESC LIMIT 500
-""")
-scored_rows = spark.table(f"{CAT}.retail_ml.churn_predictions").count()
-
-# Add governance comments for ML output tables
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_summary IS 'Anomaly summary: count and avg churn probability grouped by is_anomaly flag'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_kpi IS 'Anomaly KPI: total scored, anomaly count, rate, and avg churn risk'")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_monitoring.anomaly_events IS 'Top 500 anomaly events by score with severity tier and churn probability'")
-
-# Scoring and publishing have separate outcomes. Keep serving the last ready
-# version while an earlier upload is pending, and give operators a visible status.
+user = spark.sql("SELECT current_user()").first()[0]
+dbutils.widgets.text("mlflow_experiment", f"/Users/{user}/retail-ai-free-edition")
+mlflow.set_experiment(dbutils.widgets.get("mlflow_experiment"))
 registry = mlflow.MlflowClient(registry_uri="databricks-uc")
-registration_issues = []
-for model_uri, model_name in (
-    (best_model_uri, "churn_model"),
-    (segmentation_model_uri, "segmentation_model"),
-):
-    full_name = f"{CAT}.retail_ml.{model_name}"
+ML = f"{CAT}.retail_ml"
+OPS = f"{CAT}.retail_monitoring"
+FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
+started = datetime.now(timezone.utc)
+RUN_ID = uuid.uuid4().hex
+sample_limit = 4000
+
+def features(cutoff, labelled=False):
+    """Reconstruct order placement as known by the cutoff. Exclude later status/refund changes."""
+    future_label = """
+      , CAST(COUNT_IF(d > :cutoff AND d <= date_add(:cutoff,30)) = 0 AS INT) AS churn_label
+    """ if labelled else ""
+    return spark.sql(f"""
+      WITH orders AS (
+        SELECT customer_id, to_date(order_date) AS d FROM {CAT}.retail_silver.fact_orders
+        WHERE order_date BETWEEN date_sub(:cutoff,89) AND date_add(:cutoff,:lookahead)
+      ), customers AS (
+        SELECT customer_id FROM {CAT}.retail_silver.dim_customers
+        WHERE to_date(registration_date) <= :cutoff AND is_current
+      )
+      SELECT c.customer_id, COUNT_IF(d <= :cutoff) AS orders_90d,
+        COUNT(DISTINCT IF(d <= :cutoff,d,NULL)) AS active_days_90d,
+        COALESCE(datediff(:cutoff, MAX(IF(d <= :cutoff,d,NULL))),90) AS recency_days,
+        COUNT_IF(d BETWEEN date_sub(:cutoff,29) AND :cutoff) AS orders_30d {future_label}
+      FROM customers c LEFT JOIN orders o ON c.customer_id=o.customer_id GROUP BY c.customer_id
+    """, args={"cutoff": cutoff, "lookahead": 30 if labelled else 0})
+
+def sample(cutoff):
+    return (features(cutoff, labelled=True).orderBy(F.xxhash64("customer_id"), "customer_id")
+            .limit(sample_limit).toPandas())
+
+def churn_metrics(model, frame):
+    probs = model.predict_proba(frame[FEAT])[:, 1]
+    return {"f1": float(f1_score(frame.churn_label, probs >= .5, zero_division=0)),
+            "pr_auc": float(average_precision_score(frame.churn_label, probs))}
+
+def verified_version(name, uri, example):
+    full_name = f"{ML}.{name}"
+    run_id = uri.split("/")[1]
+    # UC can finish registration before the client receives its acknowledgement.
+    # An interrupted release reuses the exact version for the original training run.
     try:
-        versions = registry.search_model_versions(f"name = '{full_name}'")
-        pending_versions = sorted(
-            int(version.version) for version in versions
-            if version.status == "PENDING_REGISTRATION"
-        )
-        if pending_versions:
-            pending = ", ".join(map(str, pending_versions))
-            registration_issues.append(f"{model_name}: pending versions {pending}, publish skipped")
-            continue
-        registered = mlflow.register_model(model_uri, full_name)
-        print(f"Unity Catalog registration: {model_name} version {registered.version}, status {registered.status}")
-        if registered.status != "READY":
-            registration_issues.append(f"{model_name}: version {registered.version} is {registered.status}")
-    except Exception as exc:
-        registration_issues.append(f"{model_name}: publishing failed ({type(exc).__name__})")
+        existing = registry.search_model_versions(f"name = '{full_name}'")
+    except MlflowException as exc:
+        if exc.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
+        existing = []
+    matches = sorted((v for v in existing if v.run_id == run_id), key=lambda v: int(v.version))
+    version = matches[0] if matches else mlflow.register_model(uri, full_name)
+    if version.status != "READY":
+        raise RuntimeError(f"{name} v{version.version} status {version.status}")
+    model_uri = f"models:/{full_name}/{version.version}"
+    model = mlflow.sklearn.load_model(model_uri)
+    pred = model.predict(example)
+    if len(pred) != len(example) or not np.isfinite(pred).all():
+        raise ValueError(f"Invalid predictions from {model_uri}")
+    return {"uri": model_uri, "version": str(version.version), "run_id": version.run_id}
 
-registration_note = "; ".join(registration_issues)
-if registration_note:
-    print(f"Unity Catalog publishing requires attention: {registration_note}")
+def train_release(as_of):
+    train, validation, test = [sample(as_of - timedelta(days=offset)) for offset in (90, 60, 30)]
+    if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, test)):
+        raise ValueError("Temporal evaluation requires both classes in each window")
+    models_to_compare = [
+        make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", random_state=42)),
+        RandomForestClassifier(n_estimators=75, max_depth=7, class_weight="balanced", random_state=42),
+    ]
+    candidates = []
+    for model in models_to_compare:
+        model.fit(train[FEAT], train.churn_label)
+        candidates.append((churn_metrics(model, validation)["f1"], model))
+    churn = max(candidates, key=lambda result: result[0])[1]
+    development = pd.concat([train, validation], ignore_index=True)
+    churn.fit(development[FEAT], development.churn_label)
+    metrics = churn_metrics(churn, test)
+    segment = make_pipeline(StandardScaler(), KMeans(n_clusters=3, random_state=42, n_init=10))
+    segment.fit(development[FEAT])
+    anomaly = make_pipeline(StandardScaler(), IsolationForest(contamination=.05, random_state=42))
+    anomaly.fit(development[FEAT])
+    example = test[FEAT].head(3)
+    with mlflow.start_run(run_name="retail_temporal_release") as run:
+        mlflow.log_params({"label": "no_order_next_30d", "as_of": str(as_of),
+                           "train_cutoff": str(as_of-timedelta(days=90)),
+                           "validation_cutoff": str(as_of-timedelta(days=60)),
+                           "test_cutoff": str(as_of-timedelta(days=30))})
+        mlflow.log_metrics({"test_"+k: v for k,v in metrics.items()})
+        for path, model in [("churn_pipeline", churn), ("segmentation_pipeline", segment), ("anomaly_pipeline", anomaly)]:
+            mlflow.sklearn.log_model(model, artifact_path=path, input_example=example)
+        run_id = run.info.run_id
+        centres = development.assign(cluster=segment.predict(development[FEAT])).groupby("cluster").orders_90d.mean()
+        metadata = {
+            "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
+            "baseline_orders_90d": float(development.orders_90d.mean()),
+            "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
+            "example": example.to_dict(orient="records"),
+        }
+        mlflow.set_tags({"release_metadata":json.dumps(metadata),"release_key":release_key})
+    return run_id
 
-spark.sql(f"""
-INSERT INTO {CAT}.retail_monitoring.pipeline_runs
-VALUES ('{RUN_ID}','04_ml_training','ml','SUCCEEDED',{scored_rows},timestamp('{_ml_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _ml_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition',:registration_note)
-""", args={"registration_note": registration_note})
-print("ML complete.")
+def publish_release(run_id):
+    metadata = json.loads(registry.get_run(run_id).data.tags["release_metadata"])
+    example = pd.DataFrame(metadata.pop("example"), columns=FEAT)
+    result = dict(metadata)
+    for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
+        uri = f"runs:/{run_id}/{path}"
+        reference = verified_version(name, uri, example)
+        expected = mlflow.sklearn.load_model(uri)
+        persisted = mlflow.sklearn.load_model(reference["uri"])
+        np.testing.assert_array_equal(expected.predict(example), persisted.predict(example))
+        result[name] = reference
+    result["anomaly_uri"] = f"runs:/{run_id}/anomaly_pipeline"
+    if not np.isfinite(mlflow.sklearn.load_model(result["anomaly_uri"]).predict(example)).all():
+        raise ValueError("Anomaly artifact smoke test failed")
+    return result
+
+# COMMAND ----------
+
+# Publish the complete verified set in one Delta transaction. Retry an already
+# committed week by reading its release record. The job permits one active run.
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
+ (release_week DATE, payload STRING, published_at TIMESTAMP) USING DELTA""")
+bounds = spark.sql(f"SELECT MIN(order_date),MAX(order_date) FROM {CAT}.retail_silver.fact_orders").first()
+as_of = bounds[1]
+week = started.date() - timedelta(days=started.weekday())
+def read_release():
+    rows = spark.sql(f"SELECT payload FROM {ML}.verified_releases WHERE release_week=:week",
+                     args={"week": week}).take(1)
+    return json.loads(rows[0].payload) if rows else None
+
+release = read_release()
+if release is None:
+    release_key = f"temporal-v1-{CAT}-{week.isoformat()}"
+    experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
+    trained = registry.search_runs([experiment.experiment_id],
+        filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
+        max_results=1, order_by=["attributes.start_time DESC"])
+    if not trained and (as_of is None or (as_of - bounds[0]).days < 179):
+        raise ValueError("Weekly training requires 180 days of order history for complete feature and outcome windows")
+    run_id = trained[0].info.run_id if trained else train_release(as_of)
+    candidate = publish_release(run_id)
+    spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
+        (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
+        WHEN NOT MATCHED THEN INSERT VALUES(s.release_week,s.payload,current_timestamp())""",
+        args={"week": week, "payload": json.dumps(candidate)})
+    release = read_release()
+
+churn = mlflow.sklearn.load_model(release["churn_model"]["uri"])
+segment = mlflow.sklearn.load_model(release["segmentation_model"]["uri"])
+anomaly = mlflow.sklearn.load_model(release["anomaly_uri"])
+def score_batches(frames):
+    for frame in frames:
+        for start in range(0, len(frame), 512):
+            part = frame.iloc[start:start+512]
+            values = part[FEAT]
+            probs = churn.predict_proba(values)[:,1]
+            clusters = segment.predict(values)
+            yield pd.DataFrame({"customer_id":part.customer_id.to_numpy(), "churn_probability":probs,
+                                "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,
+                                "anomaly_score_raw":-anomaly.decision_function(values),
+                                "is_anomaly":(anomaly.predict(values)==-1).astype(int),
+                                "orders_90d":part.orders_90d.to_numpy()})
+
+schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long"
+predictions = (features(as_of).mapInPandas(score_batches, schema)
+               .withColumn("model_version", F.lit(release["churn_model"]["version"]))
+               .withColumn("model_run_id", F.lit(release["churn_model"]["run_id"]))
+               .withColumn("segmentation_version", F.lit(release["segmentation_model"]["version"]))
+               .withColumn("feature_cutoff", F.lit(as_of))
+               .withColumn("actual_churn", F.lit(None).cast("int"))
+               .withColumn("scored_at", F.current_timestamp()))
+def replace(table, frame):
+    frame.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(table)
+replace(f"{ML}.churn_predictions", predictions)
+scored = spark.table(f"{ML}.churn_predictions")
+labels = F.create_map(*[F.lit(v) for k,label in release["labels"].items() for v in (int(k),label)])
+replace(f"{ML}.customer_segments", scored.select("customer_id",F.col("cluster").alias("segment_id"),
+        labels[F.col("cluster")].alias("segment_label"),"segmentation_version","model_run_id","scored_at"))
+replace(f"{ML}.anomaly_scores", scored.select("customer_id","anomaly_score_raw","is_anomaly","model_run_id","scored_at"))
+spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_summary AS
+ SELECT is_anomaly,count(*) AS count,avg(churn_probability) AS avg_churn FROM {ML}.churn_predictions GROUP BY is_anomaly""")
+spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_kpi AS SELECT current_date() AS report_date,
+ count(*) AS total_scored,sum(is_anomaly) AS anomaly_count,avg(is_anomaly)*100 AS anomaly_rate_pct,
+ avg(churn_probability) AS avg_churn_risk FROM {ML}.churn_predictions""")
+spark.sql(f"""CREATE OR REPLACE TABLE {OPS}.anomaly_events AS
+ SELECT concat('ANM-',customer_id) AS event_id,customer_id AS entity_id,'customer' AS entity_type,
+ 'customer_behavior' AS anomaly_type, CASE WHEN rank_pct>=.9 THEN 'critical' WHEN rank_pct>=.7 THEN 'high' ELSE 'medium' END AS severity,
+ anomaly_score_raw AS anomaly_score,churn_probability,scored_at AS detected_at
+ FROM (SELECT *,percent_rank() OVER(ORDER BY anomaly_score_raw) AS rank_pct FROM {ML}.churn_predictions WHERE is_anomaly=1)
+ ORDER BY anomaly_score_raw DESC,customer_id LIMIT 500""")
+
+# COMMAND ----------
+
+# Seasonal demand_forecast baseline, not a calibrated forecast. Explicit zero-sale
+# days participate in each weekday mean and each of three 7-day backtest windows.
+spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
+ WITH dates AS (SELECT explode(sequence(date_sub(:as_of,76),date_add(:as_of,30))) AS d),
+ sales AS (SELECT i.product_id,o.order_date AS d,sum(i.quantity) AS units FROM {CAT}.retail_silver.fact_order_items i
+ JOIN {CAT}.retail_silver.fact_orders o USING(order_id) WHERE o.order_date BETWEEN date_sub(:as_of,76) AND :as_of
+ AND o.order_status <> 'Cancelled' GROUP BY i.product_id,o.order_date),
+ panel AS (SELECT p.product_id,d.d,coalesce(s.units,0) AS units FROM {CAT}.retail_silver.dim_products p
+ CROSS JOIN dates d LEFT JOIN sales s ON s.product_id=p.product_id AND s.d=d.d),
+ origins AS (SELECT explode(array(:as_of,date_sub(:as_of,7),date_sub(:as_of,14),date_sub(:as_of,21))) AS origin),
+ weekday_mean AS (SELECT product_id,origin,dayofweek(d) AS weekday,avg(units) AS forecast FROM panel CROSS JOIN origins
+ WHERE d BETWEEN date_sub(origin,55) AND origin GROUP BY product_id,origin,dayofweek(d)),
+ daily AS (SELECT p.*,w.origin,w.forecast FROM panel p JOIN weekday_mean w
+ ON w.product_id=p.product_id AND w.weekday=dayofweek(p.d) AND p.d>w.origin
+ AND p.d<=date_add(w.origin,IF(w.origin=:as_of,30,7)))
+ SELECT product_id,'next_30d' AS forecast_period,CAST(round(sum(IF(origin=:as_of,forecast,0))) AS BIGINT) AS predicted_units,
+ avg(IF(origin<:as_of,abs(forecast-units),NULL)) AS backtest_mae,
+ count_if(origin<:as_of) AS backtest_days,'8_week_weekday_mean' AS forecast_method,current_timestamp() AS generated_at
+ FROM daily GROUP BY product_id""",args={"as_of":as_of})
+
+spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS SELECT
+ model_version,model_run_id,max(feature_cutoff) AS feature_cutoff,max(scored_at) AS scored_at,count(*) AS scored_customers,
+ datediff(current_date(),max(feature_cutoff)) AS source_age_days,avg(churn_probability) AS mean_churn_probability,
+ (avg(orders_90d)-:baseline)/nullif(:sd,0) AS orders_mean_shift_sd,:f1 AS held_out_f1,:ap AS held_out_pr_auc
+ FROM {ML}.churn_predictions GROUP BY model_version,model_run_id""",
+ args={"baseline": release["baseline_orders_90d"],"sd":release["baseline_sd_orders_90d"],"f1":release["f1"],"ap":release["pr_auc"]})
+scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
+spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
+ :started,current_timestamp(),:duration,'weekly-temporal-v1','free-edition',NULL)""",
+ args={"id":RUN_ID,"rows":scored_rows,"started":started,"duration":(datetime.now(timezone.utc)-started).total_seconds()})

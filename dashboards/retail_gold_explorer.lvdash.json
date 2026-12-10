@@ -26,6 +26,15 @@
       ],
       "catalog": "workspace",
       "schema": "retail_gold"
+    },
+    {
+      "name": "model_monitoring",
+      "displayName": "Retail model and freshness monitoring",
+      "queryLines": [
+        "SELECT model_version, source_age_days, held_out_pr_auc, orders_mean_shift_sd FROM `workspace`.`retail_gold`.`model_monitoring`"
+      ],
+      "catalog": "workspace",
+      "schema": "retail_gold"
     }
   ],
   "pages": [
@@ -39,7 +48,7 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## RetailAI — Gold Explorer\n",
-                "**Gold tables only (Free Edition):** `retail_gold.customer_360`, `retail_gold.data_quality_kpi`, and `retail_gold.live_sales_minute` (populated by `06_realtime_streaming` AvailableNow runs). Revenue is refund-aware; cancelled orders contribute zero revenue. The `demand_forecast` table is a deterministic 90-day daily-average baseline, not a calibrated forecast, and is intentionally not charted here. Catalog is `workspace` — change it if your workspace uses a different catalog."
+                "Gold tables show customer revenue, quality, live sales and model monitoring. Model performance uses a held-out synthetic 30-day inactivity window."
               ]
             }
           },
@@ -234,6 +243,123 @@
             "y": 5,
             "width": 6,
             "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "source_age_days",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "model_monitoring",
+                  "fields": [
+                    {
+                      "name": "source_age_days",
+                      "expression": "MAX(`source_age_days`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "source_age_days"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Order data age (days)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "held_out_pr_auc",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "model_monitoring",
+                  "fields": [
+                    {
+                      "name": "held_out_pr_auc",
+                      "expression": "MAX(`held_out_pr_auc`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "held_out_pr_auc"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Held-out average precision"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 10,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "orders_mean_shift_sd",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "model_monitoring",
+                  "fields": [
+                    {
+                      "name": "orders_mean_shift_sd",
+                      "expression": "MAX(`orders_mean_shift_sd`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "orders_mean_shift_sd"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Order frequency shift (training SD)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 10,
+            "width": 4,
+            "height": 3
           }
         }
       ],
