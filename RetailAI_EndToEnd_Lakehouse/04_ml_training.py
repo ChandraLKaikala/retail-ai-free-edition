@@ -296,7 +296,8 @@ def publish_release(run_id):
 
 # Publish the complete verified set in one Delta transaction. Retry an already
 # committed week by reading its release record. The job permits one active run.
-spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
+if not evaluation_only:
+    spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
  (release_week DATE, payload STRING, published_at TIMESTAMP) USING DELTA""")
 # Consecutive committed dates certify zero-activity days. A recent order alone
 # cannot establish that its preceding lookback or a subsequent label is complete.
@@ -330,6 +331,8 @@ def get_or_train():
         filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
         max_results=1, order_by=["attributes.start_time DESC"])
     run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous)
+    if published_input() != (curation_version,publication_id):
+        raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
     spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
