@@ -2,6 +2,8 @@
 
 This source is for the existing [Retail AI Platform](https://retail-ai-platform-7474657016054534.aws.databricksapps.com) app. It uses its service principal and predefined read-only queries over the Retail tables. Grant the principal use of the selected warehouse and read access to the Retail tables it queries. Set `DATABRICKS_WAREHOUSE_ID` if the principal can see multiple SQL warehouses. With one visible warehouse, the app selects it automatically. `RETAIL_CATALOG` defaults to `workspace`.
 
+The metrics cards format numeric warehouse results as readable values, including decimal amounts returned as strings. The Data publication card requires `SELECT` on `workspace.retail_monitoring.curation_publication` for the existing app service principal. Resolve the principal from the app resource. For another catalog, use its matching `retail_monitoring.curation_publication` table. The existing schema, catalog, and warehouse usage grants apply.
+
 ## Deploy and verify
 
 The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app after an explicit dispatch on `main` or an automatic deployment on an opted-in push to `main`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.

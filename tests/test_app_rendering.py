@@ -111,6 +111,11 @@ def test_display_value_keeps_null_distinct_from_zero():
       assert.equal(displayValue(undefined, '', ' orders'), 'Unavailable');
       assert.equal(displayValue(0, '', '%'), '0%');
       assert.equal(displayValue('12', '$'), '$12');
+      assert.equal(displayValue('1.3461026442E8', '$'), '$134,610,264.42');
+      assert.equal(displayValue('24917', '', ' orders'), '24,917 orders');
+      assert.equal(displayValue('88.04', '', '%'), '88.04%');
+      assert.equal(displayValue('NaN'), 'Unavailable');
+      assert.equal(displayValue('  '), 'Unavailable');
     """
     subprocess.run(["node", "-e", script], check=True)
 
