@@ -118,7 +118,7 @@ resources:
               stream_workflow_run_id: "{{job.run_id}}"
         # Final task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
         # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
-        # (OPTIMIZE then VACUUM RETAIN 168 HOURS, catalog-parameterised).
+        # (conditional OPTIMIZE; VACUUM retains 168 hours and requires explicit confirmation).
         - task_key: maintenance
           timeout_seconds: 600
           depends_on:
