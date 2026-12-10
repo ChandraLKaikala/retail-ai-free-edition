@@ -686,6 +686,13 @@ def test_manual_sql_omits_checkpoint_dependent_maintenance():
     source = read_notebook("09_maintenance.py")
     nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
     assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables
+    assert "RETAIN 7 DAYS" not in source
+    assert 'spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")' in source
+    assert 'spark.sql(f"DESCRIBE DETAIL {table_fqn}")' in source
+    operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
+    assert all(not line.startswith("# MAGIC") for line in operation_cell.splitlines())
+    assert 'mode == "weekly" and local_day.weekday() != 6' in source
+    assert 'if mode == "inspect":' in source
     assert "if consumer_retention_verified:" in source
 
 
