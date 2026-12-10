@@ -29,6 +29,10 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
 
 ## Free Edition and release checks
 
+The installer retries transient download errors at most twice using the official
+Databricks CLI release and a bounded time budget. The same pinned checksum
+must pass before extraction. A checksum mismatch stops installation.
+
 The workflow checks reachable Git history and the checkout for credentials
 with a checksum-pinned scanner. The deployment also verifies the
 Databricks CLI release checksum before it receives workspace credentials. Credential values, findings, and reports
