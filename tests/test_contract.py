@@ -973,6 +973,16 @@ def test_release_regression_gate_and_fallback():
     validate = scope["validate_candidate"]
     valid = {"pr_auc":.78,"f1":.72,"balanced_accuracy":.65,"tp":60,"tn":30}
     validate(valid,.66,{"pr_auc":.77,"f1":.71})
+    for invalid in ({}, {"pr_auc": float("nan"), "f1": .71},
+                    {"pr_auc": .77, "f1": float("inf")}, {"pr_auc": -1, "f1": .71},
+                    {"pr_auc": .77, "f1": None}):
+        with pytest.raises(ValueError, match="incumbent held-out"):
+            validate(valid, .66, invalid)
+    for prevalence in (0, 1, -0.1):
+        with pytest.raises(ValueError, match="valid probability ranges"):
+            validate(valid, prevalence)
+    with pytest.raises(ValueError, match="valid probability ranges"):
+        validate(dict(valid, pr_auc=1.1), .66)
     with pytest.raises(ValueError,match="prevalence"):
         validate(valid,.79)
     with pytest.raises(ValueError,match="regressed"):
@@ -1381,7 +1391,16 @@ def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatc
     with pytest.raises(RuntimeError, match="unpublished manifest"):
         policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
     statements = [call.args[0] for call in spark.sql.call_args_list]
-    assert len(statements) == 2
+    assert len(statements) == 1
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[0]
+    assert "MERGE INTO" not in statements[0]
+    spark.reset_mock()
+    spark.sql.return_value.first.side_effect = [SimpleNamespace(n=0), SimpleNamespace(n=1)]
+    with pytest.raises(RuntimeError, match="unpublished manifest"):
+        policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
+    statements = [call.args[0] for call in spark.sql.call_args_list]
+    assert len(statements) == 3
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[-1]
     assert all("explode(candidate_batch_ids)" in statement for statement in statements)
     assert all("publication_id = :id" in statement for statement in statements)
     assert not any("SET published_version" in statement for statement in statements)
@@ -1490,3 +1509,51 @@ def test_required_business_date_rules_do_not_ignore_missing_or_invalid_dates():
     for rule in ("QR004", "QR007", "QR035", "QR036"):
         assert "try_cast" in rules[rule] and "IS NULL" in rules[rule]
         assert previous[rule] != rules[rule]
+
+
+def test_historical_certification_requires_one_completed_receipt():
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    tree = ast.parse(read_notebook("01_bronze_ingestion.py"))
+    node = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                and node.name == "read_historical_certificate")
+    scope = {"date": date}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<certificate>", "exec"), scope)
+    read = scope["read_historical_certificate"]
+    today = date(2026, 12, 10)
+    timestamp = datetime(2026, 12, 9)
+    receipt = dict(status="CURATED", expected_rows=0, business_date=today,
+                   started_at=timestamp, bronze_completed_at=timestamp, curated_completed_at=timestamp)
+    def spark(rows):
+        return SimpleNamespace(sql=lambda statement: (
+            SimpleNamespace(collect=lambda: rows) if "LIMIT 2" in statement else None))
+    valid = SimpleNamespace(**receipt)
+    assert read(spark([]), "manifest", today) is None
+    assert read(spark([valid]), "manifest", today) is valid
+    for rows in ([valid, valid], [SimpleNamespace(**{**receipt, "status": "STARTED"})],
+                 [SimpleNamespace(**{**receipt, "business_date": date(2027, 1, 1)})],
+                 [SimpleNamespace(**{**receipt, "curated_completed_at": None})]):
+        with pytest.raises(RuntimeError, match="historical certification|Historical certification"):
+            read(spark(rows), "manifest", today)
+
+
+def test_weekly_release_receipt_requires_unique_valid_payload():
+    import ast
+    import json
+    from types import SimpleNamespace
+    import pytest
+    source = read_notebook("04_ml_training.py")
+    fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_week_payload")
+    scope = {"json": json}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<weekly-receipt>", "exec"), scope)
+    check = scope["verified_week_payload"]
+    assert check(SimpleNamespace(copies=1, payload='{"release":"fixture"}')) == {"release": "fixture"}
+    for row in (None, SimpleNamespace(copies=0, payload=None),
+                SimpleNamespace(copies=2, payload='{"release":"fixture"}'),
+                SimpleNamespace(copies=1, payload='null'),
+                SimpleNamespace(copies=1, payload='[]'),
+                SimpleNamespace(copies=1, payload='{')):
+        with pytest.raises(RuntimeError):
+            check(row)
+    assert "GROUP BY release_week ORDER BY release_week DESC LIMIT 2" in source
+    assert source.count("verified_week_payload(row)") >= 2

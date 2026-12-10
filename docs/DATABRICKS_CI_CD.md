@@ -164,3 +164,9 @@ Optional App deployment now requires a manual workflow dispatch with deploy_app=
 Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
 
 Only reviewed action families pinned to immutable commits can access their declared workflow roles, and the protected shell step remains the only consumer of Databricks secret expressions. Static compatibility tests also inspect literal interpolated SQL and reject dynamic or sub-seven-day VACUUM retention and unsupported Spark/GPU APIs.
+
+### Production evidence checks
+
+Historical curation reuses a certificate only when its manifest contains one completed receipt with a valid business date and ordered completion timestamps. Publication checks for exactly one manifest row per fenced candidate batch before and after promotion. It rejects malformed table identifiers, unsupported control states, invalid batch dates, and malformed readback counts.
+
+Weekly model release selection requires one verified receipt per week. Model promotion requires finite, in-range incumbent comparison metrics when an incumbent is available. Maintenance validates checkpoint JSON and receipt identities against the configured landing subtree and caps inspection at 100,000 receipts. These checks preserve the existing checkpoint and serving resources.
