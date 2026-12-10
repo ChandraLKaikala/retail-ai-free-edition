@@ -1186,3 +1186,15 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
+
+def test_quality_gate_does_not_round_away_real_failures():
+    import runpy
+    gate = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["evaluate_quality"]
+    assert gate(10_000_000, 1, 0.0) == (0.0, "FAIL")
+    assert gate(10, 1, 10) == (10.0, "PASS")
+    for threshold in (float("nan"), float("inf"), -1, 101):
+        with pytest.raises(ValueError, match="threshold"):
+            gate(10, 0, threshold)
+    for total, failed in ((-1, 0), (10, None), (10, 11), (10, 0.1)):
+        with pytest.raises(ValueError, match="violation count"):
+            gate(total, failed, 0)
