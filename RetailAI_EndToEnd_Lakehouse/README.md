@@ -123,6 +123,8 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 ### Data Quality
 
+A rule execution error leaves its violation count, passed count and failure rate unknown. It cannot report untested rows as passing. The quality gate still blocks publication when a rule cannot be evaluated.
+
 Reviewed validity checks count missing numeric, categorical and country-code values as violations, rather than letting SQL UNKNOWN skip them. The setup task updates only exact previous built-in SQL text; custom rule metadata is preserved.
 
 Quality thresholds must be finite percentages between 0 and 100. The gate compares unrounded violation proportions (including zero-tolerance rules); display rounding cannot turn a genuine failure into a pass.
