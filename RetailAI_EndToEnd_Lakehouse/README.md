@@ -273,7 +273,7 @@ The final job task performs maintenance after validation on Sundays in America/C
 - Gold: `retail_gold.customer_360`, `product_kpis`, `data_quality_kpi`, `live_sales_minute`
 - ML: `retail_ml.churn_predictions`
 
-`sql/maintenance.sql` covers the ten nonstreaming tables as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
+`sql/maintenance.sql` provides a read-only inventory of ten nonstreaming tables. It contains no executable OPTIMIZE or VACUUM. Use notebook `09_maintenance.py` for controlled maintenance, with its existing retention and checkpoint gates.
 
 Use `maintenance_mode=inspect` for file and checkpoint diagnostics without table writes. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 
@@ -422,3 +422,5 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+The standalone SQL inventory is deliberately nonmutating, so opening it and running all cells cannot bypass the notebook's explicit retention confirmation. The commented VACUUM statements are reference only.

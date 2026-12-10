@@ -675,25 +675,20 @@ def test_checkpoint_receipt_must_belong_to_expected_landing_root():
 
 
 def test_manual_sql_omits_checkpoint_dependent_maintenance():
-    """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
-
-    The notebook is the job's maintenance implementation; the .sql file is
-    the standalone/manual equivalent. If the two lists drift, one of them
-    silently skips a table, so the test parses both and compares them.
-    """
+    """Read-only SQL inventory mirrors the notebook nonstreaming table set."""
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
     sql_tables = [
-        line.split()[1].rstrip(";").split(".", 1)[1]
+        line.split()[2].rstrip(";").split(".", 1)[1]
         for line in sql.splitlines()
-        if line.strip().startswith("OPTIMIZE")
+        if line.strip().startswith("DESCRIBE DETAIL")
     ]
     assert len(sql_tables) == 10, (
-        f"sql/maintenance.sql must OPTIMIZE 10 tables; found {len(sql_tables)}"
+        f"sql/maintenance.sql must inspect 10 tables; found {len(sql_tables)}"
     )
     source = read_notebook("09_maintenance.py")
     nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
     assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables, (
-        "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
+        "09_maintenance.py TABLES must match sql/maintenance.sql inventory "
         f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
     )
     # Keep the executable retention at seven days, expressed in hours.
@@ -718,7 +713,11 @@ def test_maintenance_sql_uses_retain_168_hours():
     VACUUM ... RETAIN 7 DAYS. 168 HOURS is exactly 7 days.
     """
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
-    vacuum = [line.strip() for line in sql.splitlines() if line.strip().startswith("VACUUM")]
+    executable = [line.strip() for line in sql.splitlines()
+                  if line.strip() and not line.lstrip().startswith("--")]
+    assert len(executable) == 10
+    assert all(line.startswith("DESCRIBE DETAIL ") for line in executable)
+    vacuum = [line.strip() for line in sql.splitlines() if line.strip().startswith("-- VACUUM ")]
     assert len(vacuum) == 10
     assert all(line.endswith("RETAIN 168 HOURS;") for line in vacuum)
 
