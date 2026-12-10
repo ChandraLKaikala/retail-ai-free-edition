@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+Saved release evidence is parsed as strict UTF-8 JSON with unique keys and finite JSON constants. Ambiguous, malformed, non-object, or larger-than-16-MiB release files stop verification without logging their contents. The limit is an explicit conservative bound for these small Free Edition projects.

@@ -136,21 +136,43 @@ def smoke_check(summary, config):
         print(f"Verified {resource}")
 
 
+def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
+    """Treat the saved plan, resolved configuration and summary as evidence."""
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key")
+            result[key] = value
+        return result
+    def reject_constant(_):
+        raise ValueError("Nonfinite JSON value")
+    try:
+        with Path(path).open("rb") as document:
+            raw = document.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError("Oversized release evidence")
+        result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                            parse_constant=reject_constant)
+        if not isinstance(result, dict):
+            raise ValueError("Release evidence must be a JSON object")
+        return result
+    except (OSError, UnicodeError, ValueError):
+        sys.exit("Invalid or oversized Databricks release JSON evidence.")
+
+
 if __name__ == "__main__":
     phase, *arguments = sys.argv[1:]
     if phase == "auth":
         check_authentication()
         sys.exit(0)
     path, *rest = arguments
-    with Path(path).open(encoding="utf-8") as document:
-        data = json.load(document)
+    data = load_release_json(path)
     if phase == "plan":
         check_compatibility(data)
-        with Path(rest[0]).open(encoding="utf-8") as document:
-            check_plan(json.load(document))
+        check_plan(load_release_json(rest[0]))
     elif phase == "smoke":
-        with Path(rest[0]).open(encoding="utf-8") as document:
-            smoke_check(data, json.load(document))
+        smoke_check(data, load_release_json(rest[0]))
     elif phase == "app":
         identity = "retail-ai-platform"
         expected_source = data["workspace"]["file_path"] + "/extensions/app"
