@@ -335,19 +335,38 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_summary IS 'Anomaly summa
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.anomaly_kpi IS 'Anomaly KPI: total scored, anomaly count, rate, and avg churn risk'")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_monitoring.anomaly_events IS 'Top 500 anomaly events by score with severity tier and churn probability'")
 
-# The scored tables are usable even if publishing an individual artifact fails.
+# Scoring and publishing have separate outcomes. Keep serving the last ready
+# version while an earlier upload is pending, and give operators a visible status.
+registry = mlflow.MlflowClient(registry_uri="databricks-uc")
+registration_issues = []
 for model_uri, model_name in (
     (best_model_uri, "churn_model"),
     (segmentation_model_uri, "segmentation_model"),
 ):
+    full_name = f"{CAT}.retail_ml.{model_name}"
     try:
-        registered = mlflow.register_model(model_uri, f"{CAT}.retail_ml.{model_name}")
+        versions = registry.search_model_versions(f"name = '{full_name}'")
+        pending_versions = sorted(
+            int(version.version) for version in versions
+            if version.status == "PENDING_REGISTRATION"
+        )
+        if pending_versions:
+            pending = ", ".join(map(str, pending_versions))
+            registration_issues.append(f"{model_name}: pending versions {pending}, publish skipped")
+            continue
+        registered = mlflow.register_model(model_uri, full_name)
         print(f"Unity Catalog registration: {model_name} version {registered.version}, status {registered.status}")
+        if registered.status != "READY":
+            registration_issues.append(f"{model_name}: version {registered.version} is {registered.status}")
     except Exception as exc:
-        print(f"Model registration failed for {model_name}: {type(exc).__name__}: {str(exc)[:200]}")
+        registration_issues.append(f"{model_name}: publishing failed ({type(exc).__name__})")
+
+registration_note = "; ".join(registration_issues)
+if registration_note:
+    print(f"Unity Catalog publishing requires attention: {registration_note}")
 
 spark.sql(f"""
 INSERT INTO {CAT}.retail_monitoring.pipeline_runs
-VALUES ('{RUN_ID}','04_ml_training','ml','SUCCEEDED',{scored_rows},timestamp('{_ml_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _ml_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition','')
-""")
+VALUES ('{RUN_ID}','04_ml_training','ml','SUCCEEDED',{scored_rows},timestamp('{_ml_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _ml_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition',:registration_note)
+""", args={"registration_note": registration_note})
 print("ML complete.")

@@ -287,3 +287,14 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 ## GitHub Actions deployment
 
 See the [Databricks deployment runbook](../docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
+
+
+### Model publishing status
+
+The training task writes scored tables and logs the selected models to the
+MLflow experiment. Unity Catalog publishing has a separate outcome. Look at
+`retail_monitoring.pipeline_runs.error_message` for the `04_ml_training` row.
+If an earlier version of a model remains pending, training skips another
+publish attempt for that model to avoid accumulating incomplete versions.
+Inspect the pending version and retain the last ready version. Once the
+pending registration is resolved, the next training run can publish again.
