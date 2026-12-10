@@ -28,6 +28,8 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
+from retail_score_contract import pin_score_views
+score_snapshot_version = pin_score_views(spark,CAT)
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
@@ -90,7 +92,7 @@ def get_high_churn_customers(limit=10):
     rows = spark.sql(f"""
         SELECT c.customer_id, c.full_name, c.customer_segment,
                m.churn_probability, c.total_revenue, c.days_since_last_order
-        FROM {CAT}.retail_ml.churn_predictions m
+        FROM pinned_churn_predictions m
         JOIN {CAT}.retail_gold.customer_360 c ON m.customer_id = c.customer_id
         WHERE m.churn_probability >= 0.6
         ORDER BY m.churn_probability DESC LIMIT {limit}""").collect()
@@ -105,7 +107,7 @@ def get_anomaly_details(limit=10):
     rows = spark.sql(f"""
         SELECT entity_id, ROUND(anomaly_score,4) as score,
                ROUND(churn_probability,4) as churn_prob
-        FROM {CAT}.retail_monitoring.anomaly_events
+        FROM pinned_anomaly_events
         ORDER BY anomaly_score DESC LIMIT {limit}""").collect()
     if not rows: return "No anomaly events found."
     lines = ["| Customer ID | Anomaly Score | Churn Prob |", "|-------------|---------------|------------|"]
@@ -157,9 +159,9 @@ def get_ml_model_summary():
     churn = spark.sql(f"""SELECT COUNT(*) as total,
         SUM(CASE WHEN churn_probability>=0.7 THEN 1 ELSE 0 END) as high_risk,
         ROUND(AVG(churn_probability)*100,1) as avg_prob
-        FROM {CAT}.retail_ml.churn_predictions""").collect()[0]
+        FROM pinned_churn_predictions""").collect()[0]
     segs = spark.sql(f"""SELECT segment_label, COUNT(*) as n
-        FROM {CAT}.retail_ml.customer_segments GROUP BY segment_label ORDER BY n DESC""").collect()
+        FROM pinned_customer_segments GROUP BY segment_label ORDER BY n DESC""").collect()
     demand_top = spark.sql(f"""SELECT product_id, predicted_units
         FROM {CAT}.retail_ml.demand_forecast ORDER BY predicted_units DESC LIMIT 5""").collect()
     out = (f"**Churn Model** (Random Forest)\n"

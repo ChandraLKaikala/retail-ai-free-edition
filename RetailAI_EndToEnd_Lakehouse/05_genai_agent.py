@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 import re, time, uuid
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
+from retail_score_contract import pin_score_views
+score_snapshot_version = pin_score_views(spark,CAT)
 RUN_ID = str(uuid.uuid4())[:8]
 _genai_start = datetime.now(timezone.utc).replace(tzinfo=None)
 print("Initializing GenAI & Agentic AI System...\n")
@@ -69,7 +71,7 @@ try:
     if not code:
         raise ValueError("Empty notebook export")
     input_tables = ("retail_bronze.knowledge_documents","retail_silver.fact_orders","retail_silver.dim_customers",
-                    "retail_ml.churn_predictions","retail_ml.anomaly_scores","retail_monitoring.anomaly_events",
+                    "retail_ml.churn_predictions",
                     "retail_quality.quality_results","retail_gold.data_quality_kpi")
     versions = {table:spark.sql(f"DESCRIBE HISTORY {CAT}.{table} LIMIT 1").first().version for table in input_tables}
     last_input_run = spark.sql(f"SELECT max(end_time) FROM {CAT}.retail_monitoring.pipeline_runs WHERE notebook <> '05_genai_agent'").first()[0]
@@ -179,9 +181,9 @@ class MetricTool:
         "avg_order_value": f"SELECT ROUND(AVG(net_revenue),2) AS val FROM {CAT}.retail_silver.fact_orders WHERE order_status <> 'Cancelled'",
         "total_orders": f"SELECT COUNT(*) AS val FROM {CAT}.retail_silver.fact_orders WHERE order_status <> 'Cancelled'",
         "active_customers": f"SELECT COUNT(*) AS val FROM {CAT}.retail_silver.dim_customers WHERE status='Active' AND is_current=true",
-        "high_churn_risk": f"SELECT COUNT(*) AS val FROM {CAT}.retail_ml.churn_predictions WHERE churn_predicted=1",
+        "high_churn_risk": f"SELECT COUNT(*) AS val FROM pinned_churn_predictions WHERE churn_predicted=1",
         "quality_score": f"SELECT COALESCE(overall_pass_rate_pct,0) AS val FROM {CAT}.retail_gold.data_quality_kpi LIMIT 1",
-        "anomaly_count": f"SELECT COUNT(*) AS val FROM {CAT}.retail_ml.anomaly_scores WHERE is_anomaly=1",
+        "anomaly_count": f"SELECT COUNT(*) AS val FROM pinned_anomaly_scores WHERE is_anomaly=1",
     }
     def get(self, metric):
         if metric not in self.METRICS:
@@ -194,7 +196,7 @@ class MetricTool:
 
 class AlertTool:
     def get_alerts(self, severity=None, limit=10):
-        df = spark.table(f"{CAT}.retail_monitoring.anomaly_events")
+        df = spark.table(f"pinned_anomaly_events")
         if severity:
             df = df.where(F.col("severity") == str(severity))
         return [r.asDict() for r in df.orderBy(F.col("detected_at").desc()).limit(int(limit)).collect()]
