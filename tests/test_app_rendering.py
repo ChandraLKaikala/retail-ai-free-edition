@@ -13,3 +13,45 @@ def test_frontend_renders_untrusted_values_as_text(tmp_path):
     path = tmp_path / "app.js"
     path.write_text(javascript)
     subprocess.run(["node", "--check", str(path)], check=True)
+
+
+def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
+    """Exercise endpoint behavior without an authenticated workspace or optional app dependencies."""
+    import importlib.util
+    import sys
+    import types
+
+    class FakeFlask:
+        def __init__(self, name):
+            pass
+
+        def route(self, *args, **kwargs):
+            return lambda fn: fn
+
+    flask = types.ModuleType("flask")
+    flask.Flask = FakeFlask
+    flask.jsonify = lambda value: value
+    flask.request = types.SimpleNamespace(get_json=lambda **kwargs: None)
+    sdk = types.ModuleType("databricks.sdk")
+    sdk.WorkspaceClient = lambda: None
+    sql = types.ModuleType("databricks.sdk.service.sql")
+    sql.ExecuteStatementRequestOnWaitTimeout = types.SimpleNamespace(CANCEL="CANCEL")
+    for name, module in (("flask", flask), ("databricks", types.ModuleType("databricks")),
+                         ("databricks.sdk", sdk), ("databricks.sdk.service", types.ModuleType("databricks.sdk.service")),
+                         ("databricks.sdk.service.sql", sql)):
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location("retail_app_test", Path(__file__).resolve().parents[1] / "extensions/app/app.py")
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+
+    def query(statement):
+        return [{"error": "unavailable"}] if "data_quality_kpi" in statement else [{"value": "1"}]
+    monkeypatch.setattr(app, "run_sql", query)
+    result = app.metrics()
+    assert result["unavailable"] == ["quality"]
+    assert result["revenue"] == {"value": "1"}
+    monkeypatch.setattr(app, "run_sql", lambda statement: [{"error": "unavailable"}])
+    assert app.metrics()[1] == 503
+    for value in (None, [], {"message": []}, {"message": "x" * 2001}):
+        flask.request.get_json = lambda **kwargs: value
+        assert app.chat()[1] == 400

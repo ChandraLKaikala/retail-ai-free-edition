@@ -103,13 +103,18 @@ def metrics():
     }
     single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn"}
     result = {}
+    unavailable = []
     with ThreadPoolExecutor(max_workers=3) as executor:
         for name, rows in zip(queries, executor.map(run_sql, queries.values())):
-            if rows and "error" not in rows[0]:
+            if rows and "error" in rows[0]:
+                unavailable.append(name)
+            elif rows:
                 result[name] = rows[0] if name in single_row_metrics else rows
 
     if not result:
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
+    if unavailable:
+        result["unavailable"] = unavailable
     return jsonify(result)
 
 
@@ -208,8 +213,12 @@ AGENT_DESCRIPTIONS = {
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
-    data = request.json or {}
-    user_query = (data.get("message") or "").strip().lower()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("message"), str):
+        return jsonify({"response": "Please provide a text message."}), 400
+    if len(data["message"]) > 2000:
+        return jsonify({"response": "Please keep your message under 2,000 characters."}), 400
+    user_query = data["message"].strip().lower()
     if not user_query:
         return jsonify({"response": "Please ask a question about your retail data."})
 
@@ -373,9 +382,13 @@ HTML = '''
 async function loadMetrics() {
   try {
     const resp = await fetch('/api/metrics');
+    if (!resp.ok) throw new Error('Metrics unavailable');
     const data = await resp.json();
     const grid = document.getElementById('metrics-grid');
     grid.replaceChildren();
+    if (data.unavailable?.length) {
+      grid.append(card('Some metrics are unavailable', data.unavailable.join(', '), 'Try again or check app logs.'));
+    }
 
     if (data.revenue) {
       grid.append(card('Total Revenue', '$' + (data.revenue.total_revenue || 0).toLocaleString(), (data.revenue.total_orders || 0) + ' orders'));
