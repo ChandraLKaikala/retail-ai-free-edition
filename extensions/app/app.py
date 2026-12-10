@@ -6,6 +6,7 @@ from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from itertools import islice
 from flask import Flask, request, jsonify
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout
@@ -15,6 +16,9 @@ app.config["MAX_CONTENT_LENGTH"] = 16384
 query_slots = BoundedSemaphore(3)
 metrics_lock = Lock()
 metrics_refresh_lock = Lock()
+warehouse_discovery_lock = Lock()
+MAX_RESULT_ROWS = 1000
+MAX_RESULT_BYTES = 2_000_000
 metrics_cache = {"value": None, "expires": 0.0}
 w = WorkspaceClient()
 
@@ -24,14 +28,20 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CATALOG):
 
 
 @lru_cache(maxsize=1)
-def warehouse_id():
+def _resolve_warehouse_id():
     configured = os.getenv("DATABRICKS_WAREHOUSE_ID")
     if configured:
         return configured
-    warehouses = [warehouse.id for warehouse in w.warehouses.list() if warehouse.id]
+    warehouses = list(islice((warehouse.id for warehouse in w.warehouses.list() if warehouse.id), 2))
     if len(warehouses) != 1:
         raise RuntimeError("Configure DATABRICKS_WAREHOUSE_ID for the Retail app.")
     return warehouses[0]
+
+
+def warehouse_id():
+    # lru_cache alone permits simultaneous cold-cache calls.
+    with warehouse_discovery_lock:
+        return _resolve_warehouse_id()
 
 
 def run_sql(sql):
@@ -61,8 +71,12 @@ def run_sql(sql):
         total_rows = getattr(response.manifest, "total_row_count", None)
         if total_rows is not None and total_rows != len(rows):
             return [{"error": "Retail query result is incomplete."}]
-        if len(set(columns)) != len(columns) or any(len(row) != len(columns) for row in rows):
+        if (any(not isinstance(column, str) or not column.strip() for column in columns)
+                or len({column.casefold() for column in columns}) != len(columns)
+                or any(not isinstance(row, (list, tuple)) or len(row) != len(columns) for row in rows)):
             return [{"error": "Retail query result has an unexpected schema."}]
+        if len(rows) > MAX_RESULT_ROWS or len(json.dumps(rows, ensure_ascii=False).encode("utf-8")) > MAX_RESULT_BYTES:
+            return [{"error": "Retail query result exceeds the display budget."}]
         return [dict(zip(columns, row)) for row in rows]
     except Exception as exc:
         app.logger.warning("Retail data query failed (%s)", type(exc).__name__)
@@ -178,6 +192,9 @@ def collect_metrics():
                 result["anomaly"] = {"anomaly_count":total["anomaly_count"],"anomaly_rate_pct":total["anomaly_rate_pct"],"total_scored":total["customers"]}
                 result["segments"] = [{"segment_label":r["segment_label"],"count":r["customers"]} for r in rows if str(r["is_total"])=="0"]
             elif rows and (name not in single_row_metrics or any(value is not None for value in rows[0].values())):
+                if name in single_row_metrics and len(rows) != 1:
+                    unavailable.append(name)
+                    continue
                 result[name] = rows[0] if name in single_row_metrics else rows
             else:
                 unavailable.append(name)

@@ -35,9 +35,14 @@ PUBLICATION = f"{CAT}.retail_monitoring.curation_publication"
 CURATION_VERSION = "retail-curation-v2"
 publication = read_publication(spark, PUBLICATION)
 revision_refresh = publication is None or publication.published_version != CURATION_VERSION
+# Fail before opening a publication rather than partially committing a large backlog.
+MAX_CURATION_BATCHES = 1000
 batches = spark.sql(f"""
 SELECT batch_id, expected_rows FROM {MANIFEST} WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')
+ORDER BY batch_id LIMIT {MAX_CURATION_BATCHES + 1}
 """).collect()
+if len(batches) > MAX_CURATION_BATCHES:
+    raise RuntimeError("Curation backlog exceeds the reviewed batch budget")
 batch_ids = [row.batch_id for row in batches]
 begin_publication(spark, PUBLICATION, RUN_ID, CURATION_VERSION, batch_ids, publication)
 full_snapshot = "snapshot_v1" in batch_ids or revision_refresh
@@ -311,6 +316,7 @@ UPDATE {CAT}.retail_gold.customer_kpis
 SET days_since_last_order = datediff(current_date(), last_order_date),
     tenure_days = datediff(current_date(), registration_date)
 WHERE NOT (tenure_days <=> datediff(current_date(), registration_date))
+   OR NOT (days_since_last_order <=> datediff(current_date(), last_order_date))
 """)
 
 # COMMAND ----------
