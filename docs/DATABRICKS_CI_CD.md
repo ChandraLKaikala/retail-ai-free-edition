@@ -150,3 +150,12 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+### Curation publication evidence hardening
+
+The publication helper validates explicit batch collections and calendar dates,
+prior published-version metadata, status representation, and table identifiers.
+Direct quality activation requires a VERIFYING candidate, and malformed remaining
+batch counts cannot activate a publication. Seven offline regression cases cover
+these checks. The existing single-writer and manifest fences remain necessary;
+this change does not independently certify live concurrency or mutate a table.
