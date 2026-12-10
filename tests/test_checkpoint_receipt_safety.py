@@ -73,3 +73,41 @@ def test_receipt_budget_is_enforced_before_processing_more_records():
             processed(0, ["0"], read([receipt("/landing/" + str(i) + ".json") for i in range(3)]))
     finally:
         globals_dict["MAX_SOURCE_RECEIPTS"] = previous
+
+
+def test_maintenance_requires_a_unique_aligned_terminal_checkpoint():
+    from types import SimpleNamespace
+
+    def files(*names):
+        return [SimpleNamespace(name=name) for name in names]
+
+    validate = POLICY["certified_checkpoint_end"]
+    assert validate(files("_metadata", "2", "3"), files("3")).name == "3"
+    for commits, offsets in (
+        (files("2"), files("3")), (files("3"), files("2")),
+        (files("3", "03"), files("3")), (files("3"), files("3", "3")),
+        (files(), files("3")), (files("3"), files()),
+    ):
+        with pytest.raises(ValueError):
+            validate(commits, offsets)
+
+
+def test_current_stream_receipt_cannot_reuse_a_stale_or_ambiguous_attempt():
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    start = datetime(2026, 12, 10, 12)
+    generation = "a" * 32
+    validate = POLICY["verified_stream_attempt"]
+    fields = dict(invocation_id="b" * 32, checkpoint_id=generation, status="SUCCEEDED",
+                  started_at=start, finished_at=start + timedelta(seconds=1),
+                  attempt_at=start, rows_written=0)
+    valid = SimpleNamespace(**fields)
+    older = SimpleNamespace(**{**fields, "attempt_at": start - timedelta(seconds=5)})
+    assert validate([valid], generation)
+    assert validate([valid, older], generation)
+    assert not validate([valid, valid], generation)
+    assert not validate([valid], "c" * 32)
+    for change in ({"status": "RUNNING"}, {"finished_at": None}, {"rows_written": -1},
+                   {"finished_at": start - timedelta(seconds=1)}, {"invocation_id": "invalid"}):
+        assert not validate([SimpleNamespace(**{**fields, **change}), older], generation)

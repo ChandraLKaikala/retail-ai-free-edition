@@ -1,6 +1,8 @@
 """Read the committed Spark text file-source checkpoint for maintenance."""
 
+from datetime import datetime
 import json
+import re
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 
@@ -43,6 +45,43 @@ def committed_source_offset(content):
     if type(offset) is not int or offset < 0:
         raise ValueError("No committed file-source offset is available.")
     return offset
+
+
+def certified_checkpoint_end(commits, offsets):
+    """Require canonical file identities and an exact terminal offset."""
+    def numeric_logs(files):
+        logs = {}
+        for file in files:
+            name = file.name
+            if not name.isascii() or not name.isdecimal():
+                continue
+            index = int(name)
+            if name != str(index) or index in logs:
+                raise ValueError("Ambiguous numeric checkpoint log identity.")
+            logs[index] = file
+        return logs
+
+    committed = numeric_logs(commits)
+    pending = numeric_logs(offsets)
+    if not committed or not pending or max(committed) != max(pending):
+        raise ValueError("Checkpoint lacks a matching terminal commit and offset.")
+    return committed[max(committed)]
+
+
+def verified_stream_attempt(attempts, generation):
+    """Certify one current, completed attempt for the inspected checkpoint."""
+    if not re.fullmatch(r"[0-9a-f]{32}", generation) or not attempts:
+        return False
+    latest = attempts[0]
+    if (latest.status != "SUCCEEDED" or latest.checkpoint_id != generation
+            or not isinstance(latest.invocation_id, str)
+            or not re.fullmatch(r"[0-9a-f]{32}", latest.invocation_id)
+            or not isinstance(latest.started_at, datetime) or not isinstance(latest.finished_at, datetime)
+            or latest.finished_at < latest.started_at
+            or type(latest.rows_written) is not int or latest.rows_written < 0):
+        return False
+    return (len(attempts) == 1 or
+            (isinstance(attempts[1].attempt_at, datetime) and latest.started_at > attempts[1].attempt_at))
 
 
 def processed_landing_files(committed_offset, log_names, read_log, *, expected_parent=None):

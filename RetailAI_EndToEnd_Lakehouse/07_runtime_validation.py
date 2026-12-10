@@ -21,6 +21,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
+from retail_stream_policy import verified_stream_attempt
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW=datetime.now(timezone.utc).replace(tzinfo=None); checks=[]
@@ -109,14 +110,21 @@ except Exception as e:
 dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
 workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
-    invocation = spark.sql(f"""
-    SELECT invocation_id, status FROM {CAT}.retail_monitoring.stream_executions
-    WHERE workflow_run_id = :id
-    ORDER BY coalesce(started_at, finished_at) DESC NULLS LAST, invocation_id DESC LIMIT 1
-    """, args={"id": workflow_id}).first()
-    completed = bool(invocation and invocation.invocation_id and invocation.status == "SUCCEEDED")
-    add("current_available_now_invocation", "streaming",
-        "PASS" if completed else "FAIL", completed, True)
+    try:
+        attempts = spark.sql(f"""
+        SELECT invocation_id, status, checkpoint_id, started_at, finished_at, rows_written,
+               coalesce(started_at, finished_at) AS attempt_at
+        FROM {CAT}.retail_monitoring.stream_executions
+        WHERE workflow_run_id = :id
+        ORDER BY attempt_at DESC NULLS LAST LIMIT 2
+        """, args={"id": workflow_id}).collect()
+        checkpoint = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
+        generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64).strip()
+        completed = verified_stream_attempt(attempts, generation)
+        add("current_available_now_invocation", "streaming",
+            "PASS" if completed else "FAIL", completed, True)
+    except Exception as error:
+        add("current_available_now_invocation", "streaming", "FAIL", False, True, type(error).__name__)
 
 if validate_optional:
     for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
