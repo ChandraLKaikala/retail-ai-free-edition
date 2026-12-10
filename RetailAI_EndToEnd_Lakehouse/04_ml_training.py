@@ -390,7 +390,8 @@ def score_batches(frames):
                                 "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,
                                 "anomaly_score_raw":-anomaly.decision_function(values),
                                 "is_anomaly":(anomaly.predict(values)==-1).astype(int),
-                                **{f:part[f].to_numpy() for f in CHURN_FEAT}})
+                                **{f:part[f].to_numpy() for f in FEAT},
+                                "tenure_days":part.tenure_days.to_numpy() if "tenure_days" in churn.feature_names_in_ else None})
 
 schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long, active_days_90d long, recency_days long, orders_30d long, tenure_days long"
 predictions = (features(as_of).mapInPandas(score_batches, schema)
@@ -415,10 +416,11 @@ def stage_scores():
 def reconcile_stage():
     stage = spark.table(stage_table)
     counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
-      count_if(tenure_days IS NULL OR tenure_days < 0 OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
+      count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
+      (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
       anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR model_run_id <> :modelrun) bad
-      FROM {stage_table}""",args={"run":RUN_ID,"modelrun":release["churn_model"]["run_id"]}).first()
+      FROM {stage_table}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"]}).first()
     if counts.n == 0 or counts.n != counts.unique_ids or counts.bad:
         raise ValueError("Staged score coverage, probabilities or provenance failed")
     expected = features(as_of).select("customer_id")
@@ -560,7 +562,7 @@ profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature
  percentile_approx(orders_30d,array(.1,.5,.9)) AS orders_30d_p10_p50_p90,
  percentile_approx(active_days_90d,array(.1,.5,.9)) AS active_days_p10_p50_p90,
  percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90,
- percentile_approx(tenure_days,array(.1,.5,.9)) AS tenure_days_p10_p50_p90
+ IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90
  FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
  args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
 profile.write.format("delta").mode("append").option("mergeSchema","true").saveAsTable(f"{ML}.scoring_feature_profiles")

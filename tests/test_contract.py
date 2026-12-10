@@ -1142,11 +1142,11 @@ def test_curated_schema_drift_fails_before_table_mutation():
         scope["publish"]("retail_silver.fact_orders", "order_id", source)
     spark.sql.assert_called_once_with(source)
 
-def test_tenure_published_and_profiled_even_for_a_four_feature_incumbent():
+def test_tenure_published_and_profiled_only_when_used_by_the_fitted_model():
     source = read_notebook("04_ml_training.py")
-    assert "for f in CHURN_FEAT" in source and "orders_30d long, tenure_days long" in source
+    assert 'part.tenure_days.to_numpy() if "tenure_days" in churn.feature_names_in_ else None' in source and "orders_30d long, tenure_days long" in source
     assert '"tenure_days":"BIGINT"' in source and "tenure_days IS NULL OR tenure_days < 0" in source
-    assert "percentile_approx(tenure_days,array(.1,.5,.9)) AS tenure_days_p10_p50_p90" in source
+    assert "IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90" in source
     assert 'profile.write.format("delta").mode("append").option("mergeSchema","true")' in source
     assert "churn.predict_proba(part[list(churn.feature_names_in_)])" in source
 
