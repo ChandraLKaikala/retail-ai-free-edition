@@ -1304,3 +1304,31 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_publication_metadata_rejects_duplicate_batches_and_version_changes(monkeypatch):
+    import importlib.util
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    name = "retail_publication_metadata"
+    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
+    policy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, policy)
+    spec.loader.exec_module(policy)
+    spark = MagicMock()
+    spark.table.return_value.columns = ["candidate_batch_ids"]
+    row = SimpleNamespace(publication_id="same",status="VERIFYING",published_version="old",
+                          candidate_version="v2",batch_ids=["daily_20261209"])
+    spark.sql.return_value.collect.return_value = [row]
+    before = policy.read_publication(spark,"publication")
+    row.candidate_version = "v3"
+    after = policy.read_publication(spark,"publication")
+    assert before != after
+    row.batch_ids *= 2
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.read_publication(spark,"publication")
+    spark.reset_mock()
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.begin_publication(spark,"publication","new","v3",row.batch_ids,before)
+    spark.sql.assert_not_called()
