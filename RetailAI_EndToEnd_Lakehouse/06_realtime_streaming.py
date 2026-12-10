@@ -36,6 +36,12 @@ from pyspark.sql import Window
 import json
 import time, uuid
 
+from retail_realtime_sales import EVENT_PAYLOAD_COLUMNS, minute_sales_fields, order_net_revenue, order_state_rank
+
+AVAILABLE_ORDER_STATE_RANK = order_state_rank("b")
+AVAILABLE_ORDER_NET = order_net_revenue("c")
+AVAILABLE_MINUTE_FIELDS = minute_sales_fields("f")
+
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 _stream_start = datetime.now(timezone.utc).replace(tzinfo=None)
 STREAM_NAME = "retail_orders_available_now"
@@ -266,8 +272,7 @@ def classify_event_rows(batch_df):
 
 def verify_event_id_contract(session):
     """Reject ambiguous IDs before Bronze or downstream serving writes."""
-    payload = ("order_id", "customer_id", "store_id", "event_time", "channel",
-               "order_total", "discount_amount", "tax_amount", "status", "source")
+    payload = EVENT_PAYLOAD_COLUMNS
     incoming = ", ".join(payload)
     stored = ", ".join(f"b.{name}" for name in payload)
     submitted = ", ".join(f"s.{name}" for name in payload)
@@ -359,18 +364,16 @@ def process_microbatch(batch_df, batch_id):
         session.sql(f"""
         CREATE OR REPLACE TEMP VIEW _rt_silver_batch AS
         WITH ranked AS (
-          SELECT b.*, ROW_NUMBER() OVER (
-            PARTITION BY b.order_id ORDER BY b.event_time DESC, b.event_id DESC
-          ) AS candidate
+          SELECT b.*, {AVAILABLE_ORDER_STATE_RANK} AS candidate
           FROM {CAT}.retail_bronze.realtime_order_events b
           LEFT SEMI JOIN _rt_bronze_batch s ON b.order_id = s.order_id
         )
         SELECT order_id, customer_id, store_id, event_time, channel,
                order_total, discount_amount, tax_amount,
-               ROUND(order_total - discount_amount, 2) AS net_revenue,
+               {AVAILABLE_ORDER_NET} AS net_revenue,
                status AS order_status, source, _microbatch_id,
                current_timestamp() AS _processed_at
-        FROM ranked WHERE candidate = 1
+        FROM ranked c WHERE candidate = 1
         """)
         silver_result = session.sql(f"""
         MERGE INTO {CAT}.retail_silver.fact_orders_realtime t
@@ -406,9 +409,7 @@ def process_microbatch(batch_df, batch_id):
             LEFT SEMI JOIN _rt_silver_batch s ON b.order_id = s.order_id
         )
         SELECT k.event_minute, k.channel,
-               COUNT(f.order_id) AS order_count, COUNT(DISTINCT f.customer_id) AS unique_customers,
-               ROUND(SUM(f.order_total), 2) AS gross_sales, ROUND(SUM(f.discount_amount), 2) AS discounts,
-               ROUND(SUM(f.net_revenue), 2) AS revenue, ROUND(AVG(f.net_revenue), 2) AS avg_order_value,
+               {AVAILABLE_MINUTE_FIELDS},
                current_timestamp() AS last_updated
         FROM keys k LEFT JOIN {CAT}.retail_silver.fact_orders_realtime f
           ON date_trunc('minute', f.event_time) = k.event_minute AND f.channel = k.channel

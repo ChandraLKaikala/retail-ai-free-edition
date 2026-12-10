@@ -12,6 +12,7 @@
 
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F, types as T
+from retail_realtime_sales import managed_minute_query
 
 CAT = spark.conf.get("retail.source_catalog", "workspace")
 INPUT_PATH = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/incoming_orders"
@@ -74,15 +75,4 @@ def orders_silver_stream():
     comment="Minute/channel realtime sales KPIs maintained by Lakeflow",
 )
 def live_sales_minute_pipeline():
-    return (spark.read.table("orders_silver_stream")
-            .withColumn("event_minute", F.date_trunc("minute", F.col("event_time")))
-            .groupBy("event_minute","channel")
-            .agg(
-                F.count("order_id").alias("order_count"),
-                F.countDistinct("customer_id").alias("unique_customers"),
-                F.round(F.sum("order_total"),2).alias("gross_sales"),
-                F.round(F.sum("discount_amount"),2).alias("discounts"),
-                F.round(F.sum("net_revenue"),2).alias("revenue"),
-                F.round(F.avg("net_revenue"),2).alias("avg_order_value"),
-                F.max("_pipeline_ingested_at").alias("last_updated"),
-            ))
+    return spark.sql(managed_minute_query())
