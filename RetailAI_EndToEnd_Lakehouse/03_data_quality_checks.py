@@ -85,17 +85,21 @@ for r in rules:
         total = dataset_counts[r.dataset]
         failed = spark.sql(check).first()[0] if total else 0
         pct, status = evaluate_quality(total, failed, r.threshold)
-        if status == "FAIL" and failed > 0 and r.rule_id in diagnostics:
+    except Exception as e:
+        errors.append(f"{r.rule_id}: {type(e).__name__}")
+        total, failed, pct, status = dataset_counts.get(r.dataset, 0), 0, 0.0, "ERROR"
+
+    if status == "FAIL" and failed > 0 and r.rule_id in diagnostics:
+        try:
             for row in spark.sql(diagnostics[r.rule_id]).limit(10).collect():
                 failure_samples.append(Row(
                     sample_id=f"{r.rule_id}_{RUN_ID}_{len(failure_samples)}",
                     rule_id=r.rule_id, dataset=r.dataset, field=r.field,
                     failing_value=str(row)[:500], run_id=RUN_ID, captured_at=NOW
                 ))
-    except Exception as e:
-        errors.append(f"{r.rule_id}: {type(e).__name__}")
-        total, failed, pct, status = dataset_counts.get(r.dataset, 0), 0, 0.0, "ERROR"
-    
+        except Exception as exc:
+            print(f"Diagnostic sample unavailable for {r.rule_id}: {type(exc).__name__}")
+
     results.append(Row(
         result_id=f"{r.rule_id}_{RUN_ID}", rule_id=r.rule_id, dataset=r.dataset,
         field=r.field, severity=r.severity, rule_type=r.rule_type, description=r.description,

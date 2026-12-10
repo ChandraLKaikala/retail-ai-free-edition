@@ -424,3 +424,5 @@ Checkpoint maintenance inspection rejects duplicate numeric log identities, nega
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
 
 Reviewed business-date quality checks now count missing, unparseable and future required registration, order, shipment and return dates as violations. Missing actual delivery remains valid for an undelivered shipment. The setup migration updates only the exact prior reviewed SQL expression; operator-customized expressions are not overwritten. Date-rule behavior has offline contract coverage and still requires serverless acceptance.
+
+Failure samples are optional. When a diagnostic query fails, the quality report retains the rule status and violation count and logs the unavailable sample.
