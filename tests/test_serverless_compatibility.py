@@ -15,6 +15,11 @@ SPARK_CALLS = {
     "cache", "persist", "unpersist", "createOrReplaceGlobalTempView", "createGlobalTempView",
 }
 CLASSIC_IMPORTS = {"pyspark.rdd", "pyspark.context", "pyspark.core.rdd", "pyspark.core.context"}
+CATALOG_CACHE_CALLS = {"cacheTable", "uncacheTable", "clearCache"}
+SQL_CACHE_COMMAND = re.compile(
+    r"(?:^|;)\s*(?P<command>CACHE\s+(?:LAZY\s+)?TABLE|UNCACHE\s+TABLE|CLEAR\s+CACHE)\b",
+    re.I | re.M,
+)
 VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;]*?\bRETAIN\s+(-?\d+(?:\.\d+)?)\s+HOURS?\b", re.I)
 DYNAMIC_VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;]*?\bRETAIN\s+\{dynamic\}", re.I)
 RETENTION_BYPASS = re.compile(r"retentionDurationCheck\.enabled\s*(?:=|\s)\s*['\"]?false\b", re.I)
@@ -34,6 +39,9 @@ def strings(node):
 
 def sql_findings(source, lineno):
     findings = []
+    for match in SQL_CACHE_COMMAND.finditer(source):
+        line = lineno + source.count("\n", 0, match.start("command"))
+        findings.append((line, "unsupported Spark SQL cache command"))
     for match in VACUUM_RETENTION.finditer(source):
         if float(match[1]) < 168:
             line = lineno + source.count("\n", 0, match.start())
@@ -96,6 +104,9 @@ def notebook_findings(source):
         if attr == "create" and isinstance(node.func.value, ast.Attribute):
             if node.func.value.attr in {"warehouses", "sql_warehouses"}:
                 violations.append((node.lineno, "additional SQL warehouse creation"))
+        if attr in CATALOG_CACHE_CALLS and isinstance(node.func.value, ast.Attribute):
+            if node.func.value.attr == "catalog":
+                violations.append((node.lineno, f"unsupported Spark catalog cache operation: {attr}"))
         if attr in SPARK_CALLS:
             violations.append((node.lineno, f"unsupported Spark operation: {attr}"))
         if attr == "mode" and node.args and isinstance(node.args[0], ast.Constant):
@@ -183,6 +194,14 @@ class ServerlessCompatibilityTests(unittest.TestCase):
             "frame.rdd",
             "frame._jdf",
             "frame.persist()",
+            "spark.catalog.cacheTable('demo')",
+            "spark.catalog.uncacheTable('demo')",
+            "spark.catalog.clearCache()",
+            "spark.sql('CACHE TABLE demo')",
+            "spark.sql(f'CACHE LAZY TABLE {table}')",
+            "spark.sql('UNCACHE TABLE IF EXISTS demo')",
+            "spark.sql('CLEAR CACHE')",
+            "# MAGIC %sql\n# MAGIC CACHE LAZY TABLE demo",
             "frame.write.mode('errorifexists').saveAsTable('demo')",
             "source.writeStream.trigger(processingTime='2 seconds').start()",
             "source.writeStream.trigger(continuous='1 second').start()",
@@ -211,12 +230,19 @@ class ServerlessCompatibilityTests(unittest.TestCase):
 source.writeStream.trigger(availableNow=True).start()
 spark.read.parquet('dbfs:/Volumes/synthetic/gold/data')
 spark.sql('VACUUM demo RETAIN 168 HOURS')
+spark.sql("SELECT 'CLEAR CACHE' AS operation")
+spark.sql('SELECT cache_table FROM demo')
+client.clearCache()
 spark.sql(f'VACUUM {table} RETAIN 168 HOURS')
 spark.sql('VACUUM ' + table + ' RETAIN 168 HOURS')
 frame.limit(10).toPandas()
 frame.write.mode('append').saveAsTable('demo')
 """
         self.assertEqual(notebook_findings(source), ([], []))
+
+    def test_sql_cache_guard_reports_statement_line(self):
+        sql = "SELECT 'CACHE TABLE' AS label;\n\nuncache TABLE IF EXISTS demo"
+        self.assertEqual(sql_findings(sql, 10), [(12, "unsupported Spark SQL cache command")])
 
     def test_driver_and_join_candidates_are_reported(self):
         source = "left.crossJoin(right).collect()\nframe.limit(10).collect()\nframe.toPandas()"
