@@ -261,7 +261,7 @@ def ask_agent(query):
         if tool == "knowledge":     answer = search_knowledge(query)
         elif tool == "sales":
             days = 7
-            m = re.search(r'(\d+)\s*(day|week|month)', query.lower())
+            m = re.search(r'(?<![\d.])([+-]?[0-9]+)\s*(day|week|month)', query.lower())
             if m:
                 n, unit = int(m.group(1)), m.group(2)
                 days = n if unit=="day" else n*7 if unit=="week" else n*30

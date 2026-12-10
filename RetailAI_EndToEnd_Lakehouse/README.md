@@ -142,6 +142,8 @@ Product demand compares an eight-week weekday mean, an unseasonal eight-week mea
 
 ### GenAI / Agent Layer
 
+The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sales lookback of 1–90 days. It reports a generic unavailable response on query failures rather than displaying raw backend exception text.
+
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
 The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. A completed evaluation is reused when the notebook source, relevant table versions and latest upstream run match. If the notebook cannot fingerprint its source, it executes the evaluation.
@@ -390,5 +392,3 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 
 
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
-
-The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sales lookback of 1–90 days. It reports a generic unavailable response on query failures rather than displaying raw backend exception text.

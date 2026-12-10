@@ -649,6 +649,25 @@ def test_maintenance_sql_uses_retain_168_hours():
 
 
 
+def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
+    import re
+    tree = ast.parse(read_notebook("AGENT_CHAT.py"))
+    fn = next(node for node in tree.body if getattr(node, "name", "") == "ask_agent")
+    calls = []
+    scope = {"re": re, "is_safe": lambda q: (True, None), "route": lambda q: "sales",
+             "get_sales_summary": lambda days: calls.append(days) or "fixture"}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<chat>", "exec"), scope)
+    ask = scope["ask_agent"]
+    for query in (None, "", "x"*2001, "sales last 0 days", "sales last -3 days", "sales last 100 years 100 months"):
+        assert ask(query)["status"] == "REJECTED"
+    assert not calls
+    assert ask("Sales last 2 WEEKS")["status"] == "OK" and calls == [14]
+    def fail(days):
+        raise RuntimeError("private fixture error")
+    scope["get_sales_summary"] = fail
+    assert "private fixture" not in ask("sales")["answer"]
+
+
 def test_notebook_agent_routes_evaluation_queries():
     path = ROOT / "RetailAI_EndToEnd_Lakehouse" / "05_genai_agent.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1186,21 +1205,3 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
-
-def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
-    import re
-    tree = ast.parse(read_notebook("AGENT_CHAT.py"))
-    fn = next(node for node in tree.body if getattr(node, "name", "") == "ask_agent")
-    calls = []
-    scope = {"re": re, "is_safe": lambda q: (True, None), "route": lambda q: "sales",
-             "get_sales_summary": lambda days: calls.append(days) or "fixture"}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<chat>", "exec"), scope)
-    ask = scope["ask_agent"]
-    for query in (None, "", "x"*2001, "sales last 0 days", "sales last 100 years 100 months"):
-        assert ask(query)["status"] == "REJECTED"
-    assert not calls
-    assert ask("Sales last 2 WEEKS")["status"] == "OK" and calls == [14]
-    def fail(days):
-        raise RuntimeError("private fixture error")
-    scope["get_sales_summary"] = fail
-    assert "private fixture" not in ask("sales")["answer"]
