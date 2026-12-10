@@ -56,12 +56,16 @@ def get_sales_summary(days=7):
                ROUND(SUM(total_revenue),2) as revenue,
                ROUND(SUM(total_revenue)/NULLIF(SUM(total_orders),0),2) as aov
         FROM {CAT}.retail_gold.daily_sales_summary
-        WHERE to_date(order_date) >= date_sub(current_date(),{days})
-        GROUP BY order_date ORDER BY order_date DESC LIMIT 10""").collect()
+        WHERE to_date(order_date) BETWEEN date_sub(current_date(),{days-1}) AND current_date()
+        GROUP BY order_date ORDER BY order_date DESC LIMIT {days}""").collect()
     if not rows: return "No sales data found."
-    lines = ["| Date | Orders | Revenue | AOV |", "|------|--------|---------|-----|"]
+    lines = [f"Observed sales in the last {days} UTC calendar days (including today; missing dates are not zero-filled).",
+             "", "| Date | Orders | Revenue | AOV |", "|------|--------|---------|-----|"]
     for r in rows:
-        lines.append(f"| {r.order_date} | {r.orders:,} | ${r.revenue:,.2f} | ${r.aov:,.2f} |")
+        orders = "unavailable" if r.orders is None else f"{r.orders:,}"
+        revenue = "unavailable" if r.revenue is None else f"${r.revenue:,.2f}"
+        aov = "unavailable" if r.aov is None else f"${r.aov:,.2f}"
+        lines.append(f"| {r.order_date} | {orders} | {revenue} | {aov} |")
     return "\n".join(lines)
 
 def get_customer_360(customer_id):
