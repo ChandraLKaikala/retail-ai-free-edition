@@ -160,7 +160,7 @@ The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sal
 
 The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. A completed evaluation is reused when the notebook source, relevant table versions and latest upstream run match. If the notebook cannot fingerprint its source, it executes the evaluation.
 
-`AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge.
+`AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge. Notebook sales answers cover the requested 1–90 UTC calendar days, including today, and show only dates with observed sales.
 
 ### Realtime Processing
 
