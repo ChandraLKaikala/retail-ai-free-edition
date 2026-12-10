@@ -1,4 +1,5 @@
 """Report the age distribution of Retail recovery, scoring and monitoring tables."""
+from datetime import date, timedelta
 import argparse
 import json
 import re
@@ -30,23 +31,54 @@ def growth_query(catalog):
             count_if(to_date({stamp}) > current_date()) AS future_date,
             count_if(to_date({stamp}) BETWEEN date_sub(current_date(),29) AND current_date()) AS recent_30d,
             count_if(to_date({stamp}) < date_sub(current_date(),365)) AS older_than_365d,
-            min(to_date({stamp})) AS earliest, max(to_date({stamp})) AS latest
+            min(to_date({stamp})) AS earliest, max(to_date({stamp})) AS latest, current_date() AS measured_on
             FROM {catalog}.{table}""")
     return " UNION ALL ".join(selects)
 
 
+def parse_date(raw):
+    if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
+        raise ValueError("Invalid growth inventory date")
+    return date.fromisoformat(raw)
+
+
+def contains(bounds, value):
+    low, high = bounds
+    return (low is None or low <= value) and (high is None or value <= high)
+
+
 def summarize(rows):
     result = {}
+    report_dates = set()
     for row in rows:
-        if len(row) != 8 or row[0] not in TABLES or row[0] in result:
+        if len(row) != 9 or row[0] not in TABLES or row[0] in result:
             raise ValueError("Unexpected or duplicate growth inventory row")
         asset, *values = row
+        if any(type(x) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]*", str(x)) for x in values[:5]):
+            raise ValueError("Invalid growth inventory count")
         total, missing, future, recent, older = map(int, values[:5])
         if min(total, missing, future, recent, older) < 0 or missing + future + recent + older > total:
             raise ValueError("Inconsistent growth inventory counts")
-        result[asset] = dict(rows=total, undated=missing, future=future, recent_30d=recent,
+        measured = parse_date(values[7])
+        report_dates.add(measured)
+        middle = total - missing - future - recent - older
+        if total == missing:
+            if any(value is not None for value in values[5:7]):
+                raise ValueError("Undated growth inventory has date bounds")
+        else:
+            first, last = (parse_date(value) for value in values[5:7])
+            intervals = [(None, measured-timedelta(days=366), older),
+                         (measured-timedelta(days=365), measured-timedelta(days=30), middle),
+                         (measured-timedelta(days=29), measured, recent),
+                         (measured+timedelta(days=1), None, future)]
+            occupied = [(low, high) for low, high, count in intervals if count]
+            if first > last or not contains(occupied[0], first) or not contains(occupied[-1], last):
+                raise ValueError("Growth inventory date bounds contradict age counts")
+        result[asset] = dict(measured_on=measured.isoformat(), days_30_to_365=middle, rows=total, undated=missing, future=future, recent_30d=recent,
                              older_than_365d=older, earliest=values[5], latest=values[6],
                              review=TABLES[asset][1])
+    if len(report_dates) > 1:
+        raise ValueError("Growth inventory dates differ across tables")
     if result.keys() != TABLES.keys():
         raise ValueError("Incomplete growth inventory")
     return result

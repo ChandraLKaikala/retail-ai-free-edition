@@ -32,3 +32,16 @@ def test_growth_review_counts_dates_without_mutating_source_tables():
         summarize(rows + rows[:1])
     with pytest.raises(ValueError, match="identifier"):
         growth_query("fixture;drop")
+
+
+def test_growth_evidence_validates_count_types_clock_and_dates():
+    rows = [[asset, "2", "0", "0", "0", "1", "2024-06-01", "2025-08-02", "2025-12-10"] for asset in TABLES]
+    result = summarize(rows)
+    assert all(asset["days_30_to_365"] == 1 and asset["measured_on"] == "2025-12-10" for asset in result.values())
+    for index, invalid in [(1, 2.1), (1, True), (1, "2.0"), (6, "2025-08-02"), (7, "2025-12-10"), (8, "2025-12-11")]:
+        changed = [list(row) for row in rows]
+        changed[0][index] = invalid
+        with pytest.raises(ValueError):
+            summarize(changed)
+    empty = [[asset, 0, 0, 0, 0, 0, None, None, "2025-12-10"] for asset in TABLES]
+    assert all(row["rows"] == 0 for row in summarize(empty).values())
