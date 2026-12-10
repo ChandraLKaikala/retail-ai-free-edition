@@ -85,6 +85,23 @@ if run_signature and all(spark.catalog.tableExists(f"{CAT}.retail_genai.{table}"
     cached = spark.sql(f"SELECT signature FROM {CAT}.retail_genai.evaluation_manifest ORDER BY completed_at DESC LIMIT 1").take(1)
     if cached and cached[0].signature == run_signature:
         dbutils.notebook.exit("Evaluation inputs unchanged")
+# Reject ambiguous document identity and empty/oversized content before replacing
+# either public index table. The character limit bounds the 3-digit chunk key.
+documents = spark.sql(f"""
+WITH document_checks AS (
+    SELECT doc_id, COUNT(*) AS copies,
+           COUNT_IF(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
+                    OR length(content) > 499000) AS invalid_content
+    FROM {CAT}.retail_bronze.knowledge_documents
+    WHERE status='Active'
+    GROUP BY doc_id
+)
+SELECT COUNT(*) AS document_count,
+       COUNT_IF(doc_id IS NULL OR length(trim(doc_id)) = 0 OR copies <> 1 OR invalid_content > 0) AS invalid
+FROM document_checks
+""").first()
+if not documents.document_count or documents.invalid:
+    raise ValueError("Active knowledge documents are missing or have invalid identity or content")
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents AS
 SELECT doc_id AS document_id, title, doc_type AS document_type, topic,
@@ -105,7 +122,7 @@ spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.document_chunks AS
 WITH docs AS (
   SELECT document_id, title, document_type, topic,
-         split(content, '\\s+') AS words
+         split(trim(regexp_replace(content, '[[:space:]]+', ' ')), ' ') AS words
   FROM {CAT}.retail_genai.knowledge_documents
 ),
 numbered AS (
