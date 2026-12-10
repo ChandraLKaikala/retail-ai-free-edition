@@ -413,8 +413,11 @@ HTML = '''
   .msg { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; max-width: 80%; }
   .msg.user { background: #1f6feb; margin-left: auto; }
   .msg.bot { background: #21262d; }
-  .msg pre { white-space: pre-wrap; font-size: 13px; margin-top: 4px; }
-  .chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #30363d; }
+  .msg pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin-top: 4px; }
+  .chat-input { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 1px solid #30363d; }
+  .chat-input label { flex-basis: 100%; font-size: 14px; }
+  .chat-input input, .chat-input button { min-width: 0; }
+  .chat-input :focus-visible, .chat-messages:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
   .chat-input input { flex: 1; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
   .chat-input button { background: #238636; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; }
   .chat-input button:hover { background: #2ea043; }
@@ -436,29 +439,30 @@ HTML = '''
   <span class="badge">Free Edition</span>
 </div>
 <div class="container">
-  <div class="section-title">Dashboard Metrics</div>
+  <h2 class="section-title">Dashboard Metrics</h2>
   <div class="grid" id="metrics-grid">
     <div class="card"><div class="label">Loading...</div></div>
   </div>
 
-  <div class="section-title">Pipeline Runs</div>
+  <h2 class="section-title">Pipeline Runs</h2>
   <div class="card" id="pipeline-runs"><div class="sub">Loading...</div></div>
 
-  <div class="section-title">Ask the Retail AI Agent</div>
+  <h2 class="section-title">Ask the Retail AI Agent</h2>
   <div class="chat-container">
-    <div class="chat-messages" id="chat-messages">
+    <div class="chat-messages" id="chat-messages" role="log" aria-label="Retail AI conversation" aria-relevant="additions" tabindex="0">
       <div class="msg bot">
         <strong>Retail AI Agent</strong>
         <pre>Ask me about revenue, customers, data quality, anomalies, churn, segments, pipeline status, validation, streaming, products, or stores.</pre>
       </div>
     </div>
-    <div class="chat-input">
-      <input type="text" id="chat-input" placeholder="Ask a question..." onkeydown="if(event.key==='Enter')sendChat()" />
-      <button id="chat-btn" onclick="sendChat()">Send</button>
-    </div>
+    <form class="chat-input" id="chat-form">
+      <label for="chat-input">Your question</label>
+      <input type="text" id="chat-input" maxlength="2000" required />
+      <button id="chat-btn" type="submit">Send</button>
+    </form>
   </div>
 
-  <div class="section-title">Available Tables</div>
+  <h2 class="section-title">Available Tables</h2>
   <div class="table-list">
     <h3>Unity Catalog Tables</h3>
     <ul>
@@ -597,7 +601,7 @@ async function sendChat() {
   const input = document.getElementById('chat-input');
   const btn = document.getElementById('chat-btn');
   const msg = input.value.trim();
-  if (!msg) return;
+  if (!msg || btn.disabled) return;
   input.value = '';
   btn.disabled = true;
 
@@ -616,9 +620,16 @@ async function sendChat() {
   } catch(e) {
     appendMessage(messages, 'Retail AI Agent', 'Error: ' + e.message, 'bot');
   }
-  messages.scrollTop = messages.scrollHeight;
-  btn.disabled = false;
+  finally {
+    messages.scrollTop = messages.scrollHeight;
+    btn.disabled = false;
+  }
 }
+
+document.getElementById('chat-form').addEventListener('submit', event => {
+  event.preventDefault();
+  sendChat();
+});
 
 loadMetrics();
 </script>
