@@ -949,3 +949,28 @@ def test_stream_recovers_after_partial_table_write(failure_table):
     assert metrics[0][1] == "FAILED" and metrics[0][0]["inserted"] == 1
     assert metrics[1][1] == "SUCCEEDED"
     assert metrics[1][0]["recovered"] == 1 and metrics[1][0]["inserted"] == 0
+
+def test_model_digest_verifies_download_time_registry_metadata(tmp_path):
+    import hashlib
+    import tempfile
+    from types import SimpleNamespace
+    import pytest
+    import yaml
+    tree = ast.parse(read_notebook("04_ml_training.py"))
+    func = next(n for n in tree.body if getattr(n,"name",None)=="artifact_digest")
+    path = tmp_path / "model"
+    path.mkdir()
+    (path/"MLmodel").write_text("run_id: abc")
+    (path/"model.pkl").write_bytes(b"original")
+    scope = {"tempfile":tempfile,"Path":Path,"hashlib":hashlib,"yaml":yaml,
+             "mlflow":SimpleNamespace(artifacts=SimpleNamespace(download_artifacts=lambda **kw:str(path)))}
+    exec(compile(ast.Module([func],type_ignores=[]),"<artifact>", "exec"),scope)
+    digest = scope["artifact_digest"]
+    source_hash = digest("runs:/abc/churn_pipeline")
+    sidecar = path/"registered_model_meta"
+    sidecar.write_text("model_name: fixture.churn\nmodel_version: '2'\n")
+    assert digest("models:/fixture.churn/2")==source_hash
+    (path/"model.pkl").write_bytes(b"changed")
+    assert digest("models:/fixture.churn/2")!=source_hash
+    with pytest.raises(ValueError,match="metadata"):
+        digest("models:/fixture.churn/3")

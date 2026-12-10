@@ -9,6 +9,7 @@ import json
 import hashlib
 import time
 import tempfile
+import yaml
 from pathlib import Path
 import math
 import os
@@ -120,7 +121,15 @@ def artifact_digest(uri):
             raise ValueError("Model directory lacks MLmodel metadata")
         digest = hashlib.sha256()
         for file in sorted(f for f in path.rglob("*") if f.is_file()):
-            digest.update(file.relative_to(path).as_posix().encode()+b"\0")
+            relative = file.relative_to(path).as_posix()
+            if relative == "registered_model_meta" and uri.startswith("models:/"):
+                # MLflow 2.22 adds this local YAML after downloading the stored artifacts.
+                expected_name,expected_version = uri.removeprefix("models:/").split("/")
+                metadata = yaml.safe_load(file.read_text())
+                if metadata.get("model_name")!=expected_name or str(metadata.get("model_version"))!=expected_version:
+                    raise ValueError("Downloaded registry metadata does not match requested version")
+                continue
+            digest.update(relative.encode()+b"\0")
             file_hash = hashlib.sha256()
             with file.open("rb") as stream:
                 for block in iter(lambda:stream.read(1024*1024),b""):
