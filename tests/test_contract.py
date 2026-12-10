@@ -430,6 +430,15 @@ def test_notebooks_use_no_dbfs_root_paths():
         )
 
 
+def test_managed_realtime_rejects_blank_keys_and_nonfinite_amounts():
+    source = (NB_DIR / "06B_lakeflow_pipeline_source.py").read_text()
+    for condition in ("length(trim(event_id)) > 0", "length(trim(order_id)) > 0",
+                      "order_total < double('Infinity')", "discount_amount BETWEEN 0 AND order_total",
+                      "tax_amount < double('Infinity')", "length(trim(status)) > 0",
+                      "length(trim(source)) > 0"):
+        assert condition in source
+
+
 def test_streaming_uses_available_now_only():
     source = read_notebook("06_realtime_streaming.py")
     assert "AvailableNow" in source, (
