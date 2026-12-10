@@ -225,6 +225,21 @@ def write_metrics(session, batch_id, counters, started_at, started, lag, status,
     """, args=values)
 
 
+def classify_event_rows(batch_df):
+    valid_event = F.expr(
+        "length(trim(event_id)) > 0 AND length(trim(order_id)) > 0 AND event_time IS NOT NULL "
+        "AND channel IN ('web', 'mobile', 'store') AND order_total > 0 "
+        "AND order_total < double('Infinity') AND discount_amount BETWEEN 0 AND order_total "
+        "AND tax_amount >= 0 AND tax_amount < double('Infinity') "
+        "AND length(trim(status)) > 0 AND length(trim(source)) > 0"
+    )
+    return batch_df.withColumn(
+        "_rejection_reason",
+        F.when(F.col("_corrupt_record").isNotNull(), F.lit("MALFORMED_JSON"))
+         .when(~F.coalesce(valid_event, F.lit(False)), F.lit("INVALID_EVENT"))
+    )
+
+
 def process_microbatch(batch_df, batch_id):
     session = batch_df.sparkSession
     started = time.perf_counter()
@@ -234,16 +249,7 @@ def process_microbatch(batch_df, batch_id):
          "duplicates", "previously_committed", "recovered", "quarantined"), 0
     )
     try:
-        valid_event = F.expr(
-            "length(event_id) > 0 AND length(order_id) > 0 AND event_time IS NOT NULL "
-            "AND channel IN ('web', 'mobile', 'store') AND order_total > 0 "
-            "AND discount_amount BETWEEN 0 AND order_total"
-        )
-        classified = batch_df.withColumn(
-            "_rejection_reason",
-            F.when(F.col("_corrupt_record").isNotNull(), F.lit("MALFORMED_JSON"))
-             .when(~F.coalesce(valid_event, F.lit(False)), F.lit("INVALID_EVENT"))
-        )
+        classified = classify_event_rows(batch_df)
         stats = classified.agg(
             F.count("*").alias("attempted"),
             F.count("_rejection_reason").alias("rejected"),

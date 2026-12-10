@@ -1,5 +1,24 @@
 """Reviewed read-only validation and explicit diagnostics for Retail Bronze."""
 
+def settled_payment_mismatches(catalog):
+    return f"""
+    WITH paid AS (
+        SELECT order_id, COUNT(*) AS settled_count,
+               SUM(CASE WHEN amount IS NULL THEN 1 ELSE 0 END) AS null_amounts,
+               SUM(CAST(amount AS DECIMAL(18,2))) AS settled_amount
+        FROM {catalog}.retail_bronze.payments
+        WHERE status IN ('Completed', 'Refunded')
+        GROUP BY order_id
+    )
+    SELECT o.order_id, p.settled_amount
+    FROM {catalog}.retail_bronze.orders o LEFT JOIN paid p ON p.order_id = o.order_id
+    WHERE p.order_id IS NULL OR p.settled_count <> 1 OR p.null_amounts <> 0
+       OR o.order_total IS NULL OR o.discount_amount IS NULL OR o.tax_amount IS NULL
+       OR ABS(p.settled_amount - (CAST(o.order_total AS DECIMAL(18,2))
+         - CAST(o.discount_amount AS DECIMAL(18,2)) + CAST(o.tax_amount AS DECIMAL(18,2)))) > 0.01
+    """
+
+
 def reviewed_rules(CAT):
     return [
       ("QR001","customers","customer_id","uniqueness","No duplicate customer IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT customer_id) FROM {CAT}.retail_bronze.customers"),
@@ -41,6 +60,8 @@ def reviewed_rules(CAT):
       ("QR037","orders","order_id","uniqueness","Order keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT order_id) FROM {CAT}.retail_bronze.orders"),
       ("QR038","order_items","item_id","uniqueness","Item keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT item_id) FROM {CAT}.retail_bronze.order_items"),
       ("QR039","payments","payment_id","uniqueness","Payment keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT payment_id) FROM {CAT}.retail_bronze.payments"),
+        ("QR040","orders","order_id","consistency","Each order has one settled payment matching its payable amount","error",0.0,True,
+         f"SELECT COUNT(*) FROM ({settled_payment_mismatches(CAT)}) mismatches"),
     ]
 
 
@@ -71,6 +92,7 @@ def diagnostic_queries(catalog):
         "QR037": f"SELECT order_id, COUNT(*) AS rows FROM {bronze}.orders GROUP BY order_id HAVING order_id IS NULL OR COUNT(*) > 1",
         "QR038": f"SELECT item_id, COUNT(*) AS rows FROM {bronze}.order_items GROUP BY item_id HAVING item_id IS NULL OR COUNT(*) > 1",
         "QR039": f"SELECT payment_id, COUNT(*) AS rows FROM {bronze}.payments GROUP BY payment_id HAVING payment_id IS NULL OR COUNT(*) > 1",
+        "QR040": settled_payment_mismatches(catalog),
     }
 
 

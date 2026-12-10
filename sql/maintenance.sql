@@ -5,9 +5,10 @@
 --   The bundle runs this maintenance automatically on Sundays in
 --   America/Chicago after runtime validation, via notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
 --   (task key `maintenance` in resources/job.yml). That notebook inspects Delta files and
---   runs eligible OPTIMIZE and VACUUM commands on the same 11 tables listed below, using the
+--   runs eligible OPTIMIZE and VACUUM commands on 11 tables, using the
 --   bundle's target catalog — no manual step is needed on a job run.
---   The statements in this file are the standalone / manual equivalent:
+--   The standalone statements below cover ten nonstreaming tables. For live_sales_minute,
+--   use the notebook's checkpoint, failure and landing backlog eligibility checks:
 --   1. Open a Databricks SQL warehouse (Free Edition: the single
 --      2X-Small warehouse) or a serverless SQL session.
 --   2. Replace every occurrence of `workspace` below with your target
@@ -33,8 +34,7 @@
 -- Tables covered (Bronze / Silver / Gold / ML):
 --   Bronze: retail_bronze.customers, orders, order_items, products
 --   Silver: retail_silver.fact_orders, dim_customers
---   Gold:   retail_gold.customer_360, product_kpis, data_quality_kpi,
---           live_sales_minute
+--   Gold:   retail_gold.customer_360, product_kpis, data_quality_kpi
 --   ML:     retail_ml.churn_predictions
 -- Table names customer_360 / product_kpis were confirmed in
 -- 02_silver_gold_pipeline.py, churn_predictions in 04_ml_training.py,
@@ -58,7 +58,6 @@ OPTIMIZE workspace.retail_silver.dim_customers;
 OPTIMIZE workspace.retail_gold.customer_360;
 OPTIMIZE workspace.retail_gold.product_kpis;
 OPTIMIZE workspace.retail_gold.data_quality_kpi;
-OPTIMIZE workspace.retail_gold.live_sales_minute;
 
 OPTIMIZE workspace.retail_ml.churn_predictions;
 
@@ -84,6 +83,5 @@ VACUUM workspace.retail_gold.product_kpis RETAIN 168 HOURS;
 -- output) before running VACUUM on it — VACUUM on a wrong name fails
 -- harmlessly, but do not guess a replacement name.
 VACUUM workspace.retail_gold.data_quality_kpi RETAIN 168 HOURS;
-VACUUM workspace.retail_gold.live_sales_minute RETAIN 168 HOURS;
 
 VACUUM workspace.retail_ml.churn_predictions RETAIN 168 HOURS;

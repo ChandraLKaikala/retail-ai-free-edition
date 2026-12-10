@@ -63,9 +63,9 @@ A fresh catalog initializes deterministic history through September 21, 2026. Th
 
 Discounts and taxes round half up; quality checks compare discounts in decimal cents with one cent of historical rounding tolerance. For repair, supply an existing explicit `business_date` and `reconcile_batch=true`, then rerun Silver/Gold and data quality. AvailableNow reuses the stable landing files and its checkpoint, and creates up to seven missing quality-approved daily files on each scheduled run. Earlier dates receive an event timestamp on their business date. The reader uses a 100-file microbatch limit and retains eligibility of previously landed files beyond the default one-week lookback. AvailableNow records attempts by invocation and checkpoint generation. Metrics distinguish raw attempts, valid distinct events, inserts, rows recovered from a failed microbatch, previously committed events, and rejects. Malformed or invalid records leave counts by file and reason in the quarantine table. Run monitoring reports committed Bronze inserts, including zero on a drained replay.
 
-The seeded quality catalog has 39 reviewed checks. Setup adds missing rules and migrates legacy financial check SQL only when it matches the previous shipped definition. Operator settings for severity, thresholds and enabled rules are retained. Changes to executable rule SQL require repository review. Empty datasets and invalid rule definitions block publication; explicit diagnostic queries provide limited samples for supported checks.
+The seeded quality catalog has 40 reviewed checks. Setup adds missing rules and migrates legacy financial check SQL only when it matches the previous shipped definition. Operator settings for severity, thresholds and enabled rules are retained. Changes to executable rule SQL require repository review. Empty datasets and invalid rule definitions block publication; explicit diagnostic queries provide limited samples for supported checks.
 
-For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo still uses one line and one payment per new order, immutable seeded dimensions, and separate AvailableNow and Lakeflow outputs.
+For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo uses one line and one payment per new order. Expanded return and dimension-change scenarios are deferred until their source versions and per-table batch counts have replay contracts. That preserves existing daily IDs and temporal label semantics. AvailableNow and Lakeflow remain separate because their update semantics differ.
 
 ## Recommended Manual Run Order
 
@@ -158,7 +158,7 @@ This approach provides a repeatable streaming demonstration without requiring an
 - streaming Silver transformations
 - a Gold minute-level materialized view
 
-The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress.
+The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress. A December 10, 2026 read-only comparison found zero field differences across 7,500 shared order IDs with one Lakeflow event each. Revision and duplicate-event semantics remain specific to each path.
 
 ### Results Dashboard
 
@@ -238,14 +238,14 @@ The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaik
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. The other owned tables can be maintained independently. Vacuum retains seven days. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
+The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. Formatted landing files must have receipts in the committed source checkpoint, including files already landed when the previous stream stopped. The other owned tables can be maintained independently. Vacuum retains seven days. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`
 - Gold: `retail_gold.customer_360`, `product_kpis`, `data_quality_kpi`, `live_sales_minute`
 - ML: `retail_ml.churn_predictions`
 
-`sql/maintenance.sql` holds the same 11 statements as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
+`sql/maintenance.sql` covers the ten nonstreaming tables as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
 
 Use `maintenance_mode=inspect` for file and checkpoint diagnostics without table writes. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 

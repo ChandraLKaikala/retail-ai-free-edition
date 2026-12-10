@@ -318,9 +318,9 @@ def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
 def test_quality_rules_use_null_safe_not_exists():
     source = read_notebook("retail_quality_policy.py")
     found = set(re.findall(r'"(QR\d{3})"', source))
-    expected = {f"QR{i:03d}" for i in range(1, 40)}
+    expected = {f"QR{i:03d}" for i in range(1, 41)}
     assert found == expected, (
-        f"Quality policy must define exactly QR001-QR039; missing: "
+        f"Quality policy must define exactly QR001-QR040; missing: "
         f"{sorted(expected - found)}, unexpected: {sorted(found - expected)}"
     )
 
@@ -599,7 +599,7 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     )
 
 
-def test_maintenance_notebook_matches_maintenance_sql():
+def test_manual_sql_omits_checkpoint_dependent_maintenance():
     """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
 
     The notebook is the job's maintenance implementation; the .sql file is
@@ -612,12 +612,12 @@ def test_maintenance_notebook_matches_maintenance_sql():
         for line in sql.splitlines()
         if line.strip().startswith("OPTIMIZE")
     ]
-    assert len(sql_tables) == 11, (
-        f"sql/maintenance.sql must OPTIMIZE 11 tables; found {len(sql_tables)}"
+    assert len(sql_tables) == 10, (
+        f"sql/maintenance.sql must OPTIMIZE 10 tables; found {len(sql_tables)}"
     )
     source = read_notebook("09_maintenance.py")
     nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
-    assert nb_tables == sql_tables, (
+    assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables, (
         "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
         f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
     )
@@ -642,11 +642,10 @@ def test_maintenance_sql_uses_retain_168_hours():
     VACUUM ... RETAIN 7 DAYS. 168 HOURS is exactly 7 days.
     """
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
-    assert "RETAIN 7 DAYS" not in sql
-    assert sql.count("RETAIN 168 HOURS") == 13  # 11 statements + 2 header comments
-    assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM") and "RETAIN 168 HOURS" in line) == 11
-    assert sum(1 for line in sql.splitlines() if line.strip().startswith("VACUUM")) == 11
-    assert sum(1 for line in sql.splitlines() if line.strip().startswith("OPTIMIZE")) == 11
+    vacuum = [line.strip() for line in sql.splitlines() if line.strip().startswith("VACUUM")]
+    assert len(vacuum) == 10
+    assert all(line.endswith("RETAIN 168 HOURS;") for line in vacuum)
+
 
 
 def test_notebook_agent_routes_evaluation_queries():
@@ -923,6 +922,7 @@ def test_stream_recovers_after_partial_table_write(failure_table):
     scope = {
         "datetime": datetime, "timezone": timezone, "time": time, "CAT": "workspace",
         "CHECKPOINT_ID": "checkpoint", "F": MagicMock(), "Window": MagicMock(),
+        "classify_event_rows": lambda batch: batch,
         "write_metrics": lambda session, batch, counts, *args: metrics.append((dict(counts), args[-2])),
     }
     exec(compile(ast.Module(body=[processor], type_ignores=[]), "stream_replay", "exec"), scope)
@@ -986,3 +986,40 @@ def test_evaluation_only_logs_bounded_evidence_before_all_serving_mutations():
     assert fn.index("validate_candidate(")<fn.index("churn_metrics(churn, test)")
     assert fn.index("mlflow.log_dict(report")<fn.index("if report_only:")<fn.index("mlflow.sklearn.log_model")
     assert "feature_delta_versions" in fn and "incumbent_gate_metrics" in fn
+
+def test_landing_backlog_requires_committed_source_evidence():
+    import runpy
+
+    policy = runpy.run_path(str(NB_DIR / "retail_stream_policy.py"))
+    offset = policy["committed_source_offset"]('v1\n{}\n{"logOffset":2}\n')
+    assert offset == 2
+    logs = {
+        "1.compact": 'v1\n{"path":"dbfs:/landing/orders_existing.json","batchId":0}\n',
+        "2": 'v1\n{"path":"dbfs:/landing/orders%20second.json","batchId":2}\n',
+        "3": 'v1\n{"path":"dbfs:/landing/orders_uncommitted.json","batchId":3}\n',
+    }
+    seen = policy["processed_landing_files"](offset, logs, logs.__getitem__)
+    assert seen == {"orders_existing.json", "orders second.json"}
+    assert policy["landing_backlog"](
+        {"orders_existing.json", "orders second.json", "_SUCCESS", "orders_new.json"}, seen
+    ) == {"orders_new.json"}
+    with pytest.raises(ValueError, match="required committed"):
+        policy["processed_landing_files"](offset, ["1.compact"], logs.__getitem__)
+
+def test_financial_check_distinguishes_failed_attempts_from_settled_payments():
+    import runpy
+    import sqlite3
+
+    policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+    query = policy["settled_payment_mismatches"]("workspace").replace("workspace.retail_bronze.", "")
+    with sqlite3.connect(":memory:") as database:
+        database.executescript("""
+            CREATE TABLE orders (order_id TEXT, order_total REAL, discount_amount REAL, tax_amount REAL);
+            CREATE TABLE payments (order_id TEXT, amount REAL, status TEXT);
+            INSERT INTO orders VALUES ('ok', 12, 3, 1), ('absent', 12, 3, 1),
+                ('duplicate', 12, 3, 1), ('null', 12, 3, 1), ('mismatch', 12, 3, 1);
+            INSERT INTO payments VALUES ('ok', 10, 'Completed'), ('ok', 10, 'Failed'),
+                ('absent', 10, 'Failed'), ('duplicate', 10, 'Completed'), ('duplicate', 10, 'Refunded'),
+                ('null', NULL, 'Completed'), ('mismatch', 8, 'Refunded');
+        """)
+        assert {row[0] for row in database.execute(query)} == {"absent", "duplicate", "null", "mismatch"}
