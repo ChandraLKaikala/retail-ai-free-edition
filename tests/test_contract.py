@@ -1194,3 +1194,22 @@ def test_monitor_history_joins_matured_labels_to_the_same_scoring_cutoff():
     assert "GROUP BY model_version,feature_cutoff" in section
     assert "LEFT JOIN observed o USING(model_version,feature_cutoff)" in section
     assert "ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff" in section
+
+def test_old_matured_cohort_is_excluded_from_current_metrics():
+    import sqlite3
+    source = read_notebook("04_ml_training.py")
+    start = source.index("), observed AS (", source.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"))
+    tail = source[start:source.index('"""',start)].replace("{ML}.churn_monitor_sample","sample").replace("c.*","c.model_version,c.feature_cutoff")
+    conn = sqlite3.connect(":memory:")
+    class CountIf:
+        def __init__(self):
+            self.count = 0
+        def step(self, condition):
+            self.count += bool(condition)
+        def finalize(self):
+            return self.count
+    conn.create_aggregate("COUNT_IF",1,CountIf)
+    conn.execute("CREATE TABLE sample(model_version,feature_cutoff,actual,predicted)")
+    conn.executemany("INSERT INTO sample VALUES (?,?,?,?)",[("15","old",1,1),("15","new",None,0)])
+    sql = "WITH current_metrics(model_version,feature_cutoff) AS (VALUES ('15','old'),('15','new')" + tail
+    assert sorted(conn.execute(sql)) == [("15","new",0,None),("15","old",1,1.0)]
