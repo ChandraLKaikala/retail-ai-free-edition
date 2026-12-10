@@ -6,9 +6,9 @@
 # MAGIC ## 03 - Data Quality Checks
 # MAGIC ### Metadata-Driven Quality Framework
 # MAGIC 
-# MAGIC **How it works:** This notebook reads all enabled rules from `retail_quality.quality_rules` and dynamically executes each rule's `check_expression` SQL against the Bronze layer. No hardcoded checks — add or modify rules in the table and re-run.
+# MAGIC **How it works:** This notebook reads all enabled rules from `retail_quality.quality_rules` and dynamically executes each rule's `check_expression` SQL against the Bronze layer. Operators can configure enabled flags, severity and thresholds. Query definitions are reviewed in the repository.
 # MAGIC 
-# MAGIC **Quality Rules:** **36 active rules** across all Bronze tables
+# MAGIC **Quality Rules:** **39 seeded rules** across all Bronze tables
 # MAGIC 
 # MAGIC **Rule Types:**
 # MAGIC * Uniqueness (primary keys)
@@ -38,6 +38,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid
 from datetime import datetime, timezone
 from pyspark.sql import Row
+from retail_quality_policy import authorized_query, diagnostic_queries, evaluate_quality, reviewed_rules
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -54,60 +55,40 @@ spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results_hist
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results IS 'Latest data quality evaluation results: one row per rule per run with pass/fail status and violation counts'")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results_history IS 'Historical data quality results retained for trend analysis across multiple runs'")
 
-# Apply primary key constraint on customers.customer_id so optimizer can skip redundant grouping
-try:
-    spark.sql(f"ALTER TABLE {CAT}.retail_bronze.customers ADD CONSTRAINT pk_customers_id PRIMARY KEY (customer_id)")
-except Exception:
-    pass
-
 rules = spark.sql(f"""
   SELECT rule_id, dataset, field, rule_type, description, severity, threshold, check_expression
   FROM {CAT}.retail_quality.quality_rules
   WHERE enabled = true ORDER BY rule_id
 """).collect()
 
-# Cache dataset counts to avoid repeated scans
+reviewed = {rule[0]: rule for rule in reviewed_rules(CAT)}
+diagnostics = diagnostic_queries(CAT)
+if not rules or len({rule.rule_id for rule in rules}) != len(rules):
+    raise RuntimeError("Quality manifest requires enabled, uniquely identified rules.")
+
 dataset_counts = {}
-for r in rules:
-    if r.dataset not in dataset_counts:
-        try:
-            dataset_counts[r.dataset] = spark.sql(f"SELECT COUNT(*) FROM {CAT}.retail_bronze.{r.dataset}").first()[0]
-        except Exception:
-            dataset_counts[r.dataset] = 0
-
-# Min row-count check: datasets must have data to be considered healthy
-min_row_threshold = 10
-for dataset, count in dataset_counts.items():
-    if count < min_row_threshold:
-        print(f"⚠ EMPTY DATASET: {dataset} has only {count} rows (min {min_row_threshold} required)")
-
+for rule in rules:
+    if rule.dataset not in dataset_counts and rule.dataset in {item[1] for item in reviewed.values()}:
+        dataset_counts[rule.dataset] = spark.table(f"{CAT}.retail_bronze.{rule.dataset}").count()
+empty_datasets = sorted(name for name, total in dataset_counts.items() if total == 0)
 results, errors, failure_samples = [], [], []
 critical_failures, error_failures = [], []
 
 for r in rules:
     try:
-        total = dataset_counts.get(r.dataset, 0)
-        failed = spark.sql(r.check_expression).first()[0]
-        pct = round(failed * 100.0 / total, 4) if total else 0.0
-        status = "PASS" if pct <= r.threshold else "FAIL"
-        
-        # Capture failure samples for failed rules (limit 10 examples)
-        if status == "FAIL" and failed > 0:
-            try:
-                # Extract the failing records query from check_expression
-                sample_query = r.check_expression.replace("SELECT COUNT(*)", "SELECT *").replace("WHERE", "WHERE") + " LIMIT 10"
-                sample_df = spark.sql(sample_query)
-                for row in sample_df.collect():
-                    failure_samples.append(Row(
-                        sample_id=f"{r.rule_id}_{RUN_ID}_{len(failure_samples)}",
-                        rule_id=r.rule_id, dataset=r.dataset, field=r.field,
-                        failing_value=str(row)[:500], run_id=RUN_ID, captured_at=NOW
-                    ))
-            except Exception:
-                pass  # Sample capture is optional
-        
+        check = authorized_query(r, reviewed)
+        total = dataset_counts[r.dataset]
+        failed = spark.sql(check).first()[0] if total else 0
+        pct, status = evaluate_quality(total, failed, r.threshold)
+        if status == "FAIL" and failed > 0 and r.rule_id in diagnostics:
+            for row in spark.sql(diagnostics[r.rule_id]).limit(10).collect():
+                failure_samples.append(Row(
+                    sample_id=f"{r.rule_id}_{RUN_ID}_{len(failure_samples)}",
+                    rule_id=r.rule_id, dataset=r.dataset, field=r.field,
+                    failing_value=str(row)[:500], run_id=RUN_ID, captured_at=NOW
+                ))
     except Exception as e:
-        errors.append(f"{r.rule_id}: {str(e)[:200]}")
+        errors.append(f"{r.rule_id}: {type(e).__name__}")
         total, failed, pct, status = dataset_counts.get(r.dataset, 0), 0, 0.0, "ERROR"
     
     results.append(Row(
@@ -150,6 +131,8 @@ for e in errors:
     print(f"⚠ {e}")
 
 # BLOCKING FAILURES: Critical and Error severity failures stop the pipeline
+if empty_datasets:
+    raise RuntimeError(f"Quality gate found empty datasets: {empty_datasets}")
 if critical_failures:
     print("\n" + "="*60)
     print("❌ CRITICAL DQ FAILURES - PIPELINE BLOCKED")
@@ -200,8 +183,19 @@ print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} 
 if errored:
     raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
 manifest = f"{CAT}.retail_monitoring.ingestion_manifest"
-spark.sql(f"""
-UPDATE {manifest}
-SET status = 'CURATED', curated_completed_at = current_timestamp()
-WHERE status = 'TRANSFORMED'
-""")
+publication = f"{CAT}.retail_monitoring.curation_publication"
+pending = spark.sql(f"""
+SELECT publication_id FROM {publication}
+WHERE dataset_group = 'retail_silver_gold' AND status = 'VERIFYING'
+""").first()
+if pending is not None:
+    spark.sql(f"""
+    UPDATE {manifest}
+    SET status = 'CURATED', curated_completed_at = current_timestamp()
+    WHERE status = 'TRANSFORMED'
+    """)
+    spark.sql(f"""
+    UPDATE {publication}
+    SET published_version = candidate_version, status = 'PUBLISHED', published_at = current_timestamp()
+    WHERE dataset_group = 'retail_silver_gold' AND publication_id = :id AND status = 'VERIFYING'
+    """, args={"id": pending.publication_id})

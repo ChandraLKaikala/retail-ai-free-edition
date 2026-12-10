@@ -461,6 +461,40 @@ elif BASELINE_TABLES - existing:
 
 # COMMAND ----------
 
+# DBTITLE 1,Certify Historical Input Keys and Dates
+certification = spark.sql(f"SELECT 1 FROM {MANIFEST} WHERE batch_id = 'history_certified_v2'").first()
+if certification is None:
+    key_columns = {
+        "categories": "category_id", "suppliers": "supplier_id", "stores": "store_id", "products": "product_id",
+        "customers": "customer_id", "orders": "order_id", "order_items": "item_id", "payments": "payment_id",
+        "shipments": "shipment_id", "inventory_events": "event_id", "returns": "return_id",
+        "clickstream_events": "event_id", "support_tickets": "ticket_id", "product_reviews": "review_id",
+        "knowledge_documents": "doc_id",
+    }
+    counts = " UNION ALL ".join(
+        f"SELECT '{table}' AS dataset, COUNT(*) AS row_count, COUNT(DISTINCT {key}) AS key_count "
+        f"FROM {BRONZE}.{table} WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')"
+        for table, key in key_columns.items()
+    )
+    failures = spark.sql(f"SELECT dataset FROM ({counts}) WHERE row_count = 0 OR row_count <> key_count").collect()
+    if failures:
+        raise RuntimeError(f"Historical snapshot has empty or non-unique keys: {[row.dataset for row in failures]}")
+    days = spark.sql(f"""
+    SELECT MIN(TRY_CAST(order_date AS DATE)) AS first_date, MAX(TRY_CAST(order_date AS DATE)) AS last_date,
+       COUNT(DISTINCT TRY_CAST(order_date AS DATE)) AS days,
+       COUNT_IF(TRY_CAST(order_date AS DATE) IS NULL OR TRY_CAST(order_date AS DATE) > current_date()) AS invalid
+    FROM {BRONZE}.orders WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')
+    """).first()
+    if days.invalid or days.days != (days.last_date - days.first_date).days + 1:
+        raise RuntimeError("Historical snapshot contains missing, invalid or future order dates.")
+    spark.sql(f"""
+    INSERT INTO {MANIFEST} VALUES ('history_certified_v2', :anchor, 'CURATED', 0,
+        current_timestamp(), current_timestamp(), current_timestamp())
+    """, args={"anchor": days.last_date})
+    print(f"Certified {days.days} observed historical dates across {len(key_columns)} datasets.")
+
+# COMMAND ----------
+
 # DBTITLE 1,Incremental Order Batch
 dbutils.widgets.text("business_date", "", "UTC date (YYYY-MM-DD)")
 dbutils.widgets.dropdown("catch_up", "false", ["false", "true"], "Fill gaps up to the requested date")
@@ -533,16 +567,25 @@ remaining = [SimpleNamespace(batch_id=f"daily_{day:%Y%m%d}", business_date=day) 
 for entry in remaining:
     start_batch(entry.batch_id, entry.business_date, ORDERS_PER_BATCH * 3)
 
+coverage_view = f"{CAT}.retail_monitoring.ingestion_date_coverage"
+cover_ddl = "ALTER VIEW" if spark.catalog.tableExists(coverage_view) else "CREATE VIEW"
 spark.sql(f"""
-CREATE VIEW IF NOT EXISTS {CAT}.retail_monitoring.ingestion_date_coverage AS
+{cover_ddl} {coverage_view} AS
+WITH dates AS (
 SELECT DISTINCT TO_DATE(o.order_date) AS business_date
 FROM {BRONZE}.orders o
 WHERE (o._batch_id IS NULL OR NOT (o._batch_id RLIKE '^daily_[0-9]{{8}}$'))
   AND EXISTS (SELECT 1 FROM {MANIFEST} m WHERE m.batch_id = 'snapshot_v1' AND m.status = 'CURATED')
+  AND EXISTS (SELECT 1 FROM {MANIFEST} m WHERE m.batch_id = 'history_certified_v2' AND m.status = 'CURATED')
   AND NOT EXISTS (SELECT 1 FROM {MANIFEST} d
                   WHERE d.business_date = TO_DATE(o.order_date) AND d.batch_id RLIKE '^daily_[0-9]{{8}}$')
 UNION
 SELECT business_date FROM {MANIFEST} WHERE status = 'CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
+)
+SELECT business_date FROM dates WHERE EXISTS (
+ SELECT 1 FROM {CAT}.retail_monitoring.curation_publication p
+ WHERE p.dataset_group = 'retail_silver_gold' AND p.status = 'PUBLISHED'
+)
 """)
 
 def merge_batch_rows(rows, table, key, batch):
@@ -554,10 +597,12 @@ def merge_batch_rows(rows, table, key, batch):
     fields = [field for field in rows[0].asDict() if field != key]
     changed = " OR ".join(f"NOT (t.{field} <=> s.{field})" for field in fields)
     assignments = ", ".join(f"t.{field} = s.{field}" for field in fields)
+    columns = [key, *fields, "_batch_id", "_run_id", "_ingestion_ts"]
+    sources = ", ".join(f"s.{column}" for column in columns)
     spark.sql(f"""
     MERGE INTO {BRONZE}.{table} t USING _daily_bronze s ON t.{key} = s.{key}
     WHEN MATCHED AND t._batch_id = s._batch_id AND ({changed}) THEN UPDATE SET {assignments}
-    WHEN NOT MATCHED THEN INSERT *
+    WHEN NOT MATCHED THEN INSERT ({', '.join(columns)}) VALUES ({sources})
     """)
 
 # The demo defines one item and one completed payment per synthetic order.

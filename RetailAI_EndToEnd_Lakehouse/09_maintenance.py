@@ -54,16 +54,43 @@ local_day = datetime.now(ZoneInfo("America/Chicago"))
 if mode == "weekly" and local_day.weekday() != 6:
     dbutils.notebook.exit("Weekly maintenance is due on Sunday in America/Chicago.")
 
-checkpoint_commits = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4/commits"
-commits = [file for file in dbutils.fs.ls(checkpoint_commits) if file.name.isdigit()]
-if not commits:
-    raise RuntimeError("AvailableNow has no committed checkpoint batch.")
-latest_commit = max(commits, key=lambda file: int(file.name))
-committed_at = datetime.fromtimestamp(latest_commit.modificationTime / 1000, timezone.utc)
-checkpoint_age_hours = (datetime.now(timezone.utc) - committed_at).total_seconds() / 3600
-print(f"AvailableNow latest committed microbatch: {latest_commit.name}, age: {checkpoint_age_hours:.1f} hours")
-if mode != "inspect" and not 0 <= checkpoint_age_hours < 168:
-    raise RuntimeError("Checkpoint age falls outside the seven-day VACUUM safety window.")
+checkpoint_path = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
+streaming_table = f"{CAT}.retail_gold.live_sales_minute"
+streaming_eligible = False
+try:
+    commits = [file for file in dbutils.fs.ls(f"{checkpoint_path}/commits") if file.name.isdigit()]
+    latest_commit = max(commits, key=lambda file: int(file.name))
+    committed_at = datetime.fromtimestamp(latest_commit.modificationTime / 1000, timezone.utc)
+    age_hours = (datetime.now(timezone.utc) - committed_at).total_seconds() / 3600
+    print(f"AvailableNow latest committed microbatch: {latest_commit.name}, age: {age_hours:.1f} hours")
+    offsets = [int(file.name) for file in dbutils.fs.ls(f"{checkpoint_path}/offsets") if file.name.isdigit()]
+    generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
+    unresolved = spark.sql(f"""
+    SELECT COUNT(*) AS count FROM {CAT}.retail_monitoring.streaming_metrics f
+    WHERE f.checkpoint_id = :generation AND f.status = 'FAILED'
+      AND NOT EXISTS (
+        SELECT 1 FROM {CAT}.retail_monitoring.streaming_metrics s
+        WHERE s.checkpoint_id = f.checkpoint_id AND s.microbatch_id = f.microbatch_id
+          AND s.status = 'SUCCEEDED' AND s.batch_finished_at > f.batch_finished_at
+      )
+    """, args={"generation": generation}).first()["count"]
+    incoming = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/incoming_orders"
+    landed = {entry.name for entry in dbutils.fs.ls(incoming)}
+    # Lakeflow reads the raw landing files independently. Maintenance keeps
+    # those files and their consumer checkpoints outside directory cleanup.
+    approved = spark.sql(f"""
+    SELECT business_date FROM {CAT}.retail_monitoring.ingestion_manifest
+    WHERE status='CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
+    """).collect()
+    missing = sum(f"orders_{row.business_date}.json" not in landed for row in approved)
+    streaming_eligible = (
+        0 <= age_hours < 168 and bool(offsets) and max(offsets) <= int(latest_commit.name)
+        and unresolved == 0 and missing == 0
+    )
+    print(f"Streaming maintenance eligibility={streaming_eligible}, unresolved batches={unresolved}, missing landings={missing}")
+except Exception as exc:
+    print(f"Streaming maintenance eligibility unavailable: {type(exc).__name__}. Other owned tables can proceed.")
+
 
 for table_fqn in TABLES:
     started = perf_counter()
@@ -71,7 +98,9 @@ for table_fqn in TABLES:
     if detail is None or detail.format != "delta":
         raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
     print(f"{table_fqn}: files={detail.numFiles:,}, bytes={detail.sizeInBytes:,}")
-    if mode != "inspect":
+    if mode != "inspect" and table_fqn == streaming_table and not streaming_eligible:
+        print(f"{table_fqn}: maintenance deferred until its streaming recovery checks pass")
+    elif mode != "inspect":
         if detail.numFiles >= 8 and detail.sizeInBytes / detail.numFiles <= 32 * 1024 * 1024:
             spark.sql(f"OPTIMIZE {table_fqn}")
         spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")

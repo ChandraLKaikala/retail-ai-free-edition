@@ -205,7 +205,7 @@ QUERIES = {
     "streaming": f"""
         SELECT stream_name, microbatch_id, input_rows, processing_ms, status
         FROM {CATALOG}.retail_monitoring.streaming_metrics
-        ORDER BY microbatch_id DESC LIMIT 10
+        ORDER BY batch_finished_at DESC,microbatch_id DESC LIMIT 10
     """,
     "products": f"""
         SELECT product_name, total_revenue AS gross_sales, approved_refunds AS refunds, avg_review_rating AS rating_avg

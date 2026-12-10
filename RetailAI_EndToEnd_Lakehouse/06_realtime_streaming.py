@@ -50,6 +50,11 @@ try:
 except Exception as e:
     raise RuntimeError(f"A writable Unity Catalog volume is required. Run 00_setup or create {CAT}.retail_monitoring.{FILE_VOLUME}. Details: {str(e)[:240]}")
 dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
+dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
+WORKFLOW_RUN_ID = dbutils.widgets.get("stream_workflow_run_id").strip()
+if WORKFLOW_RUN_ID and not WORKFLOW_RUN_ID.isdecimal():
+    raise ValueError("Stream workflow run ID must contain only digits.")
+
 dbutils.widgets.dropdown("recover_missing_dates", "false", ["false", "true"], "Recover missing scheduled dates")
 RUN_ID = uuid.uuid4().hex
 RUN_TOKEN = dbutils.widgets.get("event_batch_id").strip() or RUN_ID
@@ -61,6 +66,40 @@ print(f"Checkpoint={CHECKPOINT}")
 
 # COMMAND ----------
 
+# DBTITLE 1,Identify Checkpoint Generation and Audit Tables
+dbutils.fs.mkdirs(CHECKPOINT)
+generation_file = f"{CHECKPOINT}/_retail_generation"
+if not any(file.name == "_retail_generation" for file in dbutils.fs.ls(CHECKPOINT)):
+    dbutils.fs.put(generation_file, uuid.uuid4().hex, overwrite=False)
+CHECKPOINT_ID = dbutils.fs.head(generation_file, 64).strip()
+if not re.fullmatch(r"[0-9a-f]{32}", CHECKPOINT_ID):
+    raise RuntimeError("Unexpected AvailableNow checkpoint generation identifier.")
+
+audit_fields = {
+    "checkpoint_id": "STRING", "invocation_id": "STRING", "valid_rows": "BIGINT",
+    "rejected_rows": "BIGINT", "malformed_rows": "BIGINT", "corrupt_files": "BIGINT",
+    "duplicate_rows": "BIGINT", "previously_committed_rows": "BIGINT", "recovered_rows": "BIGINT",
+    "quarantined_rows": "BIGINT",
+}
+metrics_table = f"{CAT}.retail_monitoring.streaming_metrics"
+metrics_columns = set(spark.table(metrics_table).columns)
+missing_fields = [f"{column} {kind}" for column, kind in audit_fields.items() if column not in metrics_columns]
+if missing_fields:
+    spark.sql(f"ALTER TABLE {metrics_table} ADD COLUMNS ({', '.join(missing_fields)})")
+spark.sql(f"""
+CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.streaming_quarantine (
+    checkpoint_id STRING, microbatch_id BIGINT, source_file STRING, reason STRING, rejected_rows BIGINT
+) USING DELTA
+""")
+spark.sql(f"""
+CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.stream_executions (
+    workflow_run_id STRING, invocation_id STRING, checkpoint_id STRING, status STRING,
+    rows_written BIGINT, finished_at TIMESTAMP
+) USING DELTA
+""")
+
+# COMMAND ----------
+
 # DBTITLE 1,Streaming Target Tables
 spark.sql(f"""
 CREATE TABLE IF NOT EXISTS {CAT}.retail_bronze.realtime_order_events (
@@ -69,6 +108,9 @@ CREATE TABLE IF NOT EXISTS {CAT}.retail_bronze.realtime_order_events (
   tax_amount DOUBLE, status STRING, source STRING, _microbatch_id LONG, _ingestion_ts TIMESTAMP
 ) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')
 """)
+bronze_table = f"{CAT}.retail_bronze.realtime_order_events"
+if "_checkpoint_id" not in spark.table(bronze_table).columns:
+    spark.sql(f"ALTER TABLE {bronze_table} ADD COLUMNS (_checkpoint_id STRING)")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_bronze.realtime_order_events IS 'Bronze landing for realtime order events ingested via AvailableNow streaming from UC Volume'")
 spark.sql(f"""
 CREATE TABLE IF NOT EXISTS {CAT}.retail_silver.fact_orders_realtime (
@@ -144,30 +186,42 @@ EVENT_SCHEMA = T.StructType([
     T.StructField("event_time", T.TimestampType(), False), T.StructField("channel", T.StringType(), False),
     T.StructField("order_total", T.DoubleType(), False), T.StructField("discount_amount", T.DoubleType(), False),
     T.StructField("tax_amount", T.DoubleType(), False), T.StructField("status", T.StringType(), False), T.StructField("source", T.StringType(), False),
+    T.StructField("_corrupt_record", T.StringType(), True),
 ])
 stream_events = (spark.readStream.schema(EVENT_SCHEMA)
                  .option("maxFilesPerTrigger", 100)
                  .option("maxFileAge", "3650d")
-                 .json(INPUT_PATH))
+                 .json(INPUT_PATH)
+                 .select("*", F.col("_metadata.file_path").alias("_landing_file")))
 print("Structured Streaming file source defined with an explicit schema.")
 
 # COMMAND ----------
 
 # DBTITLE 1,Microbatch Processor (Optimized)
-def write_metrics(session, batch_id, input_rows, bronze_rows, silver_rows, started_at, started, lag, status, message):
-    millisecond_duration = int((time.perf_counter() - started) * 1000)
-    values = {"stream": STREAM_NAME, "batch": int(batch_id), "rows": input_rows,
-              "bronze": bronze_rows, "silver": silver_rows, "started": started_at, "duration": millisecond_duration,
-              "lag": lag, "status": status, "message": message}
+def write_metrics(session, batch_id, counters, started_at, started, lag, status, message):
+    columns = {
+        "stream_name": ":stream", "microbatch_id": ":batch", "input_rows": ":attempted",
+        "bronze_rows": ":inserted", "silver_rows": ":silver",
+        "batch_started_at": ":started", "batch_finished_at": "current_timestamp()",
+        "processing_ms": ":duration", "event_lag_seconds": "CAST(:lag AS DOUBLE)",
+        "status": ":status", "error_message": ":message", "checkpoint_id": ":checkpoint",
+        "invocation_id": ":invocation", "valid_rows": ":valid", "rejected_rows": ":rejected",
+        "malformed_rows": ":malformed", "corrupt_files": ":corrupt",
+        "duplicate_rows": ":duplicates", "previously_committed_rows": ":previously_committed",
+        "recovered_rows": ":recovered", "quarantined_rows": ":quarantined",
+    }
+    values = dict(counters, stream=STREAM_NAME, batch=int(batch_id), started=started_at, lag=lag,
+                  status=status, message=message, duration=int((time.perf_counter() - started) * 1000),
+                  checkpoint=CHECKPOINT_ID, invocation=RUN_ID)
+    projection = ", ".join(f"{expression} AS {column}" for column, expression in columns.items())
+    assignments = ", ".join(f"t.{column} = s.{column}" for column in columns)
+    sources = ", ".join(f"s.{column}" for column in columns)
     session.sql(f"""
-    MERGE INTO {CAT}.retail_monitoring.streaming_metrics t
-    USING (SELECT :stream AS stream_name, :batch AS microbatch_id, :rows AS input_rows,
-                  :bronze AS bronze_rows, :silver AS silver_rows, :started AS batch_started_at,
-                  current_timestamp() AS batch_finished_at, :duration AS processing_ms,
-                  CAST(:lag AS DOUBLE) AS event_lag_seconds, :status AS status,
-                  :message AS error_message) s
-    ON t.stream_name = s.stream_name AND t.microbatch_id = s.microbatch_id
-    WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
+    MERGE INTO {CAT}.retail_monitoring.streaming_metrics t USING (SELECT {projection}) s
+    ON t.stream_name = s.stream_name AND t.checkpoint_id = s.checkpoint_id
+       AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id
+    WHEN MATCHED THEN UPDATE SET {assignments}
+    WHEN NOT MATCHED THEN INSERT ({', '.join(columns)}) VALUES ({sources})
     """, args=values)
 
 
@@ -175,27 +229,71 @@ def process_microbatch(batch_df, batch_id):
     session = batch_df.sparkSession
     started = time.perf_counter()
     started_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    input_rows = bronze_rows = silver_rows = 0
+    counters = dict.fromkeys(
+        ("attempted", "valid", "inserted", "silver", "rejected", "malformed", "corrupt",
+         "duplicates", "previously_committed", "recovered", "quarantined"), 0
+    )
     try:
-        staged = (batch_df.filter(
+        valid_event = F.expr(
             "length(event_id) > 0 AND length(order_id) > 0 AND event_time IS NOT NULL "
             "AND channel IN ('web', 'mobile', 'store') AND order_total > 0 "
             "AND discount_amount BETWEEN 0 AND order_total"
-        ).dropDuplicates(["event_id"])
-         .withColumn("_microbatch_id", F.lit(int(batch_id)))
-         .withColumn("_ingestion_ts", F.current_timestamp()))
-        stats = staged.agg(F.count("*").alias("n"), F.countDistinct("order_id").alias("orders"),
-                           F.max("event_time").alias("latest_event")).first()
-        input_rows = stats.n
-        if input_rows == 0:
+        )
+        classified = batch_df.withColumn(
+            "_rejection_reason",
+            F.when(F.col("_corrupt_record").isNotNull(), F.lit("MALFORMED_JSON"))
+             .when(~F.coalesce(valid_event, F.lit(False)), F.lit("INVALID_EVENT"))
+        )
+        stats = classified.agg(
+            F.count("*").alias("attempted"),
+            F.count("_rejection_reason").alias("rejected"),
+            F.count("_corrupt_record").alias("malformed"),
+            F.countDistinct(F.when(F.col("_corrupt_record").isNotNull(), F.col("_landing_file"))).alias("corrupt"),
+            F.countDistinct(F.when(F.col("_rejection_reason").isNull(), F.col("event_id"))).alias("valid"),
+            F.max(F.when(F.col("_rejection_reason").isNull(), F.col("event_time"))).alias("latest_event")
+        ).first()
+        counters.update({key: stats[key] for key in ("attempted", "rejected", "malformed", "corrupt", "valid")})
+        if not counters["attempted"]:
             return
+        counters["duplicates"] = counters["attempted"] - counters["rejected"] - counters["valid"]
+        if counters["rejected"]:
+            (classified.where("_rejection_reason IS NOT NULL").groupBy("_landing_file", "_rejection_reason")
+             .count().createOrReplaceTempView("_rt_quarantine"))
+            session.sql(f"""
+            MERGE INTO {CAT}.retail_monitoring.streaming_quarantine t USING (
+              SELECT :checkpoint AS checkpoint_id, :batch AS microbatch_id, _landing_file AS source_file,
+                     _rejection_reason AS reason, count AS rejected_rows FROM _rt_quarantine
+            ) s ON t.checkpoint_id = s.checkpoint_id AND t.microbatch_id = s.microbatch_id
+                AND t.source_file <=> s.source_file AND t.reason = s.reason
+            WHEN MATCHED THEN UPDATE SET t.rejected_rows = s.rejected_rows
+            WHEN NOT MATCHED THEN INSERT (checkpoint_id, microbatch_id, source_file, reason, rejected_rows)
+            VALUES (s.checkpoint_id, s.microbatch_id, s.source_file, s.reason, s.rejected_rows)
+            """, args={"checkpoint": CHECKPOINT_ID, "batch": int(batch_id)})
+            counters["quarantined"] = counters["rejected"]
+        if not counters["valid"]:
+            write_metrics(session, batch_id, counters, started_at, started, None, "SUCCEEDED", "")
+            return
+        staged = (classified.where("_rejection_reason IS NULL")
+            .drop("_rejection_reason", "_landing_file", "_corrupt_record")
+            .dropDuplicates(["event_id"]).withColumn("_microbatch_id", F.lit(int(batch_id)))
+            .withColumn("_ingestion_ts", F.current_timestamp()).withColumn("_checkpoint_id", F.lit(CHECKPOINT_ID)))
         staged.createOrReplaceTempView("_rt_bronze_batch")
+        existing_events = session.sql(f"""
+        SELECT COUNT(*) AS existing, COUNT_IF(b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint) AS recovered
+        FROM {CAT}.retail_bronze.realtime_order_events b
+        JOIN _rt_bronze_batch s ON b.event_id = s.event_id
+        """, args={"batch": int(batch_id), "checkpoint": CHECKPOINT_ID}).first()
+        counters["recovered"] = existing_events.recovered
+        counters["previously_committed"] = existing_events.existing - existing_events.recovered
         merge_result = session.sql(f"""
         MERGE INTO {CAT}.retail_bronze.realtime_order_events t
         USING _rt_bronze_batch s ON t.event_id = s.event_id
-        WHEN NOT MATCHED THEN INSERT *
+        WHEN NOT MATCHED THEN INSERT (event_id, order_id, customer_id, store_id, event_time, channel,
+            order_total, discount_amount, tax_amount, status, source, _microbatch_id, _ingestion_ts, _checkpoint_id)
+        VALUES (s.event_id, s.order_id, s.customer_id, s.store_id, s.event_time, s.channel,
+            s.order_total, s.discount_amount, s.tax_amount, s.status, s.source, s._microbatch_id, s._ingestion_ts, s._checkpoint_id)
         """).first()
-        bronze_rows = int(merge_result["num_inserted_rows"])
+        counters["inserted"] = int(merge_result["num_inserted_rows"])
         (staged.withColumn("candidate", F.row_number().over(
             Window.partitionBy("order_id").orderBy(F.desc("event_time"), F.desc("event_id"))
         )).where("candidate = 1").select(
@@ -205,13 +303,13 @@ def process_microbatch(batch_df, batch_id):
             F.col("status").alias("order_status"), "source", "_microbatch_id",
             F.current_timestamp().alias("_processed_at")
         ).createOrReplaceTempView("_rt_silver_batch"))
-        session.sql(f"""
+        silver_result = session.sql(f"""
         MERGE INTO {CAT}.retail_silver.fact_orders_realtime t
         USING _rt_silver_batch s ON t.order_id = s.order_id
         WHEN MATCHED AND s.event_time > t.event_time THEN UPDATE SET *
         WHEN NOT MATCHED THEN INSERT *
-        """)
-        silver_rows = stats.orders
+        """).first()
+        counters["silver"] = int(silver_result["num_affected_rows"])
         # Bronze retains historic event keys, including an order's previous
         # minute/channel, so replay after a partial merge repairs both groups.
         session.sql(f"""
@@ -242,11 +340,11 @@ def process_microbatch(batch_df, batch_id):
         WHEN NOT MATCHED AND s.order_count > 0 THEN INSERT *
         """)
         finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        lag = max(0.0, (finished_at - stats.latest_event.replace(tzinfo=None)).total_seconds())
-        write_metrics(session, batch_id, input_rows, bronze_rows, silver_rows, started_at, started, lag, "SUCCEEDED", "")
+        lag = max(0.0, (finished_at - stats["latest_event"].replace(tzinfo=None)).total_seconds())
+        write_metrics(session, batch_id, counters, started_at, started, lag, "SUCCEEDED", "")
     except Exception as exc:
         try:
-            write_metrics(session, batch_id, input_rows, bronze_rows, silver_rows, started_at, started, None,
+            write_metrics(session, batch_id, counters, started_at, started, None,
                           "FAILED", type(exc).__name__)
         except Exception as metrics_error:
             print(f"Unable to record microbatch failure: {type(metrics_error).__name__}")
@@ -270,8 +368,12 @@ print("Free Edition streaming pattern: finite landing batch + Trigger.AvailableN
 _stream_end = datetime.now(timezone.utc).replace(tzinfo=None)
 rows_written = int(spark.sql(f"""SELECT COALESCE(SUM(bronze_rows),0) AS n
  FROM {CAT}.retail_monitoring.streaming_metrics
- WHERE stream_name=:stream AND status='SUCCEEDED' AND batch_started_at>=:started""",
- args={"stream": STREAM_NAME, "started": _stream_start}).first().n)
+ WHERE stream_name=:stream AND status='SUCCEEDED' AND checkpoint_id=:checkpoint AND invocation_id=:invocation""",
+ args={"stream": STREAM_NAME, "checkpoint": CHECKPOINT_ID, "invocation": RUN_ID}).first().n)
+spark.sql(f"""
+INSERT INTO {CAT}.retail_monitoring.stream_executions
+VALUES (:workflow, :invocation, :checkpoint, 'SUCCEEDED', :rows, current_timestamp())
+""", args={"workflow": WORKFLOW_RUN_ID, "invocation": RUN_ID, "checkpoint": CHECKPOINT_ID, "rows": rows_written})
 _stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
 _run_df = spark.createDataFrame([(RUN_ID,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 _run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
