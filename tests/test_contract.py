@@ -799,6 +799,35 @@ def test_stream_run_log_uses_committed_rows():
     assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
 
+def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
+    import runpy
+    from types import SimpleNamespace
+    query = runpy.run_path(str(ROOT / "scripts/review_ml_retention.py"))["read_inventory"]
+    now = [0]
+    cancelled = []
+    pending = SimpleNamespace(statement_id="fixture", status=SimpleNamespace(state="RUNNING"))
+    service = SimpleNamespace(execute_statement=lambda **kw: pending,
+                              get_statement=lambda _: pending,
+                              cancel_execution=cancelled.append)
+    def pause(seconds):
+        now[0] += seconds
+    with pytest.raises(TimeoutError):
+        query(service, "warehouse", "SELECT 1", clock=lambda: now[0], pause=pause)
+    assert cancelled == ["fixture"]
+    response = SimpleNamespace(statement_id="fixture", status=SimpleNamespace(state="SUCCEEDED"),
+                               manifest=SimpleNamespace(truncated=False, total_row_count=1),
+                               result=SimpleNamespace(next_chunk_index=1, data_array=[["x"]]))
+    service.execute_statement = lambda **kw: response
+    with pytest.raises(RuntimeError, match="incomplete"):
+        query(service, "warehouse", "SELECT 1")
+    response.result.next_chunk_index = None
+    assert query(service, "warehouse", "SELECT 1") == [["x"]]
+    response.result.data_array = None
+    with pytest.raises(RuntimeError, match="incomplete"):
+        query(service, "warehouse", "SELECT 1")
+    response.manifest.total_row_count = 0
+    assert query(service, "warehouse", "SELECT 1") == []
+
 def test_release_regression_gate_and_fallback():
     import math
     import pytest

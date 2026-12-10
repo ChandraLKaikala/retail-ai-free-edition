@@ -3,7 +3,38 @@ import argparse
 import re
 import time
 
-from databricks.sdk import WorkspaceClient
+def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
+    """No partial result may be used as evidence that an artifact is unreferenced."""
+    deadline = clock() + 90
+    result = service.execute_statement(warehouse_id=warehouse, statement=statement, wait_timeout="10s")
+    pending = {"PENDING", "RUNNING"}
+    statement_id = result.statement_id
+    state = getattr(result.status.state, "value", result.status.state)
+    try:
+        while state in pending:
+            if clock() >= deadline:
+                raise TimeoutError("Retention inventory exceeded its polling budget")
+            pause(min(1, max(0, deadline-clock())))
+            if clock() >= deadline:
+                raise TimeoutError("Retention inventory exceeded its polling budget")
+            result = service.get_statement(statement_id)
+            state = getattr(result.status.state, "value", result.status.state)
+        if state != "SUCCEEDED":
+            raise RuntimeError("Retention query did not succeed")
+        if (result.manifest is None or result.result is None
+                or result.manifest.truncated or result.result.next_chunk_index is not None):
+            raise RuntimeError("Retention reference inventory is incomplete")
+        rows = result.result.data_array or []
+        if result.manifest.total_row_count != len(rows):
+            raise RuntimeError("Retention reference inventory is incomplete")
+        return rows
+    except Exception:
+        if state in pending and statement_id:
+            try:
+                service.cancel_execution(statement_id)
+            except Exception:
+                pass
+        raise
 
 
 def review(client, warehouse, catalog):
@@ -11,19 +42,11 @@ def review(client, warehouse, catalog):
         raise ValueError("Expected unquoted catalog identifier")
     ml = catalog+".retail_ml"
 
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", warehouse):
+        raise ValueError("Expected existing warehouse identifier")
+
     def query(statement):
-        service = client.statement_execution
-        result = service.execute_statement(warehouse_id=warehouse,statement=statement,wait_timeout="10s")
-        deadline = time.monotonic()+90
-        while result.status.state.value in {"PENDING","RUNNING"} and time.monotonic()<deadline:
-            time.sleep(1)
-            result = service.get_statement(result.statement_id)
-        if result.status.state.value!="SUCCEEDED":
-            raise RuntimeError(f"Retention query {result.statement_id}: {result.status.state.value}")
-        # Use bounded aggregates; stop rather than treating a truncated set of protected references as exhaustive.
-        if result.manifest.truncated or result.result.next_chunk_index is not None:
-            raise RuntimeError("Retention reference inventory exceeds the single-response bound")
-        return result.result.data_array or []
+        return read_inventory(client.statement_execution, warehouse, statement)
 
     cohorts = query(f"""SELECT s.feature_cutoff,s.model_version,count(*) AS rows_for_review
       FROM {ml}.churn_monitor_sample s JOIN {ml}.model_monitor_history h USING(feature_cutoff,model_version)
@@ -51,6 +74,7 @@ if __name__=="__main__":
     parser.add_argument("--warehouse-id",required=True)
     parser.add_argument("--catalog",default="workspace")
     args=parser.parse_args()
+    from databricks.sdk import WorkspaceClient
     cohorts,artifacts=review(WorkspaceClient(),args.warehouse_id,args.catalog)
     print("Mature sample cohorts beyond one year:",cohorts)
     print("Unreferenced failed registrations beyond 90 days requiring review:",artifacts)
