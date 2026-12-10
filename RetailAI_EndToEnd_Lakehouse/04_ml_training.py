@@ -176,7 +176,7 @@ if release is None:
     candidate = publish_release(run_id)
     spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
-        WHEN NOT MATCHED THEN INSERT VALUES(s.release_week,s.payload,current_timestamp())""",
+        WHEN NOT MATCHED THEN INSERT (release_week,payload,published_at) VALUES(s.release_week,s.payload,current_timestamp())""",
         args={"week": week, "payload": json.dumps(candidate)})
     release = read_release()
 
@@ -255,7 +255,7 @@ spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted
  FROM {ML}.churn_predictions ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
- WHEN NOT MATCHED THEN INSERT VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
+ WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  SELECT s.feature_cutoff,s.model_version,s.customer_id,CAST(count(o.order_id)=0 AS INT) AS actual
  FROM {ML}.churn_monitor_sample s LEFT JOIN {CAT}.retail_silver.fact_orders o

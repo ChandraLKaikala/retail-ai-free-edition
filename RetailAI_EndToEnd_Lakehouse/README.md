@@ -310,7 +310,7 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 
 The verified dependency pins are MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. The [December 10 run before the weekly-release change](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/838735261865275) automatically published churn v14 and segmentation v13. For the new workflow, inspect `retail_ml.verified_releases` and compare its model version and MLflow run with the prediction rows. An interrupted run can be retried using the existing release for that week. If training failed before committing a release, inspect candidate versions and run artifacts before retrying. A failed inference can be rerun without training again after a successful publication. To roll back, redeploy the previous reviewed commit and retain existing model versions and release manifests.
 
-A read-only SQL check on December 10 found both inactivity labels at all three temporal cutoffs and 21 backtest days for each of 1,000 products. This check exercised the feature and forecasting SQL against existing Silver data.
+The release and monitoring MERGEs name their target columns explicitly for serverless SQL compatibility. A read-only SQL check on December 10 found both inactivity labels at all three temporal cutoffs and 21 backtest days for each of 1,000 products. This check exercised the feature and forecasting SQL against existing Silver data.
 
 ### Databricks Genie
 
