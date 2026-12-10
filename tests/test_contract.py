@@ -977,3 +977,12 @@ def test_model_digest_verifies_download_time_registry_metadata(tmp_path):
     assert digest("models:/fixture.churn/2")!=source_hash
     with pytest.raises(ValueError,match="metadata"):
         digest("models:/fixture.churn/3")
+
+def test_evaluation_only_logs_bounded_evidence_before_all_serving_mutations():
+    source=read_notebook("04_ml_training.py")
+    block=source[source.index("if evaluation_only:"):source.index("release, (churn")]
+    assert "report_only=True" in block and "dbutils.notebook.exit" in block
+    fn=source[source.index("def train_release"):source.index("def publish_release")]
+    assert fn.index("validate_candidate(")<fn.index("churn_metrics(churn, test)")
+    assert fn.index("mlflow.log_dict(report")<fn.index("if report_only:")<fn.index("mlflow.sklearn.log_model")
+    assert "feature_delta_versions" in fn and "incumbent_gate_metrics" in fn

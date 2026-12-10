@@ -46,12 +46,31 @@ OPS = f"{CAT}.retail_monitoring"
 FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
 started = datetime.now(timezone.utc)
 RUN_ID = uuid.uuid4().hex
+dbutils.widgets.dropdown("run_mode","production",["production","evaluate_only"])
+evaluation_only = dbutils.widgets.get("run_mode") == "evaluate_only"
 sample_limit = 4000
 TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
                 "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-v1",
                 "transformation_version":"curated-coverage-v2","features":FEAT,
                 "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
                 "anomaly_contamination":.05}
+def published_input():
+    row = spark.sql(f"""SELECT status,published_version,publication_id
+      FROM {OPS}.curation_publication WHERE dataset_group='retail_silver_gold'""").first()
+    if row is None or row.status!="PUBLISHED":
+        raise RuntimeError("Feature inputs have no completed curation publication")
+    return row.published_version,row.publication_id
+
+curation_version,publication_id = published_input()
+TRAIN_CONFIG["transformation_version"] = curation_version
+source_versions = {}
+for table in ("fact_orders","dim_customers"):
+    name = f"{CAT}.retail_silver.{table}"
+    version = int(spark.sql(f"DESCRIBE HISTORY {name} LIMIT 1").first().version)
+    source_versions[table] = version
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {name} VERSION AS OF {version}")
+if published_input() != (curation_version,publication_id):
+    raise RuntimeError("Curation publication changed while pinning feature inputs")
 CONFIG_DIGEST = hashlib.sha256(json.dumps(TRAIN_CONFIG,sort_keys=True).encode()).hexdigest()
 
 def features(cutoff, labelled=False):
@@ -61,10 +80,10 @@ def features(cutoff, labelled=False):
     """ if labelled else ""
     return spark.sql(f"""
       WITH orders AS (
-        SELECT customer_id, to_date(order_date) AS d FROM {CAT}.retail_silver.fact_orders
+        SELECT customer_id, to_date(order_date) AS d FROM ml_input_fact_orders
         WHERE order_date BETWEEN date_sub(:cutoff,89) AND date_add(:cutoff,:lookahead)
       ), customers AS (
-        SELECT DISTINCT customer_id FROM {CAT}.retail_silver.dim_customers
+        SELECT DISTINCT customer_id FROM ml_input_dim_customers
         WHERE to_date(registration_date) <= :cutoff
       )
       SELECT c.customer_id, COUNT_IF(d <= :cutoff) AS orders_90d,
@@ -175,13 +194,13 @@ def verified_version(name, uri, example):
             raise ValueError("Invalid registered class probabilities")
     return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
-def train_release(as_of, previous):
+def train_release(as_of, previous, report_only=False):
     train, validation, gate, test = [sample(as_of - timedelta(days=offset)) for offset in TRAIN_CONFIG["cutoffs_days"]]
     if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, gate)):
         raise ValueError("Temporal evaluation requires both classes in each window")
     models_to_compare = [
-        make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", random_state=42)),
-        RandomForestClassifier(n_estimators=75, max_depth=7, class_weight="balanced", random_state=42),
+        make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", random_state=TRAIN_CONFIG["seed"])),
+        RandomForestClassifier(n_estimators=TRAIN_CONFIG["forest_trees"], max_depth=TRAIN_CONFIG["forest_depth"], class_weight="balanced", random_state=TRAIN_CONFIG["seed"]),
     ]
     candidates = []
     for model in models_to_compare:
@@ -196,27 +215,52 @@ def train_release(as_of, previous):
     if previous is not None:
         incumbent = mlflow.sklearn.load_model(previous["churn_model"]["uri"])
         incumbent_scores = churn_metrics(incumbent, gate)
-    validate_candidate(gate_metrics, prevalence, incumbent_scores)
+    gate_reason = None
+    try:
+        validate_candidate(gate_metrics, prevalence, incumbent_scores)
+    except ValueError as error:
+        if not report_only:
+            raise
+        gate_reason = str(error)
+    # The gate decision is frozen before the final window is evaluated.
     metrics = churn_metrics(churn, test)
     cohorts = {}
     for key,group in test.groupby(pd.cut(test.orders_90d,[-1,0,3,float("inf")],labels=["inactive","light","frequent"]),observed=True):
         cohorts[str(key)] = {"count":len(group),"prevalence":float(group.churn_label.mean())}
         if group.churn_label.nunique()==2:
             cohorts[str(key)].update(churn_metrics(churn,group))
-    segment = make_pipeline(StandardScaler(), KMeans(n_clusters=3, random_state=42, n_init=10))
-    segment.fit(development[FEAT])
-    anomaly = make_pipeline(StandardScaler(), IsolationForest(contamination=.05, random_state=42))
-    anomaly.fit(development[FEAT])
-    example = validation[FEAT].head(3)
-    with mlflow.start_run(run_name="retail_temporal_release") as run:
-        mlflow.log_params({"label": "no_order_next_30d", "as_of": str(as_of),
-                           "configuration_digest":CONFIG_DIGEST,"train_cutoff":str(as_of-timedelta(days=120)),
-                           "validation_cutoff":str(as_of-timedelta(days=90)), "gate_cutoff":str(as_of-timedelta(days=60)),
-                           "test_cutoff": str(as_of-timedelta(days=30))})
-        mlflow.log_metrics({"test_"+k: v for k,v in metrics.items()})
-        mlflow.log_metric("gate_prevalence_baseline_pr_auc", prevalence)
+    run_name = "retail_temporal_evaluation" if report_only else "retail_temporal_release"
+    with mlflow.start_run(run_name=run_name) as run:
+        run_id = run.info.run_id
+        cutoffs = {key:str(as_of-timedelta(days=days)) for key,days in
+                   zip(("train","validation","gate","final"),TRAIN_CONFIG["cutoffs_days"])}
+        report = {"mlflow_run_id":run_id,"mode":"evaluate_only" if report_only else "release",
+                  "configuration_digest":CONFIG_DIGEST,"data_through":str(as_of),
+                  "curation_version":curation_version,"publication_id":publication_id,
+                  "feature_delta_versions":source_versions,"cutoffs":cutoffs,
+                  "sample_sizes":{"train":len(train),"validation":len(validation),"gate":len(gate),"final":len(test)},
+                  "gate_passed":gate_reason is None,"gate_reason":gate_reason,"gate_prevalence":prevalence,
+                  "gate_metrics":gate_metrics,"incumbent_gate_metrics":incumbent_scores,
+                  "incumbent_version":previous["churn_model"]["version"] if previous else None,
+                  "final_metrics":metrics,"final_cohorts":cohorts}
+        mlflow.log_dict(report,"evaluation/report.json")
+        mlflow.log_params({"label":"no_order_next_30d","as_of":str(as_of),"mode":report["mode"],
+                           "configuration_digest":CONFIG_DIGEST,**{k+"_cutoff":v for k,v in cutoffs.items()}})
+        mlflow.log_metrics({"test_"+k:v for k,v in metrics.items()})
+        mlflow.log_metric("gate_prevalence_baseline_pr_auc",prevalence)
         if incumbent_scores:
-            mlflow.log_metrics({"incumbent_test_"+k:v for k,v in incumbent_scores.items()})
+            mlflow.log_metrics({"incumbent_gate_"+k:v for k,v in incumbent_scores.items()})
+        mlflow.set_tag("promotion_gate","passed" if gate_reason is None else "rejected")
+        if report_only:
+            return run_id
+
+        segment = make_pipeline(StandardScaler(),KMeans(n_clusters=TRAIN_CONFIG["frequency_groups"],
+                                random_state=TRAIN_CONFIG["seed"],n_init=10))
+        segment.fit(development[FEAT])
+        anomaly = make_pipeline(StandardScaler(),IsolationForest(contamination=TRAIN_CONFIG["anomaly_contamination"],
+                                 random_state=TRAIN_CONFIG["seed"]))
+        anomaly.fit(development[FEAT])
+        example = validation[FEAT].head(3)
         for path, model in [("churn_pipeline", churn), ("segmentation_pipeline", segment), ("anomaly_pipeline", anomaly)]:
             mlflow.sklearn.log_model(model, artifact_path=path, input_example=example)
         run_id = run.info.run_id
@@ -252,7 +296,8 @@ def publish_release(run_id):
 
 # Publish the complete verified set in one Delta transaction. Retry an already
 # committed week by reading its release record. The job permits one active run.
-spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
+if not evaluation_only:
+    spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
  (release_week DATE, payload STRING, published_at TIMESTAMP) USING DELTA""")
 # Consecutive committed dates certify zero-activity days. A recent order alone
 # cannot establish that its preceding lookback or a subsequent label is complete.
@@ -286,6 +331,8 @@ def get_or_train():
         filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
         max_results=1, order_by=["attributes.start_time DESC"])
     run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous)
+    if published_input() != (curation_version,publication_id):
+        raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
     spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
@@ -308,7 +355,13 @@ def select_release(select_current, previous, loader):
             reason += ": "+str(exc)
         return previous, loader(previous), reason
 
-release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}"
+input_digest = hashlib.sha256(json.dumps(source_versions,sort_keys=True).encode()).hexdigest()
+release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}-{input_digest}"
+if evaluation_only:
+    if bounds.train_through is None:
+        raise ValueError("No uninterrupted 210-day interval for temporal evaluation")
+    evaluation_run = train_release(bounds.train_through,current or previous,report_only=True)
+    dbutils.notebook.exit(json.dumps({"mlflow_run_id":evaluation_run,"report":"evaluation/report.json"}))
 release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous, load_release)
 def score_batches(frames):
     for frame in frames:
@@ -358,6 +411,8 @@ def reconcile_stage():
         raise ValueError("Staged customer keys differ from the eligible customer population")
 
 def commit_stage():
+    if published_input()!=(curation_version,publication_id):
+        raise RuntimeError("Curation publication changed before scoring publication")
     if spark.catalog.tableExists(active_table):
         columns = set(spark.table(active_table).columns)
         additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT"}
@@ -372,6 +427,19 @@ publish_scores(stage_scores, reconcile_stage, commit_stage)
 for name, query in output_queries(active_table).items():
     output_schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
     spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
+
+# One statement computes all dashboard score metrics from one canonical Delta snapshot.
+spark.sql(f"""CREATE VIEW IF NOT EXISTS {CAT}.retail_gold.active_model_monitoring AS
+ SELECT s.scoring_run_id,s.model_version,s.source_age_days,
+ TRY_CAST(get_json_object(r.payload,'$.pr_auc') AS DOUBLE) AS held_out_pr_auc,
+ (s.recent_orders-TRY_CAST(get_json_object(r.payload,'$.baseline_orders_90d') AS DOUBLE))/
+ nullif(TRY_CAST(get_json_object(r.payload,'$.baseline_sd_orders_90d') AS DOUBLE),0) AS orders_mean_shift_sd
+ FROM (SELECT scoring_run_id,model_version,model_run_id,datediff(current_date(),max(feature_cutoff)) AS source_age_days,
+ avg(orders_90d) AS recent_orders FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id) s
+ LEFT JOIN (SELECT payload FROM {ML}.verified_releases QUALIFY row_number() OVER (
+ PARTITION BY get_json_object(payload,'$.churn_model.run_id'),get_json_object(payload,'$.churn_model.version')
+ ORDER BY published_at DESC)=1) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
+ AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')""")
 
 # COMMAND ----------
 

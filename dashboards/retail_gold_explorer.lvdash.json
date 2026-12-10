@@ -31,7 +31,7 @@
       "name": "model_monitoring",
       "displayName": "Retail model and freshness monitoring",
       "queryLines": [
-        "SELECT model_version, source_age_days, held_out_pr_auc, orders_mean_shift_sd FROM `workspace`.`retail_gold`.`model_monitoring`"
+        "SELECT scoring_run_id, model_version, source_age_days, held_out_pr_auc, orders_mean_shift_sd FROM `workspace`.`retail_gold`.`active_model_monitoring`"
       ],
       "catalog": "workspace",
       "schema": "retail_gold"
@@ -247,7 +247,7 @@
         },
         {
           "widget": {
-            "name": "source_age_days",
+            "name": "current_score_metrics",
             "queries": [
               {
                 "name": "main_query",
@@ -255,111 +255,74 @@
                   "datasetName": "model_monitoring",
                   "fields": [
                     {
+                      "name": "scoring_run_id",
+                      "expression": "`scoring_run_id`"
+                    },
+                    {
+                      "name": "model_version",
+                      "expression": "`model_version`"
+                    },
+                    {
                       "name": "source_age_days",
-                      "expression": "MAX(`source_age_days`)"
+                      "expression": "`source_age_days`"
+                    },
+                    {
+                      "name": "held_out_pr_auc",
+                      "expression": "`held_out_pr_auc`"
+                    },
+                    {
+                      "name": "orders_mean_shift_sd",
+                      "expression": "`orders_mean_shift_sd`"
                     }
                   ],
-                  "disaggregated": false
+                  "disaggregated": true
                 }
               }
             ],
             "spec": {
+              "version": 1,
+              "widgetType": "table",
               "encodings": {
-                "value": {
-                  "fieldName": "source_age_days"
-                }
+                "columns": [
+                  {
+                    "fieldName": "scoring_run_id",
+                    "displayName": "Scoring generation",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "model_version",
+                    "displayName": "Model",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "source_age_days",
+                    "displayName": "Data age (days)",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "held_out_pr_auc",
+                    "displayName": "Held-out avg. precision",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "orders_mean_shift_sd",
+                    "displayName": "Order frequency shift (SD)",
+                    "type": "float"
+                  }
+                ]
               },
+              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
-                "title": "Order data age (days)"
-              },
-              "version": 2,
-              "widgetType": "counter"
+                "title": "Current scoring generation and model metrics"
+              }
             }
           },
           "position": {
             "x": 0,
             "y": 10,
-            "width": 4,
-            "height": 3
-          }
-        },
-        {
-          "widget": {
-            "name": "held_out_pr_auc",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "model_monitoring",
-                  "fields": [
-                    {
-                      "name": "held_out_pr_auc",
-                      "expression": "MAX(`held_out_pr_auc`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "encodings": {
-                "value": {
-                  "fieldName": "held_out_pr_auc"
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Held-out average precision"
-              },
-              "version": 2,
-              "widgetType": "counter"
-            }
-          },
-          "position": {
-            "x": 4,
-            "y": 10,
-            "width": 4,
-            "height": 3
-          }
-        },
-        {
-          "widget": {
-            "name": "orders_mean_shift_sd",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "model_monitoring",
-                  "fields": [
-                    {
-                      "name": "orders_mean_shift_sd",
-                      "expression": "MAX(`orders_mean_shift_sd`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "encodings": {
-                "value": {
-                  "fieldName": "orders_mean_shift_sd"
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Order frequency shift (training SD)"
-              },
-              "version": 2,
-              "widgetType": "counter"
-            }
-          },
-          "position": {
-            "x": 8,
-            "y": 10,
-            "width": 4,
-            "height": 3
+            "width": 12,
+            "height": 4
           }
         }
       ],
