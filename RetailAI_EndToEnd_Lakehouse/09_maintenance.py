@@ -49,6 +49,8 @@ from retail_stream_policy import committed_source_offset, landing_backlog, proce
 
 dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
+dbutils.widgets.dropdown("verified_consumer_retention", "false", ["false", "true"], "Operator confirms consumer recovery window")
+consumer_retention_verified = dbutils.widgets.get("verified_consumer_retention") == "true"
 mode = dbutils.widgets.get("maintenance_mode")
 report_row_counts = dbutils.widgets.get("report_row_counts") == "true"
 local_day = datetime.now(ZoneInfo("America/Chicago"))
@@ -113,18 +115,33 @@ except Exception as exc:
     print(f"Streaming maintenance eligibility unavailable: {type(exc).__name__}. Other owned tables can proceed.")
 
 
+def maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible, consumer_retention_verified):
+    """Compaction is independent of permission to remove old Delta files."""
+    if mode == "inspect":
+        return []
+    if table_fqn == streaming_table and not streaming_eligible:
+        print(f"{table_fqn}: maintenance deferred until its streaming recovery checks pass")
+        return []
+    actions = []
+    if detail.numFiles >= 8 and detail.sizeInBytes / detail.numFiles <= 32 * 1024 * 1024:
+        spark.sql(f"OPTIMIZE {table_fqn}").collect()
+        actions.append("OPTIMIZE")
+    if consumer_retention_verified:
+        spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
+        actions.append("VACUUM")
+    else:
+        print(f"{table_fqn}: VACUUM skipped; operator confirmation missing")
+    return actions
+
+
 for table_fqn in TABLES:
     started = perf_counter()
     detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
     if detail is None or detail.format != "delta":
         raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
     print(f"{table_fqn}: files={detail.numFiles:,}, bytes={detail.sizeInBytes:,}")
-    if mode != "inspect" and table_fqn == streaming_table and not streaming_eligible:
-        print(f"{table_fqn}: maintenance deferred until its streaming recovery checks pass")
-    elif mode != "inspect":
-        if detail.numFiles >= 8 and detail.sizeInBytes / detail.numFiles <= 32 * 1024 * 1024:
-            spark.sql(f"OPTIMIZE {table_fqn}")
-        spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
+    actions = maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible, consumer_retention_verified)
+    print(f"{table_fqn}: actions={','.join(actions) or 'none'}")
     if report_row_counts:
         print(f"{table_fqn}: rows={spark.table(table_fqn).count():,}")
     print(f"{table_fqn}: duration={perf_counter() - started:.2f}s")

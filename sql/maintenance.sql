@@ -5,7 +5,9 @@
 --   The bundle runs this maintenance automatically on Sundays in
 --   America/Chicago after runtime validation, via notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
 --   (task key `maintenance` in resources/job.yml). That notebook inspects Delta files and
---   runs eligible OPTIMIZE and VACUUM commands on 11 tables, using the
+--   runs eligible OPTIMIZE on 11 tables. VACUUM requires operator confirmation
+--   of consumer recovery within 168 hours. Neither this SQL file nor the
+--   notebook verifies reader pins or rollback requirements. The notebook uses the
 --   bundle's target catalog — no manual step is needed on a job run.
 --   The standalone statements below cover ten nonstreaming tables. For live_sales_minute,
 --   use the notebook's checkpoint, failure and landing backlog eligibility checks:
@@ -17,7 +19,8 @@
 --      There is no SQL variable for the catalog here on purpose: search
 --      and replace `workspace.` before running, and double-check the
 --      catalog name in the preview before executing.
---   3. Run the OPTIMIZE section first, then the VACUUM section.
+--   3. Run OPTIMIZE first. Do not run the VACUUM section until each reader's
+--      pinned versions, recovery and rollback requirements fit within 168 hours.
 --      Run weekly, or after a large ingestion / realtime run — not daily,
 --      and not while the DAB job is running (VACUUM must not race a writer).
 --

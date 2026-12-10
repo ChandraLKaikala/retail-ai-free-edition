@@ -631,7 +631,8 @@ def test_manual_sql_omits_checkpoint_dependent_maintenance():
     operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
     assert all(not line.startswith("# MAGIC") for line in operation_cell.splitlines())
     assert 'mode == "weekly" and local_day.weekday() != 6' in source
-    assert 'elif mode != "inspect":' in source
+    assert 'if mode == "inspect":' in source
+    assert "if consumer_retention_verified:" in source
 
 
 def test_maintenance_sql_uses_retain_168_hours():
