@@ -1304,3 +1304,10 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_current_stream_validation_cannot_select_an_older_success():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    assert "SELECT invocation_id, status FROM" in source
+    assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
+    assert 'invocation.status == "SUCCEEDED"' in source
