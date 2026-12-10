@@ -174,6 +174,8 @@ The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/da
 
 ### Runtime Validation
 
+Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage.
+
 `07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, completed ingestion manifests, referential and financial consistency, data quality, ML coverage, AvailableNow output, and the governed Unity Catalog volume. Core failures fail the task. For manual GenAI and Lakeflow validation, set `validate_optional_paths=true` after running those paths. Results are in `retail_monitoring.validation_results_latest` and `validation_results_history`.
 
 ## Databricks Free Edition Design
@@ -390,5 +392,3 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 
 
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
-
-Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage.
