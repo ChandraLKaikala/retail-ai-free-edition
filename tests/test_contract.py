@@ -926,6 +926,13 @@ def test_stream_run_log_uses_committed_rows():
     assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
 
+def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
+    source = (ROOT / "scripts/review_ml_retention.py").read_text()
+    assert "AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history" in source
+    assert "SELECT model_run_id FROM {ml}.scoring_feature_profiles" in source
+    assert "if index >= 500:" in source
+
+
 def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
     import runpy
     from types import SimpleNamespace

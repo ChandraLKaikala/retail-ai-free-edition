@@ -49,12 +49,16 @@ def review(client, warehouse, catalog):
         return read_inventory(client.statement_execution, warehouse, statement)
 
     cohorts = query(f"""SELECT s.feature_cutoff,s.model_version,count(*) AS rows_for_review
-      FROM {ml}.churn_monitor_sample s JOIN {ml}.model_monitor_history h USING(feature_cutoff,model_version)
+      FROM {ml}.churn_monitor_sample s
       WHERE s.actual IS NOT NULL AND s.observed_through<date_sub(current_date(),365)
-      AND h.matured_sample_size>0 GROUP BY s.feature_cutoff,s.model_version ORDER BY s.feature_cutoff""")
+      AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history h
+        WHERE h.feature_cutoff=s.feature_cutoff AND h.model_version=s.model_version
+        AND h.matured_sample_size>0)
+      GROUP BY s.feature_cutoff,s.model_version ORDER BY s.feature_cutoff""")
     protected = query(f"""SELECT DISTINCT model_run_id FROM (
       SELECT model_run_id FROM {ml}.churn_predictions UNION ALL
       SELECT model_run_id FROM {ml}.model_monitor_history UNION ALL
+      SELECT model_run_id FROM {ml}.scoring_feature_profiles UNION ALL
       SELECT get_json_object(payload,'$.churn_model.run_id') FROM {ml}.verified_releases UNION ALL
       SELECT get_json_object(payload,'$.segmentation_model.run_id') FROM {ml}.verified_releases)
       WHERE model_run_id IS NOT NULL""")
@@ -62,7 +66,9 @@ def review(client, warehouse, catalog):
     cutoff_ms=int((time.time()-90*86400)*1000)
     artifacts=[]
     for name in ("churn_model","segmentation_model"):
-        for v in client.model_versions.list(f"{ml}.{name}"):
+        for index, v in enumerate(client.model_versions.list(f"{ml}.{name}")):
+            if index >= 500:
+                raise RuntimeError("Registry retention inventory exceeds 500 versions; no candidates returned")
             status = getattr(v.status,"value",v.status)
             if status=="FAILED_REGISTRATION" and v.created_at and v.created_at<cutoff_ms and v.run_id and v.run_id not in runs:
                 artifacts.append((name,v.version,v.run_id))
