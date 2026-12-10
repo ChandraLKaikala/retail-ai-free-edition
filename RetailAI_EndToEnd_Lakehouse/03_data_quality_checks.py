@@ -38,11 +38,16 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid
 from datetime import datetime, timezone
 from pyspark.sql import Row
+from retail_publication import publish_quality_candidate, quality_candidate
 from retail_quality_policy import authorized_query, diagnostic_queries, evaluate_quality, reviewed_rules
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
+publication = f"{CAT}.retail_monitoring.curation_publication"
+manifest = f"{CAT}.retail_monitoring.ingestion_manifest"
+pending = quality_candidate(spark, publication)
+
 
 RESULT_SCHEMA = """
   result_id STRING, rule_id STRING, dataset STRING, field STRING, severity STRING,
@@ -170,6 +175,12 @@ SELECT current_date() AS report_date, SUM(rule_count) AS total_rules, SUM(passed
 FROM {CAT}.retail_quality.quality_summary
 """)
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.data_quality_kpi IS 'Single-row DQ KPI: total rules, passed, failed, errors, and overall pass rate'")
+# Publish temporal coverage only after transformation and quality both succeed.
+if errored:
+    raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
+if pending is not None:
+    publish_quality_candidate(spark, publication, manifest, pending)
+
 engine_status = 'FAILED' if errored else 'SUCCEEDED'
 error_message = ' | '.join(errors)[:1000]
 _dq_end = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -178,24 +189,3 @@ run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engin
     ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} | errors={errored} | engine={engine_status} | duration={_dq_duration}s")
-
-# Publish temporal coverage only after transformation and quality both succeed.
-if errored:
-    raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
-manifest = f"{CAT}.retail_monitoring.ingestion_manifest"
-publication = f"{CAT}.retail_monitoring.curation_publication"
-pending = spark.sql(f"""
-SELECT publication_id FROM {publication}
-WHERE dataset_group = 'retail_silver_gold' AND status = 'VERIFYING'
-""").first()
-if pending is not None:
-    spark.sql(f"""
-    UPDATE {manifest}
-    SET status = 'CURATED', curated_completed_at = current_timestamp()
-    WHERE status = 'TRANSFORMED'
-    """)
-    spark.sql(f"""
-    UPDATE {publication}
-    SET published_version = candidate_version, status = 'PUBLISHED', published_at = current_timestamp()
-    WHERE dataset_group = 'retail_silver_gold' AND publication_id = :id AND status = 'VERIFYING'
-    """, args={"id": pending.publication_id})
