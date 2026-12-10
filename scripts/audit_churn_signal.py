@@ -11,6 +11,14 @@ def evaluate(histories, futures, customers, order_count):
     Compare to the exact uniform-assignment baseline at known order volume.
     The volume is fixed by the fixture design and is never estimated from outcomes.
     """
+    if type(customers) is not int or customers < 2 or type(order_count) is not int or order_count < 1:
+        raise ValueError("Expected a positive fixed future volume and at least two customers")
+    if len(histories) != customers or len(futures) != customers:
+        raise ValueError("History and outcome cohorts must contain the same declared customers")
+    if any(type(count) is not int or count < 0 for count in (*histories, *futures)):
+        raise ValueError("Order counts must be nonnegative integers")
+    if sum(futures) != order_count:
+        raise ValueError("Future cohort volume differs from the fixed fixture design")
     uniform = (1 - 1 / customers) ** order_count
     history_volume = sum(histories)
     scores = [(1 - (count + 1) / (history_volume + customers)) ** order_count
