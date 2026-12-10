@@ -694,8 +694,8 @@ def test_temporal_churn_selection_does_not_read_test_partition():
         and node.func.id == "churn_metrics" and len(node.args) == 2
         and isinstance(node.args[1], ast.Name) and node.args[1].id == "test"
     ]
-    assert len(held_out_evaluations) == 1
-    assert held_out_evaluations[0].lineno > candidate_loop.end_lineno
+    assert {node.args[0].id for node in held_out_evaluations} == {"churn","incumbent"}
+    assert all(node.lineno > candidate_loop.end_lineno for node in held_out_evaluations)
 
 def test_temporal_inputs_and_model_lineage_are_bounded():
     source = read_notebook("04_ml_training.py")
@@ -779,3 +779,27 @@ def test_stream_run_log_uses_committed_rows():
     assert "COALESCE(SUM(bronze_rows),0)" in notebook
     assert "batch_started_at>=:started" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
+
+def test_release_regression_gate_and_fallback():
+    import math
+    import pytest
+    tree = ast.parse(read_notebook("04_ml_training.py"))
+    funcs = [n for n in tree.body if getattr(n,"name","") in {"select_release","validate_candidate"}]
+    scope = {"math":math}
+    exec(compile(ast.Module(funcs,type_ignores=[]),"<release>","exec"),scope)
+    validate = scope["validate_candidate"]
+    valid = {"pr_auc":.78,"f1":.72}
+    validate(valid,.66,{"pr_auc":.77,"f1":.71})
+    with pytest.raises(ValueError,match="prevalence"):
+        validate(valid,.79)
+    with pytest.raises(ValueError,match="regressed"):
+        validate(valid,.66,{"pr_auc":.82,"f1":.72})
+    choose = scope["select_release"]
+    def unavailable():
+        raise RuntimeError("artifact missing")
+    previous = {"version":15}
+    assert choose(unavailable,previous,dict) == (previous,previous,"RuntimeError")
+    with pytest.raises(RuntimeError,match="artifact missing"):
+        choose(unavailable,None,dict)
+    with pytest.raises(FileNotFoundError):
+        choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))

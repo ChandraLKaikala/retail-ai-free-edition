@@ -6,6 +6,7 @@
 # COMMAND ----------
 
 import json
+import math
 import os
 import re
 import uuid
@@ -52,8 +53,8 @@ def features(cutoff, labelled=False):
         SELECT customer_id, to_date(order_date) AS d FROM {CAT}.retail_silver.fact_orders
         WHERE order_date BETWEEN date_sub(:cutoff,89) AND date_add(:cutoff,:lookahead)
       ), customers AS (
-        SELECT customer_id FROM {CAT}.retail_silver.dim_customers
-        WHERE to_date(registration_date) <= :cutoff AND is_current
+        SELECT DISTINCT customer_id FROM {CAT}.retail_silver.dim_customers
+        WHERE to_date(registration_date) <= :cutoff
       )
       SELECT c.customer_id, COUNT_IF(d <= :cutoff) AS orders_90d,
         COUNT(DISTINCT IF(d <= :cutoff,d,NULL)) AS active_days_90d,
@@ -70,6 +71,20 @@ def churn_metrics(model, frame):
     probs = model.predict_proba(frame[FEAT])[:, 1]
     return {"f1": float(f1_score(frame.churn_label, probs >= .5, zero_division=0)),
             "pr_auc": float(average_precision_score(frame.churn_label, probs))}
+
+def validate_candidate(candidate, prevalence, incumbent=None):
+    """Use the same untouched cutoff for the prevalence baseline and active model."""
+    if not all(math.isfinite(x) for x in (*candidate.values(), prevalence)):
+        raise ValueError("Nonfinite held-out metrics")
+    if candidate["pr_auc"] <= prevalence or candidate["f1"] <= 0:
+        raise ValueError("Candidate failed the held-out prevalence/positive detection gate")
+    if incumbent and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
+        raise ValueError("Candidate regressed more than 0.02 against the previous release")
+
+def load_release(payload):
+    return (mlflow.sklearn.load_model(payload["churn_model"]["uri"]),
+            mlflow.sklearn.load_model(payload["segmentation_model"]["uri"]),
+            mlflow.sklearn.load_model(payload["anomaly_uri"]))
 
 def verified_version(name, uri, example):
     full_name = f"{ML}.{name}"
@@ -93,7 +108,7 @@ def verified_version(name, uri, example):
         raise ValueError(f"Invalid predictions from {model_uri}")
     return {"uri": model_uri, "version": str(version.version), "run_id": version.run_id}
 
-def train_release(as_of):
+def train_release(as_of, previous):
     train, validation, test = [sample(as_of - timedelta(days=offset)) for offset in (90, 60, 30)]
     if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, test)):
         raise ValueError("Temporal evaluation requires both classes in each window")
@@ -109,6 +124,12 @@ def train_release(as_of):
     development = pd.concat([train, validation], ignore_index=True)
     churn.fit(development[FEAT], development.churn_label)
     metrics = churn_metrics(churn, test)
+    prevalence = float(test.churn_label.mean())
+    incumbent_scores = None
+    if previous is not None:
+        incumbent = mlflow.sklearn.load_model(previous["churn_model"]["uri"])
+        incumbent_scores = churn_metrics(incumbent, test)
+    validate_candidate(metrics, prevalence, incumbent_scores)
     segment = make_pipeline(StandardScaler(), KMeans(n_clusters=3, random_state=42, n_init=10))
     segment.fit(development[FEAT])
     anomaly = make_pipeline(StandardScaler(), IsolationForest(contamination=.05, random_state=42))
@@ -120,12 +141,16 @@ def train_release(as_of):
                            "validation_cutoff": str(as_of-timedelta(days=60)),
                            "test_cutoff": str(as_of-timedelta(days=30))})
         mlflow.log_metrics({"test_"+k: v for k,v in metrics.items()})
+        mlflow.log_metric("test_prevalence_baseline_pr_auc", prevalence)
+        if incumbent_scores:
+            mlflow.log_metrics({"incumbent_test_"+k:v for k,v in incumbent_scores.items()})
         for path, model in [("churn_pipeline", churn), ("segmentation_pipeline", segment), ("anomaly_pipeline", anomaly)]:
             mlflow.sklearn.log_model(model, artifact_path=path, input_example=example)
         run_id = run.info.run_id
         centres = development.assign(cluster=segment.predict(development[FEAT])).groupby("cluster").orders_90d.mean()
         metadata = {
-            "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
+            "training_data_through": str(as_of), "test_prevalence": prevalence,
+            "incumbent_test_metrics": incumbent_scores, "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
             "baseline_orders_90d": float(development.orders_90d.mean()),
             "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
             "example": example.to_dict(orient="records"),
@@ -155,34 +180,59 @@ def publish_release(run_id):
 # committed week by reading its release record. The job permits one active run.
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
  (release_week DATE, payload STRING, published_at TIMESTAMP) USING DELTA""")
-bounds = spark.sql(f"SELECT MIN(order_date),MAX(order_date) FROM {CAT}.retail_silver.fact_orders").first()
-as_of = bounds[1]
+# Consecutive committed dates certify zero-activity days. A recent order alone
+# cannot establish that its preceding lookback or a subsequent label is complete.
+bounds = spark.sql(f"""
+    WITH dates AS (
+      SELECT DISTINCT business_date FROM {OPS}.ingestion_date_coverage WHERE business_date<=current_date()
+    ), numbered AS (
+      SELECT business_date, date_sub(business_date,CAST(row_number() OVER (ORDER BY business_date) AS INT)) AS grp FROM dates
+    ), spans AS (
+      SELECT max(business_date) AS last_day,count(*) AS days FROM numbered GROUP BY grp
+    )
+    SELECT max(IF(days>=90,last_day,NULL)) AS score_through,
+           max(IF(days>=180,last_day,NULL)) AS train_through FROM spans
+""").first()
+as_of = bounds.score_through
+if as_of is None:
+    raise ValueError("No uninterrupted 90-day interval for scoring")
 week = started.date() - timedelta(days=started.weekday())
-def read_release():
-    rows = spark.sql(f"SELECT payload FROM {ML}.verified_releases WHERE release_week=:week",
-                     args={"week": week}).take(1)
-    return json.loads(rows[0].payload) if rows else None
+release_rows = spark.sql(f"""SELECT release_week,payload FROM {ML}.verified_releases
+  WHERE release_week<=:week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
+current = next((json.loads(r.payload) for r in release_rows if r.release_week==week),None)
+previous = next((json.loads(r.payload) for r in release_rows if r.release_week<week),None)
 
-release = read_release()
-if release is None:
-    release_key = f"temporal-v1-{CAT}-{week.isoformat()}"
+def get_or_train():
+    if current is not None:
+        return current
+    if bounds.train_through is None:
+        raise ValueError("No uninterrupted 180-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
     trained = registry.search_runs([experiment.experiment_id],
         filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
         max_results=1, order_by=["attributes.start_time DESC"])
-    if not trained and (as_of is None or (as_of - bounds[0]).days < 179):
-        raise ValueError("Weekly training requires 180 days of order history for complete feature and outcome windows")
-    run_id = trained[0].info.run_id if trained else train_release(as_of)
+    run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous)
     candidate = publish_release(run_id)
     spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
         WHEN NOT MATCHED THEN INSERT (release_week,payload,published_at) VALUES(s.release_week,s.payload,current_timestamp())""",
         args={"week": week, "payload": json.dumps(candidate)})
-    release = read_release()
+    row = spark.sql(f"SELECT payload FROM {ML}.verified_releases WHERE release_week=:week",args={"week":week}).first()
+    return json.loads(row.payload)
 
-churn = mlflow.sklearn.load_model(release["churn_model"]["uri"])
-segment = mlflow.sklearn.load_model(release["segmentation_model"]["uri"])
-anomaly = mlflow.sklearn.load_model(release["anomaly_uri"])
+def select_release(select_current, previous, loader):
+    try:
+        payload = select_current()
+        return payload, loader(payload), None
+    except Exception as exc:
+        if previous is None:
+            raise
+        # The fallback must load all three original artifacts. Its provenance is
+        # written to today's rows and the failed candidate is never marked active.
+        return previous, loader(previous), type(exc).__name__
+
+release_key = f"temporal-v2-{CAT}-{week.isoformat()}-{bounds.train_through}"
+release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous, load_release)
 def score_batches(frames):
     for frame in frames:
         for start in range(0, len(frame), 512):
@@ -236,15 +286,26 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  panel AS (SELECT p.product_id,d.d,coalesce(s.units,0) AS units FROM {CAT}.retail_silver.dim_products p
  CROSS JOIN dates d LEFT JOIN sales s ON s.product_id=p.product_id AND s.d=d.d),
  origins AS (SELECT explode(array(:as_of,date_sub(:as_of,7),date_sub(:as_of,14),date_sub(:as_of,21))) AS origin),
- weekday_mean AS (SELECT product_id,origin,dayofweek(d) AS weekday,avg(units) AS forecast FROM panel CROSS JOIN origins
- WHERE d BETWEEN date_sub(origin,55) AND origin GROUP BY product_id,origin,dayofweek(d)),
- daily AS (SELECT p.*,w.origin,w.forecast FROM panel p JOIN weekday_mean w
+ weekday_mean AS (SELECT product_id,origin,dayofweek(d) AS weekday,avg(units) AS seasonal,
+ max_by(units,d) AS last_week, avg(avg(units)) OVER(PARTITION BY product_id,origin) AS flat
+ FROM panel CROSS JOIN origins WHERE d BETWEEN date_sub(origin,55) AND origin GROUP BY product_id,origin,dayofweek(d)),
+ daily AS (SELECT p.*,w.origin,w.seasonal,w.last_week,w.flat FROM panel p JOIN weekday_mean w
  ON w.product_id=p.product_id AND w.weekday=dayofweek(p.d) AND p.d>w.origin
- AND p.d<=date_add(w.origin,IF(w.origin=:as_of,30,7)))
- SELECT product_id,'next_30d' AS forecast_period,CAST(round(sum(IF(origin=:as_of,forecast,0))) AS BIGINT) AS predicted_units,
- avg(IF(origin<:as_of,abs(forecast-units),NULL)) AS backtest_mae,
- count_if(origin<:as_of) AS backtest_days,'8_week_weekday_mean' AS forecast_method,current_timestamp() AS generated_at
- FROM daily GROUP BY product_id""",args={"as_of":as_of})
+ AND p.d<=date_add(w.origin,IF(w.origin=:as_of,30,7))),
+ errors AS (SELECT product_id,
+ avg(IF(origin<:as_of,abs(seasonal-units),NULL)) AS seasonal_mae,
+ avg(IF(origin<:as_of,abs(flat-units),NULL)) AS flat_mae,
+ avg(IF(origin<:as_of,abs(last_week-units),NULL)) AS last_week_mae,
+ count_if(origin<:as_of) AS backtest_days,sum(IF(origin=:as_of,seasonal,0)) AS seasonal_units,
+ sum(IF(origin=:as_of,flat,0)) AS flat_units,sum(IF(origin=:as_of,last_week,0)) AS last_week_units
+ FROM daily GROUP BY product_id)
+ SELECT product_id,'next_30d' AS forecast_period,
+ CAST(round(CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN flat_units
+ WHEN seasonal_mae<=last_week_mae THEN seasonal_units ELSE last_week_units END) AS BIGINT) AS predicted_units,
+ least(seasonal_mae,flat_mae,last_week_mae) AS backtest_mae,backtest_days,
+ CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN '8_week_mean'
+ WHEN seasonal_mae<=last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END AS forecast_method,
+ seasonal_mae,flat_mae,last_week_mae,current_timestamp() AS generated_at FROM errors""",args={"as_of":as_of})
 
 # Keep a deterministic, bounded sample per scoring date for delayed observation.
 # Do not assign a label until 30 subsequent calendar days are observable.
@@ -257,14 +318,19 @@ spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
  WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
- SELECT s.feature_cutoff,s.model_version,s.customer_id,CAST(count(o.order_id)=0 AS INT) AS actual
- FROM {ML}.churn_monitor_sample s LEFT JOIN {CAT}.retail_silver.fact_orders o
- ON o.customer_id=s.customer_id AND o.order_date>s.feature_cutoff AND o.order_date<=date_add(s.feature_cutoff,30)
- WHERE s.actual IS NULL AND date_add(s.feature_cutoff,30)<=:as_of
+ WITH cutoffs AS (SELECT DISTINCT feature_cutoff FROM {ML}.churn_monitor_sample
+ WHERE date_add(feature_cutoff,30)<=current_date()), complete AS (
+ SELECT c.feature_cutoff FROM cutoffs c JOIN {OPS}.ingestion_date_coverage d
+ ON d.business_date>c.feature_cutoff AND d.business_date<=date_add(c.feature_cutoff,30)
+ GROUP BY c.feature_cutoff HAVING count(DISTINCT d.business_date)=30)
+ SELECT s.feature_cutoff,s.model_version,s.customer_id,
+ IF(max(c.feature_cutoff) IS NULL,NULL,CAST(count(o.order_id)=0 AS INT)) AS actual
+ FROM {ML}.churn_monitor_sample s LEFT JOIN complete c USING(feature_cutoff)
+ LEFT JOIN {CAT}.retail_silver.fact_orders o
+ ON c.feature_cutoff IS NOT NULL AND o.customer_id=s.customer_id AND o.order_date>s.feature_cutoff AND o.order_date<=date_add(s.feature_cutoff,30)
  GROUP BY s.feature_cutoff,s.model_version,s.customer_id) obs
  ON t.feature_cutoff=obs.feature_cutoff AND t.model_version=obs.model_version AND t.customer_id=obs.customer_id
- WHEN MATCHED AND t.actual IS NULL THEN UPDATE SET actual=obs.actual,observed_through=date_add(obs.feature_cutoff,30)""",
- args={"as_of":as_of})
+ WHEN MATCHED AND NOT (t.actual <=> obs.actual) THEN UPDATE SET actual=obs.actual,observed_through=IF(obs.actual IS NULL,NULL,date_add(obs.feature_cutoff,30))""")
 spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH current_metrics AS (SELECT
  model_version,model_run_id,max(feature_cutoff) AS feature_cutoff,max(scored_at) AS scored_at,count(*) AS scored_customers,
  datediff(current_date(),max(feature_cutoff)) AS source_age_days,avg(churn_probability) AS mean_churn_probability,
@@ -277,7 +343,22 @@ spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH
  SELECT c.*,coalesce(o.matured_sample_size,0) AS matured_sample_size,o.matured_f1
  FROM current_metrics c LEFT JOIN observed o USING(model_version)""",
  args={"baseline": release["baseline_orders_90d"],"sd":release["baseline_sd_orders_90d"],"f1":release["f1"],"ap":release["pr_auc"]})
+# Daily feature-cutoff metrics survive a model change. Delayed labels can
+# subsequently update an earlier cohort without overwriting its original scores.
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.model_monitor_history
+ USING DELTA AS SELECT *,CAST(NULL AS STRING) AS fallback_reason FROM {CAT}.retail_gold.model_monitoring WHERE false""")
+spark.sql(f"""MERGE INTO {ML}.model_monitor_history t USING
+ (SELECT *,CAST(:reason AS STRING) AS fallback_reason FROM {CAT}.retail_gold.model_monitoring) s
+ ON t.model_version=s.model_version AND t.feature_cutoff=s.feature_cutoff
+ WHEN NOT MATCHED THEN INSERT *""",args={"reason":fallback_reason})
+spark.sql(f"""MERGE INTO {ML}.model_monitor_history h USING (
+ SELECT model_version,feature_cutoff,count(actual) AS n,
+ 2.0*count_if(actual=1 AND predicted=1)/nullif(sum(actual)+sum(if(actual IS NOT NULL,predicted,0)),0) AS f1
+ FROM {ML}.churn_monitor_sample GROUP BY model_version,feature_cutoff) s
+ ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff
+ WHEN MATCHED AND (h.matured_sample_size<>s.n OR NOT(h.matured_f1 <=> s.f1))
+ THEN UPDATE SET matured_sample_size=s.n,matured_f1=s.f1""")
 scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
- :started,current_timestamp(),:duration,'weekly-temporal-v1','free-edition',NULL)""",
- args={"id":RUN_ID,"rows":scored_rows,"started":started,"duration":(datetime.now(timezone.utc)-started).total_seconds()})
+ :started,current_timestamp(),:duration,'weekly-temporal-v2','free-edition',CAST(:reason AS STRING))""",
+ args={"id":RUN_ID,"reason":fallback_reason,"rows":scored_rows,"started":started,"duration":(datetime.now(timezone.utc)-started).total_seconds()})
