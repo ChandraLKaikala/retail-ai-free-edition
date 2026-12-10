@@ -675,32 +675,18 @@ def test_checkpoint_receipt_must_belong_to_expected_landing_root():
 
 
 def test_manual_sql_omits_checkpoint_dependent_maintenance():
-    """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
-
-    The notebook is the job's maintenance implementation; the .sql file is
-    the standalone/manual equivalent. If the two lists drift, one of them
-    silently skips a table, so the test parses both and compares them.
-    """
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
+    assert "USE CATALOG IDENTIFIER(:target_catalog)" in sql
     sql_tables = [
-        line.split()[1].rstrip(";").split(".", 1)[1]
+        line.split()[2].rstrip(";")
         for line in sql.splitlines()
-        if line.strip().startswith("OPTIMIZE")
+        if line.strip().startswith("DESCRIBE DETAIL")
     ]
-    assert len(sql_tables) == 10, (
-        f"sql/maintenance.sql must OPTIMIZE 10 tables; found {len(sql_tables)}"
-    )
+    assert len(sql_tables) == 10
     source = read_notebook("09_maintenance.py")
     nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
-    assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables, (
-        "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
-        f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
-    )
-    # Keep the executable retention at seven days, expressed in hours.
-    assert "RETAIN 7 DAYS" not in source, (
-        "09_maintenance.py must not contain 'RETAIN 7 DAYS' (Databricks "
-        "VACUUM only accepts RETAIN <n> HOURS)"
-    )
+    assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables
+    assert "RETAIN 7 DAYS" not in source
     assert 'spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")' in source
     assert 'spark.sql(f"DESCRIBE DETAIL {table_fqn}")' in source
     operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
@@ -711,17 +697,11 @@ def test_manual_sql_omits_checkpoint_dependent_maintenance():
 
 
 def test_maintenance_sql_uses_retain_168_hours():
-    """Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS.
-
-    Live failure 2026-12-09 (JohnSnow maintenance Cell 4):
-    [PARSE_SYNTAX_ERROR] Syntax error at or near 'DAYS' for
-    VACUUM ... RETAIN 7 DAYS. 168 HOURS is exactly 7 days.
-    """
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
-    vacuum = [line.strip() for line in sql.splitlines() if line.strip().startswith("VACUUM")]
-    assert len(vacuum) == 10
-    assert all(line.endswith("RETAIN 168 HOURS;") for line in vacuum)
-
+    statements = [line.strip() for line in sql.splitlines()
+                  if line.strip() and not line.lstrip().startswith("--")]
+    assert not any(line.startswith(("OPTIMIZE", "VACUUM", "DELETE")) for line in statements)
+    assert "RETAIN 168 HOURS" in read_notebook("09_maintenance.py")
 
 
 def test_chat_sales_uses_exact_requested_calendar_window():
@@ -870,7 +850,7 @@ def test_registered_model_readback_precedes_release():
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace

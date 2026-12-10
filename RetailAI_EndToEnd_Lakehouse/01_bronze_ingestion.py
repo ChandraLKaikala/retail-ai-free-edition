@@ -234,11 +234,16 @@ def initialize_snapshot():
       o.discount_amount = i.discount_total,
       o.tax_amount = ROUND((i.item_total - i.discount_total) * 0.08, 2)
     """)
-    ORDER_FINANCIALS = {r['order_id']: (float(r['order_total']), float(r['discount_amount']), float(r['tax_amount']))
-                        for r in spark.sql(f"SELECT order_id, order_total, discount_amount, tax_amount FROM {CAT}.retail_bronze.orders").collect()}
-    ORDER_TOTALS = {oid: vals[0] for oid, vals in ORDER_FINANCIALS.items()}
-    ORDER_PAYABLES = {oid: round(vals[0]-vals[1]+vals[2],2) for oid, vals in ORDER_FINANCIALS.items()}
-    print(f"order_items: {len(items)} | order headers reconciled: {len(ORDER_TOTALS)}")
+    financial_rows = spark.sql(f"""
+        SELECT order_id, ROUND(order_total-discount_amount+tax_amount,2) AS payable
+        FROM {CAT}.retail_bronze.orders
+        WHERE order_id RLIKE '^ORD[0-9]{{8}}$'
+    """).limit(len(OIDS) + 1).collect()
+    ORDER_PAYABLES = {r["order_id"]: float(r["payable"]) for r in financial_rows}
+    if len(financial_rows) != len(OIDS) or set(ORDER_PAYABLES) != set(OIDS):
+        raise RuntimeError("Initial order financial records do not match the bounded baseline")
+    del financial_rows
+    print(f"order_items: {len(items)} | order headers reconciled: {len(ORDER_PAYABLES)}")
 
     PMETHODS = ["credit_card","debit_card","paypal","apple_pay","bank_transfer"]
     pays = []
@@ -249,12 +254,12 @@ def initialize_snapshot():
             # Treat status as the current state of the primary payment: all live orders are paid;
             # cancelled orders are represented as refunded rather than as recognized revenue.
             status = "Refunded" if ORDER_STATUS[oid] == "Cancelled" else "Completed"
-            amount = ORDER_PAYABLES.get(oid, 0.0)
+            amount = ORDER_PAYABLES[oid]
         else:
             # Extra rows represent failed payment attempts and do not create fake recognized revenue.
             oid = r.choice(OIDS)
             status = "Failed"
-            amount = ORDER_PAYABLES.get(oid, 0.0)
+            amount = ORDER_PAYABLES[oid]
         pay_date = min(BASE, ORDER_DATES[oid] + timedelta(days=r.randint(0,2)))
         pays.append(Row(payment_id=f"PAY{i:08d}", order_id=oid,
                         amount=max(round(amount,2),0.01), method=r.choice(PMETHODS), status=status,
@@ -535,10 +540,15 @@ reconcile = dbutils.widgets.get("reconcile_batch") == "true"
 if reconcile and (not requested or catch_up):
     raise ValueError("Supply one existing business_date with catch_up=false to reconcile it.")
 
+# Only the requested date needs a local receipt. Historical catch-up is
+# determined in SQL and returns at most the configured daily batch budget.
 known_rows = spark.sql(f"""
 SELECT business_date, status FROM {MANIFEST}
-WHERE batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
+WHERE batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date = :through
+LIMIT 2
 """, args={"through": business_date}).collect()
+if len(known_rows) > 1:
+    raise RuntimeError("Ambiguous receipt for the requested business date")
 known = {row.business_date: row.status for row in known_rows}
 if reconcile and not scenario_requested:
     if business_date not in known:
@@ -559,7 +569,11 @@ if catch_up:
         SELECT MAX(TO_DATE(order_date)) AS end_date FROM {BRONZE}.orders
         WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')
         """).first().end_date
-        anchor = (min(known) - timedelta(days=1) if known
+        first_daily = spark.sql(f"""
+        SELECT min(business_date) AS first_day FROM {MANIFEST}
+        WHERE batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
+        """, args={"through": business_date}).first().first_day
+        anchor = (first_daily - timedelta(days=1) if first_daily
                   else min(snapshot_end or BASE, business_date - timedelta(days=1)))
         spark.sql(f"""
         MERGE INTO {MANIFEST} t USING (SELECT :id AS batch_id, :anchor AS business_date) s
@@ -570,10 +584,32 @@ if catch_up:
         """, args={"id": CUTOVER, "anchor": anchor})
     else:
         anchor = cutover.business_date
-    dates = pending_dates(anchor + timedelta(days=1), business_date, known, MAX_DAILY_BATCHES)
-    # Explicit legacy backfills can predate the automatic cutover.
-    previous = sorted(day for day, status in known.items() if day <= anchor and status == "STARTED")
-    dates = (previous + dates)[:MAX_DAILY_BATCHES]
+    # Bound the generated calendar and collect only the earliest pending dates.
+    if (business_date - anchor).days > 36600:
+        raise RuntimeError("Catch-up calendar exceeds the reviewed 100-year bound")
+    # An ambiguous receipt must fail before any candidate batch is started.
+    ambiguous = spark.sql(f"""
+    SELECT business_date FROM {MANIFEST} WHERE batch_id RLIKE '^daily_[0-9]{{8}}$'
+        AND business_date <= :through GROUP BY business_date HAVING count(*) <> 1 LIMIT 1
+    """, args={"through": business_date}).first()
+    if ambiguous is not None:
+        raise RuntimeError("Ambiguous daily receipt in catch-up history")
+    dates = [row.business_date for row in spark.sql(f"""
+    WITH daily AS (
+      SELECT business_date, status FROM {MANIFEST} WHERE batch_id RLIKE '^daily_[0-9]{{8}}$'
+        AND business_date <= :through
+    ), calendar AS (
+      SELECT explode(CASE WHEN :anchor < :through
+        THEN sequence(date_add(:anchor,1), :through, interval 1 day)
+        ELSE CAST(array() AS ARRAY<DATE>) END) AS business_date
+    ), pending AS (
+      SELECT c.business_date FROM calendar c LEFT JOIN daily d USING(business_date)
+      WHERE d.business_date IS NULL OR d.status = 'STARTED'
+      UNION
+      SELECT business_date FROM daily WHERE business_date <= :anchor AND status = 'STARTED'
+    )
+    SELECT business_date FROM pending ORDER BY business_date LIMIT {MAX_DAILY_BATCHES}
+    """, args={"anchor": anchor, "through": business_date}).collect()]
     print(f"Scheduled catch-up through {business_date}: {[day.isoformat() for day in dates]}")
 
 remaining = [SimpleNamespace(batch_id=f"daily_{day:%Y%m%d}", business_date=day) for day in dates]
