@@ -112,6 +112,12 @@ def diagnostic_queries(catalog):
     }
 
 
+def redacted_diagnostic_summary(frame):
+    """Return a bounded count without fetching source fields to the driver."""
+    count = frame.limit(10).count()
+    return f"Diagnostic matches counted (cap 10): {count}" if count else None
+
+
 def authorized_query(rule, reviewed):
     expected = reviewed.get(rule.rule_id)
     if expected is None or (rule.dataset, rule.field, rule.check_expression) != (expected[1], expected[2], expected[8]):

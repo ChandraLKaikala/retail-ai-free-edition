@@ -39,7 +39,10 @@ import uuid
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_publication import publish_quality_candidate, quality_candidate
-from retail_quality_policy import authorized_query, diagnostic_queries, evaluate_quality, reviewed_rules
+from retail_quality_policy import (
+    authorized_query, diagnostic_queries, evaluate_quality,
+    redacted_diagnostic_summary, reviewed_rules,
+)
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -91,11 +94,12 @@ for r in rules:
 
     if status == "FAIL" and failed > 0 and r.rule_id in diagnostics:
         try:
-            for row in spark.sql(diagnostics[r.rule_id]).limit(10).collect():
+            summary = redacted_diagnostic_summary(spark.sql(diagnostics[r.rule_id]))
+            if summary is not None:
                 failure_samples.append(Row(
                     sample_id=f"{r.rule_id}_{RUN_ID}_{len(failure_samples)}",
                     rule_id=r.rule_id, dataset=r.dataset, field=r.field,
-                    failing_value=str(row)[:500], run_id=RUN_ID, captured_at=NOW
+                    failing_value=summary, run_id=RUN_ID, captured_at=NOW
                 ))
         except Exception as exc:
             print(f"Diagnostic sample unavailable for {r.rule_id}: {type(exc).__name__}")
@@ -127,10 +131,10 @@ if failure_samples:
       failing_value STRING, run_id STRING, captured_at TIMESTAMP
     ) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')
     """)
-    spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_failure_samples IS 'Sample failing records (max 10 per rule) captured during DQ evaluation for root cause analysis'")
+    spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_failure_samples IS 'Bounded diagnostic counts by rule, dataset and field. Historical rows can contain sample values.'")
     sample_df = spark.createDataFrame(failure_samples)
     sample_df.write.format("delta").mode("append").saveAsTable(f"{CAT}.retail_quality.quality_failure_samples")
-    print(f"✓ Captured {len(failure_samples)} failure samples")
+    print(f"✓ Captured {len(failure_samples)} rule diagnostic summaries")
 
 passed = sum(r.status == "PASS" for r in results)
 failed = sum(r.status == "FAIL" for r in results)
