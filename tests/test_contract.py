@@ -1186,3 +1186,11 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
+
+def test_monitor_history_joins_matured_labels_to_the_same_scoring_cutoff():
+    notebook = read_notebook("04_ml_training.py")
+    section = notebook[notebook.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"):
+                       notebook.index("# The distribution table retains")]
+    assert "GROUP BY model_version,feature_cutoff" in section
+    assert "LEFT JOIN observed o USING(model_version,feature_cutoff)" in section
+    assert "ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff" in section
