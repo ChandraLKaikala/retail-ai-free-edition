@@ -143,6 +143,9 @@ def write_metrics(session, batch_id, input_rows, silver_rows, started_at, starte
     """, args=values)
 
 
+bronze_inserted_counts = []
+
+
 def process_microbatch(batch_df, batch_id):
     session = batch_df.sparkSession
     started = time.perf_counter()
@@ -162,11 +165,12 @@ def process_microbatch(batch_df, batch_id):
         if input_rows == 0:
             return
         staged.createOrReplaceTempView("_rt_bronze_batch")
-        session.sql(f"""
+        merge_result = session.sql(f"""
         MERGE INTO {CAT}.retail_bronze.realtime_order_events t
         USING _rt_bronze_batch s ON t.event_id = s.event_id
         WHEN NOT MATCHED THEN INSERT *
-        """)
+        """).first()
+        bronze_inserted_counts.append(int(merge_result["num_inserted_rows"]))
         (staged.withColumn("candidate", F.row_number().over(
             Window.partitionBy("order_id").orderBy(F.desc("event_time"), F.desc("event_id"))
         )).where("candidate = 1").select(
@@ -236,15 +240,9 @@ print("Re-run this notebook later to land and process the next incremental event
 display(spark.sql(f"""SELECT event_minute, channel, order_count, unique_customers, revenue, avg_order_value, last_updated FROM {CAT}.retail_gold.live_sales_minute ORDER BY event_minute DESC, revenue DESC LIMIT 30"""))
 display(spark.sql(f"""SELECT stream_name, microbatch_id, input_rows, processing_ms, event_lag_seconds, status, batch_finished_at FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='{STREAM_NAME}' ORDER BY microbatch_id DESC LIMIT 20"""))
 print("Free Edition streaming pattern: finite landing batch + Trigger.AvailableNow() + persistent checkpoint.")
-# AvailableNow emits an empty progress record when retrying a drained checkpoint.
-# Count durable Bronze rows for this run's nonempty microbatches.
-processed_batches = sorted({int(progress["batchId"]) for progress in query.recentProgress
-                            if progress["numInputRows"] > 0})
-rows_written = 0
-if processed_batches:
-    rows_written = (spark.table(f"{CAT}.retail_bronze.realtime_order_events")
-                    .where(F.col("_microbatch_id").isin(processed_batches))
-                    .count())
+# Sum Delta MERGE insert metrics for this invocation. Batch IDs can be reused
+# across checkpoint histories, and recentProgress is a bounded buffer.
+rows_written = sum(bronze_inserted_counts)
 _stream_end = datetime.now(timezone.utc).replace(tzinfo=None)
 _stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
 _run_df = spark.createDataFrame([(RUN_ID,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])

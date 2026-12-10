@@ -751,6 +751,6 @@ def test_discount_quality_compares_decimal_cents():
 
 def test_stream_run_log_uses_committed_rows():
     notebook = read_notebook("06_realtime_streaming.py")
-    assert 'progress["numInputRows"] > 0' in notebook
-    assert '.where(F.col("_microbatch_id").isin(processed_batches))' in notebook
+    assert 'bronze_inserted_counts.append(int(merge_result["num_inserted_rows"]))' in notebook
+    assert "rows_written = sum(bronze_inserted_counts)" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
