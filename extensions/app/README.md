@@ -11,3 +11,5 @@ Open the app and verify that its authenticated `/api/metrics` response includes 
 ## Metrics request performance
 
 The app issues its predefined dashboard queries with at most three workers per request. In two live requests per version, elapsed time changed from 3.77–8.83 seconds to 1.38–1.62 seconds with identical metric responses. Treat these as observed timings in this workspace. The warehouse state and concurrent workloads can change response times.
+
+Dashboard and chat values are rendered as text nodes. Data returned by the warehouse, chat responses, and user messages cannot supply HTML markup to the page.
