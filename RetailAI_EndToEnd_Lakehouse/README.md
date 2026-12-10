@@ -57,6 +57,8 @@ This folder contains 13 Databricks Python notebook source files plus this README
 
 ## Incremental ingestion
 
+Curation control rows now include the candidate transformation version in their readback identity. Invalid control states or duplicate batch membership block acceptance; the initial and final readbacks must match the requested candidate rather than only its publication ID.
+
 A fresh catalog initializes deterministic history through September 21, 2026. The bundle adopts existing Bronze tables in place after verifying nonempty unique keys in all 15 inputs and contiguous, valid observed order dates. For existing daily manifests, the first recorded daily date establishes the automatic catch-up start. For a new deployment, catch-up starts after the historical snapshot. Scheduled runs recover up to seven oldest missing or interrupted UTC business dates per run. Explicit manual dates process a single batch. Each date adds 30 synthetic orders, 30 matching items, and 30 payments.
 
 `retail_monitoring.ingestion_manifest` tracks `STARTED`, `BRONZE_WRITTEN`, `TRANSFORMED`, and `CURATED`. Bronze verifies its writes before advancing. Silver reconciles each of the three daily cohorts, and its persisted affected keys support recovery after a partial publication or order correction. A correction that empties a date/channel group removes that stale Gold row. The curation publication records its revision, generation, and exact manifest membership. It moves through TRANSFORMING, VERIFYING and PUBLISHED. Quality checks can publish only the generation they observed before validation. A rerun replays any transformed batches left by a previous attempt. Increment the reviewed curation revision when changing a transform so the next run refreshes its existing outputs. Data quality publishes temporal coverage only after transformation and blocking checks pass. The `ingestion_date_coverage` view includes observed historical dates and quality-approved daily dates. A daily batch awaiting reconciliation is excluded even when its date overlaps the historical snapshot.
@@ -68,6 +70,8 @@ The seeded quality catalog has 40 reviewed checks. Setup adds missing rules and 
 For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo uses one line and one payment per new order. The scheduled profile keeps its original retail order shape and temporal labels. The optional expanded profile uses separate batch IDs and per-table reconciliation. AvailableNow and Lakeflow remain separate because their update semantics differ.
 
 ### Expanded scenarios in an isolated catalog
+
+Expanded fixture generation requires a complete `retail_demo_*` catalog identifier, an explicit business date, and disabled catch-up. The generator accepts only integer revisions 1 or 2.
 
 Use a writable Unity Catalog whose name begins with `retail_demo_`. Run setup, then run Bronze with `scenario_profile=expanded_v1`, an explicit UTC `business_date` after September 22, 2026, and `catch_up=false`. Revision 1 adds three orders, five line items, three payments, one approved late return, and one synthetic record each for customer and product. The cancelled order has a refunded payment and the returned order belongs to the previous order date. This profile leaves the scheduled `workspace` scope and its temporal coverage untouched.
 
@@ -117,6 +121,8 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 ### Data Quality
 
+Reviewed validity checks count missing numeric, categorical and country-code values as violations, rather than letting SQL UNKNOWN skip them. The setup task updates only exact previous built-in SQL text; custom rule metadata is preserved.
+
 Quality thresholds must be finite percentages between 0 and 100. The gate compares unrounded violation proportions (including zero-tolerance rules); display rounding cannot turn a genuine failure into a pass.
 
 `00_setup.py` defines a metadata-driven quality-rule table covering checks such as:
@@ -146,21 +152,27 @@ Product demand compares an eight-week weekday mean, an unseasonal eight-week mea
 
 ### GenAI / Agent Layer
 
+The manual agent validates active document IDs and source content before replacing its knowledge tables. Whitespace is normalized before it creates chunks.
+
 The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sales lookback of 1–90 days. It reports a generic unavailable response on query failures rather than displaying raw backend exception text.
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
 The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. A completed evaluation is reused when the notebook source, relevant table versions and latest upstream run match. If the notebook cannot fingerprint its source, it executes the evaluation.
 
-`AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge.
+`AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge. Notebook sales answers cover the requested 1–90 UTC calendar days, including today, and show only dates with observed sales.
 
 ### Realtime Processing
+
+Runtime validation checks the latest AvailableNow attempt for the workflow run.
 
 `06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
 This approach provides a repeatable streaming demonstration without requiring an indefinitely running notebook stream. Identical event-ID replays are deduplicated; differing payloads with the same ID (within a microbatch or against retained Bronze) fail before serving writes and retain failed-attempt evidence. Investigate the original landing source and do not reset the checkpoint to bypass an identity conflict. For affected orders, Silver uses the latest event across retained Bronze, breaking timestamp ties by descending event ID, rather than selecting winners from the incoming microbatch alone. This also enables recovery when a previously committed equal-time winner differs from a legacy Silver row. Re-run the notebook to simulate the next batch of events.
 
 ### Lakeflow Pipeline
+
+Lakeflow applies the same event-field validity rules as the scheduled AvailableNow stream. It drops blank event or order IDs, unsupported channels, nonfinite amounts, negative tax, and records with missing status or source.
 
 `06B_lakeflow_pipeline_source.py` defines the managed Lakeflow implementation:
 
@@ -180,7 +192,7 @@ The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/da
 
 ### Runtime Validation
 
-Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage.
+Runtime validation checks both directions of Bronze/Silver order, Silver/Gold customer and ML customer membership, rejects duplicate/null serving keys, and checks prediction probabilities are finite and within [0, 1]. Equal row counts alone (including two empty datasets) cannot certify coverage. Forecast validation checks one row per catalog product, a nonempty 30-day forecast, 21 backtest days, a separate 7-day holdout, and a valid forecasting method.
 
 `07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, completed ingestion manifests, referential and financial consistency, data quality, ML coverage, AvailableNow output, and the governed Unity Catalog volume. Core failures fail the task. For manual GenAI and Lakeflow validation, set `validate_optional_paths=true` after running those paths. Results are in `retail_monitoring.validation_results_latest` and `validation_results_history`.
 
@@ -251,6 +263,8 @@ The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs noteb
 The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md) for the GitHub environment setup, live resource IDs, and manual verification steps.
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
+
+Maintenance treats a checkpoint receipt as evidence only when its decoded path belongs to the configured incoming-orders directory. A same-named file elsewhere cannot satisfy the backlog gate.
 
 The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. Formatted landing files must have receipts in the committed source checkpoint, including files already landed when the previous stream stopped. The other owned tables can be maintained independently. VACUUM is skipped by default, even on the weekly run. Set `verified_consumer_retention=true` only on a controlled run after checking each reader, rollback window and pinned Delta version can recover within seven days and no conflicting writer is active. The flag records the operator's confirmation for that invocation. The notebook does not discover reader pins, check rollback requirements, or retain proof of that review. Compaction still runs when eligible. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
 
@@ -338,6 +352,8 @@ The release and monitoring MERGEs name their target columns explicitly for serve
 
 ### Databricks Genie
 
+For the manual score-reader preparation tool, legacy seeding requires non-null join lineage and exactly one model run and scoring timestamp. A partially populated scoring ID or segment label is repaired only from reconciled legacy data; incomplete results block view setup. No manual preparation is part of the scheduled job. A partial snapshot is seedable only when existing non-null labels and generation IDs match the reconciled legacy snapshot.
+
 The standalone **Retail AI Agent** uses curated Gold tables for sales, data
 quality, and model anomaly reporting. Its versioned configuration, sample
 questions, and example SQL are in
@@ -348,11 +364,13 @@ interface. Bundle file sync copies the JSON without updating the Genie space.
 
 ### Atomic scoring publication and recovery
 
+Pinned score readers validate the catalog identifier and require a nonnegative integer Delta version before creating temporary views. Invalid history fails closed; workspace validation is pending.
+
 The ML task materializes bounded prediction batches in `retail_ml.score_staging`. It checks unique customer keys, exact eligible population, probabilities, segment labels and model lineage. A single Delta overwrite of the existing `retail_ml.churn_predictions` is the publish operation. The table retains its UC identifier and grants. Segment, anomaly and summary projections read this table and expose the same `scoring_run_id`. The app groups churn, segments and anomalies in one statement. Notebook reports pin a Delta version before executing multiple queries.
 
 For an existing workspace, run `scripts/prepare_score_readers.py --warehouse-id <id>` with the Databricks SDK before deploying new consumers. The script reconciles the legacy segment labels, adds generation metadata to the existing score rows, prepares five `active_*` views and mirrors only the corresponding direct SELECT permissions. Keep existing physical derived tables as historical snapshots. Switch external readers of those legacy tables to the active views. Apply the tracked Genie configuration to the existing space after view preparation. A failed stage may be retried; until the validated Delta commit succeeds, readers continue to see the previous scores. The staging table keeps a single candidate. A Delta table version can be read during the configured time-travel retention window.
 
-`retail_ml.scoring_feature_profiles` stores p10, p50 and p90 for each input feature alongside release age, source age and fallback reason. Raw monitoring samples remain eligible for correction for one year after their 30-day label horizon closes. Keep the curated cohort metrics for longitudinal comparisons. Review samples past that window before deleting them. Keep any MLflow run or registered version referenced by a verified release, the active scores or monitored history. Review unreferenced failed registration attempts after 90 days and retain artifacts awaiting repair. No automatic model version or raw sample deletion is enabled.
+`retail_ml.scoring_feature_profiles` stores p10, p50 and p90 for each input feature alongside release age, source age and fallback reason. Raw monitoring samples remain eligible for correction for one year after their 30-day label horizon closes. Keep the curated cohort metrics for longitudinal comparisons. Review samples past that window before deleting them. Keep any MLflow run or registered version referenced by a verified release, the active scores or monitored history. Review unreferenced failed registration attempts after 90 days and retain artifacts awaiting repair. The read-only inventory preserves model runs referenced by feature profiles and fails closed if either registry model exceeds its 500-version inventory budget. No automatic model version or raw sample deletion is enabled.
 
 Release identity includes the ordered feature contract, transformation version, model/training settings and source coverage watermark. Each registration gets a bounded readiness check and at most one replacement for a failed version per training run. Pending versions are reused on retry. New releases compare complete artifact tree SHA-256 digests between the logged and registered model and check class probabilities. MLflow 2.22 adds a local registry metadata file when downloading a model version. The integrity check verifies that file against the requested name and version and compares every stored model artifact with its source. Weekly training remains the default. Drift-triggered training is deferred until multiple matured cohorts can calibrate its trigger without repeatedly retraining on the same synthetic shift.
 
@@ -404,3 +422,8 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 When `validate_optional_paths=true`, a missing managed-stream output, empty agent evaluation, wrong route or unsupported response is an acceptance failure. The normal scheduled run continues to skip optional components and does not launch them.
+
+
+The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+Reviewed business-date quality checks now count missing, unparseable and future required registration, order, shipment and return dates as violations. Missing actual delivery remains valid for an undelivered shipment. The setup migration updates only the exact prior reviewed SQL expression; operator-customized expressions are not overwritten. Date-rule behavior has offline contract coverage and still requires serverless acceptance.

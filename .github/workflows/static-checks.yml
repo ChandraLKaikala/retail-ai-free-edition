@@ -7,6 +7,10 @@ on:
         type: choice
         default: deploy
         options: [status, plan, deploy]
+      deploy_app:
+        description: Also deploy the existing optional Retail App (manual only)
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -76,6 +80,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Install checksum-pinned Databricks CLI 1.30.0
         timeout-minutes: 2
         run: bash .github/install_databricks_cli.sh
@@ -88,6 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_OPERATION: ${{ inputs.operation || 'deploy' }}
           BUNDLE_TARGET: free
+          DEPLOY_OPTIONAL_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_app == true }}
         run: |
           operation="${RELEASE_OPERATION:-deploy}"
           case "$operation" in
@@ -147,6 +153,12 @@ jobs:
           db_cli bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
           db_cli bundle summary -t "$BUNDLE_TARGET" -o json > "$summary_path"
           release_check smoke "$summary_path" "$config_path"
+
+          if [[ "$DEPLOY_OPTIONAL_APP" != true ]]; then
+            echo "Core bundle deployed; optional App deployment skipped."
+            write_release_summary
+            exit 0
+          fi
 
           json_read() {
             env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN python "$@"

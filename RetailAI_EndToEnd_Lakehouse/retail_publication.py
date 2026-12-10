@@ -1,6 +1,7 @@
 """Publication generation and manifest membership for Retail curation."""
 
 from dataclasses import dataclass
+from datetime import date
 import re
 
 GROUP = "retail_silver_gold"
@@ -12,13 +13,21 @@ class Publication:
     status: str
     published_version: str | None
     candidate_batch_ids: tuple[str, ...] | None
+    candidate_version: str | None = None
+
+
+def validate_table_identifier(table):
+    if (not isinstance(table, str)
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}", table)):
+        raise ValueError("Invalid curation table identifier.")
 
 
 def read_publication(spark, table):
+    validate_table_identifier(table)
     columns = spark.table(table).columns
     batch_field = "candidate_batch_ids" if "candidate_batch_ids" in columns else "CAST(NULL AS ARRAY<STRING>)"
     rows = spark.sql(f"""
-    SELECT publication_id, status, published_version, {batch_field} AS batch_ids
+    SELECT publication_id, status, published_version, candidate_version, {batch_field} AS batch_ids
     FROM {table} WHERE dataset_group = :group LIMIT 2
     """, args={"group": GROUP}).collect()
     if len(rows) > 1:
@@ -26,16 +35,44 @@ def read_publication(spark, table):
     if not rows:
         return None
     row = rows[0]
-    batches = tuple(sorted(row.batch_ids)) if row.batch_ids is not None else None
-    return Publication(row.publication_id, row.status, row.published_version, batches)
+    if (not isinstance(row.publication_id, str) or not row.publication_id.strip()
+            or not isinstance(row.status, str)
+            or row.status not in {"TRANSFORMING", "VERIFYING", "PUBLISHED"}
+            or not isinstance(row.candidate_version, str) or not row.candidate_version.strip()
+            or (row.published_version is not None and
+                (not isinstance(row.published_version, str) or not row.published_version.strip()))):
+        raise RuntimeError("Invalid Retail curation publication metadata.")
+    batches = validated_batch_ids(row.batch_ids) if row.batch_ids is not None else None
+    if row.status == "PUBLISHED" and row.published_version != row.candidate_version:
+        raise RuntimeError("Published Retail transformation version is inconsistent.")
+    return Publication(row.publication_id, row.status, row.published_version, batches, row.candidate_version)
+
+
+def validated_batch_ids(batches):
+    if not isinstance(batches, (list, tuple, set, frozenset)):
+        raise ValueError("Expected an explicit collection of ingestion batch IDs.")
+    values = list(batches)
+    if any(not isinstance(batch, str) or not re.fullmatch(r"snapshot_v1|(?:daily_|expanded_v1_)[0-9]{8}", batch) for batch in values):
+        raise ValueError("Unexpected ingestion manifest batch ID.")
+    for batch in values:
+        if batch != "snapshot_v1":
+            stamp = batch[-8:]
+            try:
+                date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:]))
+            except ValueError as error:
+                raise ValueError("Invalid ingestion manifest calendar date.") from error
+    if len(set(values)) != len(values):
+        raise ValueError("Duplicate ingestion manifest batch ID.")
+    return tuple(sorted(values))
 
 
 def begin_publication(spark, table, generation, version, batches, previous):
+    validate_table_identifier(table)
+    batch_ids = validated_batch_ids(batches)
+    if not isinstance(generation, str) or not generation.strip() or not isinstance(version, str) or not version.strip():
+        raise ValueError("Candidate generation and transformation version are required.")
     if "candidate_batch_ids" not in spark.table(table).columns:
         spark.sql(f"ALTER TABLE {table} ADD COLUMNS (candidate_batch_ids ARRAY<STRING>)")
-    batch_ids = sorted(set(batches))
-    if any(not re.fullmatch(r"snapshot_v1|(?:daily_|expanded_v1_)[0-9]{8}", batch) for batch in batch_ids):
-        raise ValueError("Unexpected ingestion manifest batch ID.")
     literals = ", ".join(f"'{batch}'" for batch in batch_ids)
     spark.sql(f"""
     MERGE INTO {table} t USING (
@@ -51,7 +88,8 @@ def begin_publication(spark, table, generation, version, batches, previous):
     """, args={"group": GROUP, "generation": generation, "version": version,
                "previous": previous.publication_id if previous else None})
     active = read_publication(spark, table)
-    if active is None or active.publication_id != generation or active.status != "TRANSFORMING":
+    if (active is None or active.publication_id != generation or active.status != "TRANSFORMING"
+            or active.candidate_version != version or active.candidate_batch_ids != batch_ids):
         raise RuntimeError("Curation publication changed before transformation began.")
 
 
@@ -59,38 +97,72 @@ def quality_candidate(spark, table):
     candidate = read_publication(spark, table)
     if candidate is None or candidate.status == "PUBLISHED":
         return None
-    if candidate.status != "VERIFYING" or candidate.candidate_batch_ids is None:
+    if candidate.status != "VERIFYING" or candidate.candidate_batch_ids is None or not candidate.candidate_version:
         raise RuntimeError("Curation must finish with a manifest-bound candidate before publication.")
     return candidate
 
 
 def publish_quality_candidate(spark, table, manifest, candidate):
+    validate_table_identifier(table)
+    validate_table_identifier(manifest)
     if read_publication(spark, table) != candidate:
         raise RuntimeError("Curation publication changed while quality checks were running.")
-    args = {"group": GROUP, "id": candidate.publication_id}
+    if candidate.status != "VERIFYING":
+        raise RuntimeError("Quality publication requires a VERIFYING candidate.")
+    if not candidate.candidate_version or candidate.candidate_batch_ids is None:
+        raise RuntimeError("Quality publication requires an exact candidate version and batch set.")
+    batches = validated_batch_ids(candidate.candidate_batch_ids)
+    literals = ", ".join(f"'{batch}'" for batch in batches)
+    fence = f"""dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+      AND candidate_version = :version
+      AND sort_array(candidate_batch_ids) = CAST(array({literals}) AS ARRAY<STRING>)"""
+    args = {"group": GROUP, "id": candidate.publication_id, "version": candidate.candidate_version}
+    # A duplicate manifest row must never masquerade as one completed batch.
+    invalid = spark.sql(f"""
+    SELECT COUNT(*) AS n FROM (
+      SELECT p.batch_id FROM (
+        SELECT explode(candidate_batch_ids) AS batch_id FROM {table} WHERE {fence}
+      ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
+      GROUP BY p.batch_id
+      HAVING COUNT(m.batch_id) <> 1
+         OR COUNT_IF(m.status IN ('TRANSFORMED', 'CURATED')) <> 1
+    ) invalid_batches
+    """, args=args).first().n
+    if type(invalid) is not int or invalid < 0:
+        raise RuntimeError("Invalid manifest validation count.")
+    if invalid:
+        raise RuntimeError("Curation candidate has duplicate or unpublished manifest batches.")
     spark.sql(f"""
     MERGE INTO {manifest} m USING (
       SELECT explode(candidate_batch_ids) AS batch_id
       FROM {table}
-      WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+      WHERE {fence}
     ) p ON m.batch_id = p.batch_id
     WHEN MATCHED AND m.status = 'TRANSFORMED' THEN UPDATE SET
       status = 'CURATED', curated_completed_at = current_timestamp()
     """, args=args)
     remaining = spark.sql(f"""
     SELECT COUNT(*) AS n FROM (
-      SELECT explode(candidate_batch_ids) AS batch_id FROM {table}
-      WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
-    ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
-    WHERE m.status IS NULL OR m.status <> 'CURATED'
+      SELECT p.batch_id FROM (
+        SELECT explode(candidate_batch_ids) AS batch_id FROM {table}
+        WHERE {fence}
+      ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
+      GROUP BY p.batch_id
+      HAVING COUNT(m.batch_id) <> 1 OR COUNT_IF(m.status = 'CURATED') <> 1
+    ) invalid_batches
     """, args=args).first().n
+    if type(remaining) is not int or remaining < 0:
+        raise RuntimeError("Invalid remaining manifest batch count.")
     if remaining:
         raise RuntimeError("Curation candidate still has unpublished manifest batches.")
     spark.sql(f"""
     UPDATE {table}
     SET published_version = candidate_version, status = 'PUBLISHED', published_at = current_timestamp()
-    WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+    WHERE {fence}
     """, args=args)
     current = read_publication(spark, table)
-    if current is None or current.publication_id != candidate.publication_id or current.status != "PUBLISHED":
+    if (current is None or current.publication_id != candidate.publication_id or current.status != "PUBLISHED"
+            or current.candidate_version != candidate.candidate_version
+            or current.published_version != candidate.candidate_version
+            or current.candidate_batch_ids != candidate.candidate_batch_ids):
         raise RuntimeError("Curation publication changed before it could be committed.")

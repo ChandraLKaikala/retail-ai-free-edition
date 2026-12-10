@@ -1,6 +1,7 @@
 """Versioned retail fixtures for explicitly selected isolated scenario catalogs."""
 
 from datetime import date, timedelta
+import re
 from decimal import Decimal, ROUND_HALF_UP
 
 EXPANDED_V1_COUNTS = {
@@ -14,8 +15,18 @@ EXPANDED_V1_COUNTS = {
 
 
 def require_isolated_scenario(catalog, requested_date, catch_up):
-    if not catalog.startswith("retail_demo_") or not requested_date or catch_up:
+    # Require an actual isolated catalog identifier and an explicitly disabled replay flag.
+    if (not isinstance(catalog, str) or not re.fullmatch(r"retail_demo_[A-Za-z0-9_]+", catalog)
+            or not requested_date or catch_up is not False):
         raise ValueError("Expanded scenarios require a retail_demo_* catalog, an explicit date and catch_up=false.")
+    if not isinstance(requested_date, str):
+        raise ValueError("Expanded scenario date must be an ISO calendar date")
+    try:
+        parsed = date.fromisoformat(requested_date)
+    except ValueError as exc:
+        raise ValueError("Expanded scenario date must be an ISO calendar date") from exc
+    if parsed.isoformat() != requested_date or parsed <= date.min:
+        raise ValueError("Expanded scenario date must be canonical and have a preceding day")
 
 
 def cents(amount):
@@ -23,7 +34,9 @@ def cents(amount):
 
 
 def expanded_v1(day, revision=1):
-    if revision not in (1, 2):
+    if type(day) is not date or day <= date.min:
+        raise ValueError("Expanded scenario requires a calendar date with a preceding day.")
+    if type(revision) is not int or revision not in (1, 2):
         raise ValueError("Expanded scenario revision must be 1 or 2.")
     stamp = day.strftime("%Y%m%d")
     prior = day - timedelta(days=1)

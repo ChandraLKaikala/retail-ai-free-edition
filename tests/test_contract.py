@@ -332,6 +332,30 @@ def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
 
 # ------------------------------------------------------------ DQ NOT EXISTS
 
+def test_reviewed_retail_validity_rules_reject_nulls_and_preserve_migration_sources():
+    import runpy
+    import sqlite3
+    policy = runpy.run_path(str(ROOT / "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py"))
+    rules = {row[0]: row for row in policy["reviewed_rules"]("workspace")}
+    previous = policy["previous_rules"]("workspace")
+    fixtures = {
+        "QR006": ("orders", "order_total", "REAL", (None, -1, 10), 2),
+        "QR008": ("order_items", "quantity", "INTEGER", (None, 0, 2), 2),
+        "QR014": ("inventory_events", "quantity", "INTEGER", (None, 0, -2), 2),
+        "QR019": ("customers", "customer_segment", "TEXT", (None, "invalid", "VIP"), 2),
+        "QR020": ("orders", "status", "TEXT", (None, "invalid", "Completed"), 2),
+        "QR024": ("customers", "country", "TEXT", (None, "USA", "US"), 2),
+    }
+    for rule, (table, column, kind, values, expected) in fixtures.items():
+        with sqlite3.connect(":memory:") as db:
+            db.execute(f"CREATE TABLE {table} ({column} {kind})")
+            db.executemany(f"INSERT INTO {table} VALUES (?)", [(value,) for value in values])
+            query = rules[rule][8].replace("workspace.retail_bronze.", "")
+            assert db.execute(query).fetchone()[0] == expected
+        assert previous[rule] != rules[rule][8]
+        assert "IS NULL" not in previous[rule]
+
+
 def test_quality_rules_use_null_safe_not_exists():
     source = read_notebook("retail_quality_policy.py")
     found = set(re.findall(r'"(QR\d{3})"', source))
@@ -404,6 +428,15 @@ def test_notebooks_use_no_dbfs_root_paths():
             f"{name} references a DBFS root path; use the Unity Catalog "
             "managed volume (/Volumes/...) instead"
         )
+
+
+def test_managed_realtime_rejects_blank_keys_and_nonfinite_amounts():
+    source = (NB_DIR / "06B_lakeflow_pipeline_source.py").read_text()
+    for condition in ("length(trim(event_id)) > 0", "length(trim(order_id)) > 0",
+                      "order_total < double('Infinity')", "discount_amount BETWEEN 0 AND order_total",
+                      "tax_amount < double('Infinity')", "length(trim(status)) > 0",
+                      "length(trim(source)) > 0"):
+        assert condition in source
 
 
 def test_streaming_uses_available_now_only():
@@ -534,6 +567,16 @@ def test_dashboard_datasets_are_all_referenced():
 
 # ------------------------------------------------------------- ML / GenAI
 
+def test_runtime_validation_checks_demand_coverage_and_support():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    for name in ("forecast_duplicate_products", "forecast_missing_products",
+                 "forecast_unexpected_products", "forecast_invalid_evaluation"):
+        assert name in source
+    assert "predicted_units IS NULL OR predicted_units < 0" in source
+    assert "backtest_days <> 21" in source
+    assert "holdout_days <> 7" in source
+
+
 def test_ml_demand_forecast_is_a_baseline_not_a_forecast():
     source = read_notebook("04_ml_training.py")
     # The old wording presented the customer-id-ordered split as time-based.
@@ -616,33 +659,34 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     )
 
 
-def test_manual_sql_omits_checkpoint_dependent_maintenance():
-    """09_maintenance.py must cover exactly the 11 tables in maintenance.sql.
+def test_checkpoint_receipt_must_belong_to_expected_landing_root():
+    import runpy
+    import json
+    policy = runpy.run_path(str(NB_DIR / "retail_stream_policy.py"))
+    parent = "/Volumes/workspace/retail_monitoring/retail_ai_files/incoming_orders"
+    parse = policy["processed_landing_files"]
+    def log(path):
+        return lambda _: "v1\n" + json.dumps({"path":path,"batchId":0})
+    assert parse(0, ["0"], log("dbfs:" + parent + "/orders.json"), expected_parent=parent) == {"orders.json"}
+    for path in ("dbfs:/other/orders.json", "dbfs:" + parent + "/nested/orders.json",
+                 "dbfs:" + parent + "/../incoming_orders/orders.json"):
+        with pytest.raises(ValueError,match="expected landing"):
+            parse(0, ["0"], log(path), expected_parent=parent)
 
-    The notebook is the job's maintenance implementation; the .sql file is
-    the standalone/manual equivalent. If the two lists drift, one of them
-    silently skips a table, so the test parses both and compares them.
-    """
+
+def test_manual_sql_omits_checkpoint_dependent_maintenance():
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
+    assert "USE CATALOG IDENTIFIER(:target_catalog)" in sql
     sql_tables = [
-        line.split()[1].rstrip(";").split(".", 1)[1]
+        line.split()[2].rstrip(";")
         for line in sql.splitlines()
-        if line.strip().startswith("OPTIMIZE")
+        if line.strip().startswith("DESCRIBE DETAIL")
     ]
-    assert len(sql_tables) == 10, (
-        f"sql/maintenance.sql must OPTIMIZE 10 tables; found {len(sql_tables)}"
-    )
+    assert len(sql_tables) == 10
     source = read_notebook("09_maintenance.py")
     nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
-    assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables, (
-        "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
-        f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
-    )
-    # Keep the executable retention at seven days, expressed in hours.
-    assert "RETAIN 7 DAYS" not in source, (
-        "09_maintenance.py must not contain 'RETAIN 7 DAYS' (Databricks "
-        "VACUUM only accepts RETAIN <n> HOURS)"
-    )
+    assert [name for name in nb_tables if name != "retail_gold.live_sales_minute"] == sql_tables
+    assert "RETAIN 7 DAYS" not in source
     assert 'spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")' in source
     assert 'spark.sql(f"DESCRIBE DETAIL {table_fqn}")' in source
     operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
@@ -653,17 +697,18 @@ def test_manual_sql_omits_checkpoint_dependent_maintenance():
 
 
 def test_maintenance_sql_uses_retain_168_hours():
-    """Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS.
-
-    Live failure 2026-12-09 (JohnSnow maintenance Cell 4):
-    [PARSE_SYNTAX_ERROR] Syntax error at or near 'DAYS' for
-    VACUUM ... RETAIN 7 DAYS. 168 HOURS is exactly 7 days.
-    """
     sql = (ROOT / "sql" / "maintenance.sql").read_text(encoding="utf-8")
-    vacuum = [line.strip() for line in sql.splitlines() if line.strip().startswith("VACUUM")]
-    assert len(vacuum) == 10
-    assert all(line.endswith("RETAIN 168 HOURS;") for line in vacuum)
+    statements = [line.strip() for line in sql.splitlines()
+                  if line.strip() and not line.lstrip().startswith("--")]
+    assert not any(line.startswith(("OPTIMIZE", "VACUUM", "DELETE")) for line in statements)
+    assert "RETAIN 168 HOURS" in read_notebook("09_maintenance.py")
 
+
+def test_chat_sales_uses_exact_requested_calendar_window():
+    source = (NB_DIR / "AGENT_CHAT.py").read_text()
+    assert "BETWEEN date_sub(current_date(),{days-1}) AND current_date()" in source
+    assert "GROUP BY order_date ORDER BY order_date DESC LIMIT {days}" in source
+    assert "missing dates are not zero-filled" in source
 
 
 def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
@@ -683,6 +728,15 @@ def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
         raise RuntimeError("private fixture error")
     scope["get_sales_summary"] = fail
     assert "private fixture" not in ask("sales")["answer"]
+
+
+def test_knowledge_index_validates_identity_before_replacement():
+    source = (NB_DIR / "05_genai_agent.py").read_text()
+    assert source.index("Active knowledge documents are missing or have invalid identity") < source.index("CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents")
+    assert "GROUP BY doc_id" in source
+    assert "length(content) > 499000" in source
+    assert "copies <> 1" in source
+    assert "not documents.document_count" in source
 
 
 def test_notebook_agent_routes_evaluation_queries():
@@ -770,12 +824,33 @@ def test_temporal_inputs_and_model_lineage_are_bounded():
     assert 'release["churn_model"]["version"]' in source
     assert 'release["churn_model"]["run_id"]' in source
 
+def test_score_reader_seed_requires_complete_single_generation():
+    source = ROOT / "scripts/prepare_score_readers.py"
+    tree = ast.parse(source.read_text())
+    nodes = [n for n in tree.body if getattr(n, "name", "") in {"seed_required", "validate_seed"}]
+    scope = {}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<seed>", "exec"), scope)
+    seed, validate = scope["seed_required"], scope["validate_seed"]
+    assert seed(lambda _: [["3", "3", "1", "1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], True)
+    assert seed(lambda _: [["3", "3", "0", "1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], False)
+    with pytest.raises(RuntimeError):
+        seed(lambda _: [[None]], "fixture", {"segment_label", "scoring_run_id"})
+    assert seed(lambda _: pytest.fail("missing columns must short circuit"), "fixture", set())[1]
+    for response in ([[3,3,0,1,2]], [[3,3,1,1,1]], [[4,3,0,1,1]], [[3,3,None,1,1]], []):
+        with pytest.raises(RuntimeError):
+            validate(lambda _: response, "fixture", "legacy", set())
+    queries = []
+    validate(lambda q: queries.append(q) or [[3,3,0,1,1]], "fixture", "legacy", {"scoring_run_id", "segment_label"})
+    assert "NOT (s.model_run_id <=> p.model_run_id)" in queries[0]
+    assert "NOT (p.scoring_run_id <=> sha2" in queries[0]
+
+
 def test_registered_model_readback_precedes_release():
     source = read_notebook("04_ml_training.py")
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace
@@ -838,12 +913,26 @@ def test_discount_quality_compares_decimal_cents():
     assert "SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6)))" in rule
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
 
+def test_current_stream_validation_cannot_select_an_older_success():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    assert "SELECT invocation_id, status FROM" in source
+    assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
+    assert 'invocation.status == "SUCCEEDED"' in source
+
+
 def test_stream_run_log_uses_committed_rows():
     notebook = read_notebook("06_realtime_streaming.py")
     assert 'counters["inserted"] = int(merge_result["num_inserted_rows"])' in notebook
     assert "COALESCE(SUM(bronze_rows),0)" in notebook
     assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
+
+def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
+    source = (ROOT / "scripts/review_ml_retention.py").read_text()
+    assert "AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history" in source
+    assert "SELECT model_run_id FROM {ml}.scoring_feature_profiles" in source
+    assert "if index >= 500:" in source
+
 
 def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
     import runpy
@@ -884,6 +973,16 @@ def test_release_regression_gate_and_fallback():
     validate = scope["validate_candidate"]
     valid = {"pr_auc":.78,"f1":.72,"balanced_accuracy":.65,"tp":60,"tn":30}
     validate(valid,.66,{"pr_auc":.77,"f1":.71})
+    for invalid in ({}, {"pr_auc": float("nan"), "f1": .71},
+                    {"pr_auc": .77, "f1": float("inf")}, {"pr_auc": -1, "f1": .71},
+                    {"pr_auc": .77, "f1": None}):
+        with pytest.raises(ValueError, match="incumbent held-out"):
+            validate(valid, .66, invalid)
+    for prevalence in (0, 1, -0.1):
+        with pytest.raises(ValueError, match="valid probability ranges"):
+            validate(valid, prevalence)
+    with pytest.raises(ValueError, match="valid probability ranges"):
+        validate(dict(valid, pr_auc=1.1), .66)
     with pytest.raises(ValueError,match="prevalence"):
         validate(valid,.79)
     with pytest.raises(ValueError,match="regressed"):
@@ -899,6 +998,25 @@ def test_release_regression_gate_and_fallback():
         choose(unavailable,None,dict)
     with pytest.raises(FileNotFoundError):
         choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
+
+def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("score_pin_contract", NB_DIR / "retail_score_contract.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+    def sql(query):
+        calls.append(query)
+        return SimpleNamespace(first=lambda: SimpleNamespace(version=1.5))
+    spark = SimpleNamespace(sql=sql)
+    with pytest.raises(ValueError, match="catalog"):
+        module.pin_score_views(spark, "workspace; SELECT 1")
+    assert not calls
+    with pytest.raises(ValueError, match="Delta score version"):
+        module.pin_score_views(spark, "workspace")
+    assert len(calls) == 1 and calls[0].startswith("DESCRIBE HISTORY")
+
 
 def test_scoring_publish_failures_keep_previous_generation():
     import importlib.util, sqlite3, pytest
@@ -982,7 +1100,9 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert bronze < silver < gold
     assert "AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id" in stream
     assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
-    assert stream.index("query.awaitTermination()") < stream.index("INSERT INTO {CAT}.retail_monitoring.stream_executions")
+    assert stream.index("INSERT INTO {executions_table}") < stream.index("query.awaitTermination()")
+    assert stream.index("query.awaitTermination()") < stream.index("SET status = 'SUCCEEDED', rows_written")
+    assert "SET status = 'FAILED', finished_at" in stream
     assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
     assert "max(offsets) <= int(latest_commit.name)" in maintenance
@@ -1137,6 +1257,24 @@ def test_financial_check_distinguishes_failed_attempts_from_settled_payments():
         assert {row[0] for row in database.execute(query)} == {"absent", "duplicate", "null", "mismatch"}
 
 
+def test_expanded_fixture_rejects_ambiguous_revision_and_catalog():
+    import importlib.util
+    from datetime import date, datetime
+    spec = importlib.util.spec_from_file_location("expanded_parameters", NB_DIR / "retail_demo_scenarios.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for revision in (True, 1.0, "1", 3):
+        with pytest.raises(ValueError):
+            module.expanded_v1(date(2026, 12, 1), revision)
+    for day in (date.min, datetime(2026, 12, 1), "2026-12-01"):
+        with pytest.raises(ValueError):
+            module.expanded_v1(day)
+    for catalog in ("retail_demo_", "retail_demo_bad-name", "workspace"):
+        with pytest.raises(ValueError):
+            module.require_isolated_scenario(catalog, "2026-12-01", False)
+    module.require_isolated_scenario("retail_demo_test", "2026-12-01", False)
+
+
 def test_expanded_scenario_isolated_and_replays_exact_business_rows():
     from datetime import date
     import runpy
@@ -1188,6 +1326,34 @@ def test_expanded_curation_routes_affected_dimensions_and_checks_per_table_count
     assert "actual.get((batch.batch_id, name)) != (rows, rows)" in silver
 
 
+def test_publication_metadata_rejects_duplicate_batches_and_version_changes(monkeypatch):
+    import importlib.util
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    name = "retail_publication_metadata"
+    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
+    policy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, policy)
+    spec.loader.exec_module(policy)
+    spark = MagicMock()
+    spark.table.return_value.columns = ["candidate_batch_ids"]
+    row = SimpleNamespace(publication_id="same",status="VERIFYING",published_version="old",
+                          candidate_version="v2",batch_ids=["daily_20261209"])
+    spark.sql.return_value.collect.return_value = [row]
+    before = policy.read_publication(spark,"publication")
+    row.candidate_version = "v3"
+    after = policy.read_publication(spark,"publication")
+    assert before != after
+    row.batch_ids *= 2
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.read_publication(spark,"publication")
+    spark.reset_mock()
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.begin_publication(spark,"publication","new","v3",row.batch_ids,before)
+    spark.sql.assert_not_called()
+
+
 def test_stale_quality_results_cannot_approve_a_different_publication(monkeypatch):
     import importlib.util
     import sys
@@ -1218,17 +1384,29 @@ def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatc
     policy = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, policy)
     spec.loader.exec_module(policy)
-    candidate = policy.Publication("requested", "VERIFYING", "v1", ("daily_20261209",))
+    candidate = policy.Publication("requested", "VERIFYING", "v1", ("daily_20261209",), "v2")
     monkeypatch.setattr(policy, "read_publication", lambda *args: candidate)
     spark = MagicMock()
     spark.sql.return_value.first.return_value = SimpleNamespace(n=1)
     with pytest.raises(RuntimeError, match="unpublished manifest"):
         policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
     statements = [call.args[0] for call in spark.sql.call_args_list]
-    assert len(statements) == 2
+    assert len(statements) == 1
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[0]
+    assert "MERGE INTO" not in statements[0]
+    spark.reset_mock()
+    spark.sql.return_value.first.side_effect = [SimpleNamespace(n=0), SimpleNamespace(n=1)]
+    with pytest.raises(RuntimeError, match="unpublished manifest"):
+        policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
+    statements = [call.args[0] for call in spark.sql.call_args_list]
+    assert len(statements) == 3
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[-1]
     assert all("explode(candidate_batch_ids)" in statement for statement in statements)
     assert all("publication_id = :id" in statement for statement in statements)
     assert not any("SET published_version" in statement for statement in statements)
+    assert all("candidate_version = :version" in statement and "sort_array(candidate_batch_ids)" in statement
+               for statement in statements)
+    assert all(call.kwargs["args"]["version"] == "v2" for call in spark.sql.call_args_list)
 
 
 def test_curated_schema_drift_fails_before_table_mutation():
@@ -1313,3 +1491,79 @@ def test_requested_optional_validation_never_passes_empty_or_missing_evidence():
     assert "NOT coalesce(response_supported,false)" in source
     assert 'add(f"lakeflow:{obj}","lakeflow","FAIL",False' in source
     assert 'add("managed_lakeflow", "lakeflow", "SKIP"' in source
+
+
+def test_required_business_date_rules_do_not_ignore_missing_or_invalid_dates():
+    import re
+    import runpy
+    import sqlite3
+    policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+    rules = {row[0]: row[8] for row in policy["reviewed_rules"]("workspace")}
+    previous = policy["previous_rules"]("workspace")
+    def local_sql(rule):
+        sql = rules[rule].replace("workspace.retail_bronze.", "").replace("current_date()", "'2026-12-10'")
+        return re.sub(r"try_cast\(([^()]+) AS DATE\)", r"date(\1)", sql)
+    with sqlite3.connect(":memory:") as db:
+        for rule, table, column in (("QR004", "customers", "registration_date"),
+                                     ("QR007", "orders", "order_date")):
+            db.execute(f"CREATE TABLE {table} ({column} TEXT)")
+            db.executemany(f"INSERT INTO {table} VALUES (?)",
+                           [(None,), ("not-a-date",), ("2026-12-11",), ("2026-12-10",)])
+            assert db.execute(local_sql(rule)).fetchone()[0] == 3
+        db.execute("CREATE TABLE shipments(ship_date TEXT, actual_delivery TEXT)")
+        db.executemany("INSERT INTO shipments VALUES (?,?)", [
+            (None, None), ("2026-12-11", None), ("2026-12-09", None),
+            ("2026-12-09", "bad"), ("2026-12-09", "2026-12-08"),
+            ("2026-12-09", "2026-12-10")])
+        assert db.execute(local_sql("QR035")).fetchone()[0] == 4
+    for rule in ("QR004", "QR007", "QR035", "QR036"):
+        assert "try_cast" in rules[rule] and "IS NULL" in rules[rule]
+        assert previous[rule] != rules[rule]
+
+
+def test_historical_certification_requires_one_completed_receipt():
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    tree = ast.parse(read_notebook("01_bronze_ingestion.py"))
+    node = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                and node.name == "read_historical_certificate")
+    scope = {"date": date}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<certificate>", "exec"), scope)
+    read = scope["read_historical_certificate"]
+    today = date(2026, 12, 10)
+    timestamp = datetime(2026, 12, 9)
+    receipt = dict(status="CURATED", expected_rows=0, business_date=today,
+                   started_at=timestamp, bronze_completed_at=timestamp, curated_completed_at=timestamp)
+    def spark(rows):
+        return SimpleNamespace(sql=lambda statement: (
+            SimpleNamespace(collect=lambda: rows) if "LIMIT 2" in statement else None))
+    valid = SimpleNamespace(**receipt)
+    assert read(spark([]), "manifest", today) is None
+    assert read(spark([valid]), "manifest", today) is valid
+    for rows in ([valid, valid], [SimpleNamespace(**{**receipt, "status": "STARTED"})],
+                 [SimpleNamespace(**{**receipt, "business_date": date(2027, 1, 1)})],
+                 [SimpleNamespace(**{**receipt, "curated_completed_at": None})]):
+        with pytest.raises(RuntimeError, match="historical certification|Historical certification"):
+            read(spark(rows), "manifest", today)
+
+
+def test_weekly_release_receipt_requires_unique_valid_payload():
+    import ast
+    import json
+    from types import SimpleNamespace
+    import pytest
+    source = read_notebook("04_ml_training.py")
+    fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_week_payload")
+    scope = {"json": json}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<weekly-receipt>", "exec"), scope)
+    check = scope["verified_week_payload"]
+    assert check(SimpleNamespace(copies=1, payload='{"release":"fixture"}')) == {"release": "fixture"}
+    for row in (None, SimpleNamespace(copies=0, payload=None),
+                SimpleNamespace(copies=2, payload='{"release":"fixture"}'),
+                SimpleNamespace(copies=1, payload='null'),
+                SimpleNamespace(copies=1, payload='[]'),
+                SimpleNamespace(copies=1, payload='{')):
+        with pytest.raises(RuntimeError):
+            check(row)
+    assert "GROUP BY release_week ORDER BY release_week DESC LIMIT 2" in source
+    assert source.count("verified_week_payload(row)") >= 2

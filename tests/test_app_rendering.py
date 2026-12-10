@@ -57,6 +57,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
         calls.append(kwargs["statement"])
         return response
     app.w = types.SimpleNamespace(statement_execution=types.SimpleNamespace(execute_statement=execute_statement))
+    actual_warehouse_id = app.warehouse_id
     monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
     assert app.run_sql("SELECT * FROM private.secret") == [{"error": "Query is not approved."}]
     assert calls == []
@@ -79,6 +80,46 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     response.result.data_array = [["ok", "unexpected"]]
     assert app.run_sql(approved) == [{"error": "Retail query result has an unexpected schema."}]
     response.result.data_array = [["ok"]]
+    response.manifest.schema.columns = [types.SimpleNamespace(name="VALUE"), types.SimpleNamespace(name="value")]
+    response.result.data_array = [["a", "b"]]
+    assert "unexpected schema" in app.run_sql(approved)[0]["error"]
+    response.manifest.schema.columns = [types.SimpleNamespace(name="value")]
+    response.manifest.total_row_count = None
+    response.result.data_array = [["ok"]] * (app.MAX_RESULT_ROWS + 1)
+    assert "display budget" in app.run_sql(approved)[0]["error"]
+    response.result.data_array = [["x" * app.MAX_RESULT_BYTES]]
+    assert "display budget" in app.run_sql(approved)[0]["error"]
+    response.result.data_array = [["ok"]]
+
+    # A cold discovery must serialize and stop reading after two usable IDs.
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    started, unblock = Event(), Event()
+    discoveries = []
+    def warehouses():
+        discoveries.append(1)
+        started.set()
+        assert unblock.wait(5)
+        yield types.SimpleNamespace(id="warehouse")
+    with monkeypatch.context() as patch:
+        patch.delenv("DATABRICKS_WAREHOUSE_ID", raising=False)
+        patch.setattr(app.w, "warehouses", types.SimpleNamespace(list=warehouses), raising=False)
+        app._resolve_warehouse_id.cache_clear()
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [executor.submit(actual_warehouse_id) for _ in range(4)]
+            assert started.wait(5)
+            unblock.set()
+            assert [future.result(timeout=5) for future in futures] == ["warehouse"] * 4
+        assert discoveries == [1]
+        app._resolve_warehouse_id.cache_clear()
+        def too_many():
+            yield types.SimpleNamespace(id="one")
+            yield types.SimpleNamespace(id="two")
+            raise AssertionError("unbounded warehouse listing")
+        patch.setattr(app.w.warehouses, "list", too_many)
+        import pytest
+        with pytest.raises(RuntimeError, match="Configure"):
+            app._resolve_warehouse_id()
 
     def query(statement):
         if "GROUPING SETS" in statement:
@@ -89,6 +130,8 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     result = app.metrics()
     assert result["unavailable"] == ["quality"]
     assert result["revenue"] == {"value": "1"}
+    monkeypatch.setattr(app, "run_sql", lambda statement: [{"value": "1"}, {"value": "2"}] if statement == app.METRIC_QUERIES["revenue"] else query(statement))
+    assert "revenue" in app.metrics()["unavailable"]
     app.metrics_cache["value"] = None
     monkeypatch.setattr(app, "run_sql", lambda statement: [{"error": "unavailable"}])
     assert app.metrics()[1] == 503
@@ -175,3 +218,42 @@ def test_score_freshness_is_explicit_and_deterministic():
       assert.equal(scoreFreshness('2026-12-11T00:00:00Z', now), 'Freshness unavailable');
     """
     subprocess.run(["node", "-e", script], check=True)
+
+def test_warehouse_binding_is_validated_and_discovery_is_bounded(monkeypatch):
+    import ast
+    import os
+    import re
+    from functools import lru_cache
+    from itertools import islice
+    from types import SimpleNamespace
+    import pytest
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    tree = ast.parse(source)
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name in {"validated_warehouse_id", "_resolve_warehouse_id"}]
+    calls = []
+    def discovered():
+        for value in ("existing", "other", "never-read"):
+            calls.append(value)
+            yield SimpleNamespace(id=value)
+    scope = {"os": os, "re": re, "lru_cache": lru_cache, "islice": islice,
+             "w": SimpleNamespace(warehouses=SimpleNamespace(list=discovered))}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<warehouse>", "exec"), scope)
+    resolve = scope["_resolve_warehouse_id"]
+    for value in ("", "x/y", "id?query=1", "x" * 129):
+        monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", value)
+        with pytest.raises(ValueError, match="warehouse binding"):
+            resolve()
+    assert calls == []
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", " existing ")
+    assert resolve() == "existing"
+    resolve.cache_clear()
+    monkeypatch.delenv("DATABRICKS_WAREHOUSE_ID")
+    with pytest.raises(RuntimeError, match="Configure"):
+        resolve()
+    assert calls == ["existing", "other"]
+    scope["w"].warehouses.list = lambda: iter([SimpleNamespace(id=None)])
+    with pytest.raises(ValueError, match="warehouse binding"):
+        resolve()
+    scope["w"].warehouses.list = lambda: iter([SimpleNamespace(id="existing")])
+    assert resolve() == "existing"

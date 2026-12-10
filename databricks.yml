@@ -33,6 +33,8 @@ targets:
   dev:
     default: true
     mode: development
+    variables:
+      target_catalog: retail_demo_dev
     # Deliberately use the standard bundle deployment path OUTSIDE any Git folder.
     # Keep the Git checkout in /Workspace/Users/<user>/retail-ai-free-edition, while
     # deployed job artifacts live under /Workspace/Users/<user>/.bundle/.
