@@ -158,7 +158,7 @@ The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sal
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.
 
-The agent ranks chunks of up to 500 words by whole-token matches weighted toward the title and topic. Each knowledge response cites the source chunk. Each invocation runs the evaluation. Safe reuse requires proof that one invocation owns all published outputs. Current table versions alone cannot provide that proof.
+The manual agent answers covered procedure questions with cited [synthetic demo guides](retail_knowledge_guides.py) for returns, shipment delays, inventory and support. The guides describe existing tables and metrics and do not authorize business actions. Other knowledge searches return related chunks as excerpts, with any lack of a reviewed procedure stated. Knowledge evaluation requires the expected guide ID and exact cited text. Each invocation runs the evaluation. Safe reuse requires proof that one invocation owns all published outputs. Current table versions alone cannot provide that proof.
 
 `AGENT_CHAT.py` provides an interactive notebook interface for questions such as sales summaries, customer insights, inventory risk, data-quality status, churn risk, and project knowledge. Notebook sales answers cover the requested 1–90 UTC calendar days, including today, and show only dates with observed sales.
 
