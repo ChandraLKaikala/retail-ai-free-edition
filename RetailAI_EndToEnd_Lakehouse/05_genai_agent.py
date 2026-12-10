@@ -140,22 +140,18 @@ print(f"Knowledge Base: {chunk_count} chunks indexed")
 # COMMAND ----------
 
 # DBTITLE 1,Tool Implementations
+QUALITY_SUMMARY_QUERY = f"SELECT dataset AS table_name, status AS result_status, COUNT(*) AS rules FROM {CAT}.retail_quality.quality_results GROUP BY dataset,status ORDER BY dataset"
+
 class SQLTool:
-    """Read-only SQL execution. Allows SELECT/WITH only and caps returned rows."""
+    """Only reviewed static SQL may reach Spark; no caller-provided SQL."""
     def run(self, query):
-        q = str(query).strip()
-        first = q.split(None,1)[0].upper() if q else ""
-        if first not in {"SELECT","WITH"} or ";" in q.rstrip(";"):
-            return {"status":"REFUSED","reason":"Only a single read-only SELECT/WITH statement is permitted."}
-        scrubbed = re.sub(r"'(?:''|[^'])*'", "''", q)
-        forbidden = r"\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|CALL|EXECUTE|COPY|OPTIMIZE|VACUUM)\b"
-        if re.search(forbidden, scrubbed, flags=re.IGNORECASE):
-            return {"status":"REFUSED","reason":"Mutating or administrative SQL is not permitted."}
+        if not isinstance(query, str) or query != QUALITY_SUMMARY_QUERY:
+            return {"status":"REFUSED","reason":"Query is not an approved Retail statement."}
         try:
-            rows = spark.sql(q).limit(100).collect()
+            rows = spark.sql(QUALITY_SUMMARY_QUERY).limit(100).collect()
             return {"status":"OK","rows":[r.asDict() for r in rows],"count":len(rows)}
-        except Exception as e:
-            return {"status":"ERROR","message":str(e)[:300]}
+        except Exception:
+            return {"status":"ERROR","message":"Retail quality query unavailable."}
 
 class RetrievalTool:
     """Lexical search without interpolating raw user text into SQL."""
@@ -182,7 +178,7 @@ class MetricTool:
         "total_orders": f"SELECT COUNT(*) AS val FROM {CAT}.retail_silver.fact_orders WHERE order_status <> 'Cancelled'",
         "active_customers": f"SELECT COUNT(*) AS val FROM {CAT}.retail_silver.dim_customers WHERE status='Active' AND is_current=true",
         "high_churn_risk": f"SELECT COUNT(*) AS val FROM pinned_churn_predictions WHERE churn_predicted=1",
-        "quality_score": f"SELECT COALESCE(overall_pass_rate_pct,0) AS val FROM {CAT}.retail_gold.data_quality_kpi LIMIT 1",
+        "quality_score": f"SELECT overall_pass_rate_pct AS val FROM {CAT}.retail_gold.data_quality_kpi LIMIT 1",
         "anomaly_count": f"SELECT COUNT(*) AS val FROM pinned_anomaly_scores WHERE is_anomaly=1",
     }
     def get(self, metric):
@@ -190,9 +186,11 @@ class MetricTool:
             return {"status":"ERROR","message":f"Unknown metric: {metric}"}
         try:
             row = spark.sql(self.METRICS[metric]).first()
-            return {"status":"OK","metric":metric,"value":round(float(row['val'] or 0),2)}
-        except Exception as e:
-            return {"status":"ERROR","message":str(e)[:200]}
+            if row is None or row["val"] is None:
+                return {"status":"ERROR","message":"Metric is unavailable."}
+            return {"status":"OK","metric":metric,"value":round(float(row["val"]),2)}
+        except Exception:
+            return {"status":"ERROR","message":"Metric query unavailable."}
 
 class AlertTool:
     def get_alerts(self, severity=None, limit=10):
@@ -219,7 +217,8 @@ class ReportTool:
     def platform_summary(self):
         kpis = spark.sql(f"SELECT COUNT(*) AS orders, ROUND(SUM(net_revenue),0) AS rev FROM {CAT}.retail_silver.fact_orders WHERE order_status <> 'Cancelled'").first()
         custs = spark.sql(f"SELECT COUNT(*) AS n FROM {CAT}.retail_silver.dim_customers WHERE status='Active' AND is_current=true").first()["n"]
-        return f"Platform | Active customers: {custs:,} | Orders: {kpis['orders']:,} | Revenue: ${float(kpis['rev'] or 0):,.0f}"
+        revenue = "unavailable" if kpis["rev"] is None else f"${float(kpis['rev']):,.0f}"
+        return f"Platform | Active customers: {custs:,} | Orders: {kpis['orders']:,} | Revenue: {revenue}"
 
 TOOLS = {"sql":SQLTool(),"retrieval":RetrievalTool(),"metric":MetricTool(),"alert":AlertTool(),"status":StatusTool(),"report":ReportTool()}
 print(f"6 Tools ready: {list(TOOLS.keys())}")
@@ -293,12 +292,16 @@ class QualityAgent:
     name = "quality_agent"
     def handle(self, query):
         m = TOOLS["metric"].get("quality_score")
-        res = TOOLS["sql"].run(f"SELECT dataset AS table_name, status AS result_status, COUNT(*) AS rules FROM {CAT}.retail_quality.quality_results GROUP BY dataset,status ORDER BY dataset")
-        summary = " | ".join(f"{r['table_name']}:{r['result_status']}({r['rules']})" for r in res.get("rows",[])[:6]); return f"Overall quality: {m.get('value',0)}% | {summary}"
+        res = TOOLS["sql"].run(QUALITY_SUMMARY_QUERY)
+        score = f"{m['value']}%" if m.get("status") == "OK" else "unavailable"
+        summary = " | ".join(f"{r['table_name']}:{r['result_status']}({r['rules']})" for r in res.get("rows",[])[:6])
+        return f"Overall quality: {score} | {summary or 'Rule summary unavailable'}"
 class AnomalyAgent:
     name = "anomaly_agent"
     def handle(self, query):
         m = TOOLS["metric"].get("anomaly_count"); alerts = TOOLS["alert"].get_alerts(limit=3)
+        if m.get("status") != "OK":
+            return "Anomaly metric unavailable."
         detail = " | ".join(f"{a.get('entity_id')} score={float(a.get('anomaly_score',0)):.3f} severity={a.get('severity')}" for a in alerts); return f"Anomalous customers: {int(m.get('value',0)):,} | {detail}"
 class OperationsAgent:
     name = "operations_agent"
