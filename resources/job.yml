@@ -98,6 +98,7 @@ resources:
               catalog: ${var.target_catalog}
               event_batch_id: "{{job.start_time.iso_date}}"
               recover_missing_dates: "true"
+              stream_workflow_run_id: "{{job.run_id}}"
         - task_key: runtime_validation
           depends_on:
             - task_key: realtime_streaming
@@ -106,6 +107,7 @@ resources:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py
             base_parameters:
               catalog: ${var.target_catalog}
+              stream_workflow_run_id: "{{job.run_id}}"
         # Final task: Delta maintenance. Same 11 tables as sql/maintenance.sql,
         # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
         # (OPTIMIZE then VACUUM RETAIN 168 HOURS, catalog-parameterised).

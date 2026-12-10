@@ -316,11 +316,11 @@ def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
 # ------------------------------------------------------------ DQ NOT EXISTS
 
 def test_quality_rules_use_null_safe_not_exists():
-    source = read_notebook("00_setup.py")
+    source = read_notebook("retail_quality_policy.py")
     found = set(re.findall(r'"(QR\d{3})"', source))
-    expected = {f"QR{i:03d}" for i in range(1, 37)}
+    expected = {f"QR{i:03d}" for i in range(1, 40)}
     assert found == expected, (
-        f"00_setup.py must define exactly QR001-QR036; missing: "
+        f"Quality policy must define exactly QR001-QR039; missing: "
         f"{sorted(expected - found)}, unexpected: {sorted(found - expected)}"
     )
 
@@ -334,7 +334,7 @@ def test_quality_rules_use_null_safe_not_exists():
     assert not re.search(
         r"NOT\s+IN\s*\(\s*SELECT", "\n".join(code_lines), re.IGNORECASE
     ), (
-        "00_setup.py still contains null-unsafe 'NOT IN (SELECT ...)' — "
+        "Quality policy still contains null-unsafe 'NOT IN (SELECT ...)' — "
         "use NOT EXISTS so a NULL in the subquery cannot hide orphan rows"
     )
     for rule_id in NOT_EXISTS_RULES:
@@ -614,7 +614,7 @@ def test_maintenance_notebook_matches_maintenance_sql():
         f"sql/maintenance.sql must OPTIMIZE 11 tables; found {len(sql_tables)}"
     )
     source = read_notebook("09_maintenance.py")
-    nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source)
+    nb_tables = re.findall(r'f"\{CAT\}\.([a-z_0-9.]+)"', source.split("TABLES = [", 1)[1].split("]", 1)[0])
     assert nb_tables == sql_tables, (
         "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
         f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
@@ -629,7 +629,7 @@ def test_maintenance_notebook_matches_maintenance_sql():
     operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
     assert all(not line.startswith("# MAGIC") for line in operation_cell.splitlines())
     assert 'mode == "weekly" and local_day.weekday() != 6' in source
-    assert 'if mode != "inspect":' in source
+    assert 'elif mode != "inspect":' in source
 
 
 def test_maintenance_sql_uses_retain_168_hours():
@@ -737,7 +737,7 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'TRANSFORMED'")
     assert quality.index("if critical_failures:") < quality.index("SET status = 'CURATED'")
     assert "WHERE status = 'TRANSFORMED'" in quality
-    assert bronze.index("CREATE VIEW IF NOT EXISTS") < bronze.index("def merge_batch_rows")
+    assert bronze.index("{cover_ddl} {coverage_view} AS") < bronze.index("def merge_batch_rows")
     assert "status = 'CURATED' AND batch_id RLIKE" in bronze
     assert silver.index("MERGE INTO {AFFECTED_KEYS}") < silver.index('publish("retail_silver.fact_orders"')
     assert "WHEN MATCHED THEN DELETE" in silver
@@ -768,16 +768,16 @@ def test_daily_finance_uses_spark_half_up_rounding():
     assert scope["charge"](37.50, 1) == (37.5, 1.88, 2.85, 38.47)
 
 def test_discount_quality_compares_decimal_cents():
-    setup = read_notebook("00_setup.py")
+    setup = read_notebook("retail_quality_policy.py")
     rule = next(line for line in setup.splitlines() if '"QR026"' in line)
     assert "SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6)))" in rule
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
 
 def test_stream_run_log_uses_committed_rows():
     notebook = read_notebook("06_realtime_streaming.py")
-    assert 'bronze_rows = int(merge_result["num_inserted_rows"])' in notebook
+    assert 'counters["inserted"] = int(merge_result["num_inserted_rows"])' in notebook
     assert "COALESCE(SUM(bronze_rows),0)" in notebook
-    assert "batch_started_at>=:started" in notebook
+    assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
     assert "'realtime','SUCCEEDED',rows_written" in notebook
 
 def test_release_regression_gate_and_fallback():
@@ -803,3 +803,121 @@ def test_release_regression_gate_and_fallback():
         choose(unavailable,None,dict)
     with pytest.raises(FileNotFoundError):
         choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
+
+
+def test_reviewed_quality_queries_and_empty_dataset_gate():
+    import runpy
+    from types import SimpleNamespace
+
+    policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+    rules = {rule[0]: rule for rule in policy["reviewed_rules"]("workspace")}
+    approved = rules["QR025"]
+    valid = SimpleNamespace(rule_id=approved[0], dataset=approved[1], field=approved[2],
+                            check_expression=approved[8], threshold=0.1)
+    assert policy["authorized_query"](valid, rules) == approved[8]
+    valid.check_expression = "SELECT 0"
+    with pytest.raises(ValueError, match="repository approval"):
+        policy["authorized_query"](valid, rules)
+    assert policy["evaluate_quality"](0, 0, 0.0) == (100.0, "FAIL")
+    assert policy["evaluate_quality"](10, 0, 0.0) == (0.0, "PASS")
+    assert policy["evaluate_quality"](10, 1, 0.0) == (10.0, "FAIL")
+    assert "LEFT JOIN" in approved[8] and "i.item_total IS NULL" in approved[8]
+
+
+def test_curation_schema_and_publication_contract():
+    bronze = read_notebook("01_bronze_ingestion.py")
+    silver = read_notebook("02_silver_gold_pipeline.py")
+    dq = read_notebook("03_data_quality_checks.py")
+    assert "publication.published_version != CURATION_VERSION" in silver
+    assert "sorted(source_columns) != sorted(columns)" in silver
+    assert "WHEN NOT MATCHED THEN INSERT ({target_list}) VALUES ({source_list})" in silver
+    assert silver.index("SET status = 'TRANSFORMED'") < silver.index("SET status = 'VERIFYING'")
+    assert dq.index("if errored:") < dq.index("SET published_version = candidate_version")
+    assert "p.status = 'PUBLISHED'" in bronze
+
+
+def test_stream_attempt_replay_and_maintenance_contract():
+    stream = read_notebook("06_realtime_streaming.py")
+    bronze = stream.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
+    silver = stream.index("MERGE INTO {CAT}.retail_silver.fact_orders_realtime")
+    gold = stream.index("MERGE INTO {CAT}.retail_gold.live_sales_minute")
+    assert bronze < silver < gold
+    assert "AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id" in stream
+    assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
+    assert stream.index("query.awaitTermination()") < stream.index("INSERT INTO {CAT}.retail_monitoring.stream_executions")
+    maintenance = read_notebook("09_maintenance.py")
+    assert "max(offsets) <= int(latest_commit.name)" in maintenance
+    assert "unresolved == 0 and missing == 0" in maintenance
+    assert "table_fqn == streaming_table and not streaming_eligible" in maintenance
+
+
+def test_financial_check_finds_missing_lines_and_null_amounts():
+    import runpy
+    import sqlite3
+
+    policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+    rules = {rule[0]: rule for rule in policy["reviewed_rules"]("workspace")}
+    with sqlite3.connect(":memory:") as database:
+        database.executescript("""
+            CREATE TABLE orders (order_id TEXT, order_total REAL);
+            CREATE TABLE order_items (order_id TEXT, line_total REAL);
+            INSERT INTO orders VALUES ('missing', 5), ('null_header', NULL),
+                ('null_line', 5), ('mismatch', 6), ('valid', 5);
+            INSERT INTO order_items VALUES ('null_header', 5), ('null_line', NULL),
+                ('mismatch', 5), ('valid', 5);
+        """)
+        gross = rules["QR025"][8].replace("workspace.retail_bronze.", "")
+        assert database.execute(gross).fetchone()[0] == 4
+        database.execute("INSERT INTO orders VALUES ('valid', 5)")
+        duplicate = rules["QR037"][8].replace("workspace.retail_bronze.", "")
+        assert database.execute(duplicate).fetchone()[0] == 1
+
+@pytest.mark.parametrize("failure_table", ["fact_orders_realtime", "live_sales_minute"])
+def test_stream_recovers_after_partial_table_write(failure_table):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    import time
+
+    source = ast.parse(read_notebook("06_realtime_streaming.py"))
+    processor = next(node for node in source.body if getattr(node, "name", "") == "process_microbatch")
+    frame = MagicMock()
+    for operation in ("withColumn", "drop", "dropDuplicates", "where", "select"):
+        getattr(frame, operation).return_value = frame
+    frame.agg.return_value.first.return_value = {
+        "attempted": 1, "rejected": 0, "malformed": 0, "corrupt": 0, "valid": 1,
+        "latest_event": datetime(2026, 12, 1),
+    }
+    metrics = []
+    scope = {
+        "datetime": datetime, "timezone": timezone, "time": time, "CAT": "workspace",
+        "CHECKPOINT_ID": "checkpoint", "F": MagicMock(), "Window": MagicMock(),
+        "write_metrics": lambda session, batch, counts, *args: metrics.append((dict(counts), args[-2])),
+    }
+    exec(compile(ast.Module(body=[processor], type_ignores=[]), "stream_replay", "exec"), scope)
+
+    committed = False
+    failed = False
+
+    def execute(query, **kwargs):
+        nonlocal committed, failed
+        result = MagicMock()
+        if "existing, COUNT_IF" in query:
+            result.first.return_value = SimpleNamespace(existing=int(committed), recovered=int(committed))
+        elif "MERGE INTO workspace.retail_bronze" in query:
+            result.first.return_value = {"num_inserted_rows": int(not committed)}
+            committed = True
+        elif f"MERGE INTO workspace.retail_" in query and f".{failure_table} t" in query and not failed:
+            failed = True
+            raise RuntimeError("Injected failure after Bronze commit")
+        elif "MERGE INTO workspace.retail_silver" in query:
+            result.first.return_value = {"num_affected_rows": 1}
+        return result
+
+    frame.sparkSession.sql.side_effect = execute
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        scope["process_microbatch"](frame, 1)
+    scope["process_microbatch"](frame, 1)
+    assert metrics[0][1] == "FAILED" and metrics[0][0]["inserted"] == 1
+    assert metrics[1][1] == "SUCCEEDED"
+    assert metrics[1][0]["recovered"] == 1 and metrics[1][0]["inserted"] == 0
