@@ -324,6 +324,8 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 
 The verified dependency pins are MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. The [December 10 run before the weekly-release change](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/838735261865275) automatically published churn v14 and segmentation v13. For the new workflow, inspect `retail_ml.verified_releases` and compare its model version and MLflow run with the prediction rows. An interrupted run can be retried using the existing release for that week. If training failed before committing a release, inspect candidate versions and run artifacts before retrying. A failed inference can be rerun without training again after a successful publication. To roll back, redeploy the previous reviewed commit and retain existing model versions and release manifests.
 
+The current model monitoring snapshot reports matured outcomes only for its own model version and feature cutoff. Older matured outcomes remain available in the historical cohort table rather than being attributed to a newer, not-yet-observed scoring date.
+
 The release and monitoring MERGEs name their target columns explicitly for serverless SQL compatibility. On December 10 the read-only warehouse fixtures exercised different 90- and 180-day cutoffs across a missing ingestion date, and distinguished active, inactive and unknown outcomes. Run `python tests/retail_temporal_smoke.py --warehouse-id <ID>` with the Databricks SDK to repeat these checks. The three-method demand comparison returned 21 evaluated days per product for 1,000 products. A read-only SQL check on December 10 found both inactivity labels at all three temporal cutoffs and 21 backtest days for each of 1,000 products. This check exercised the feature and forecasting SQL against existing Silver data.
 
 ### Databricks Genie
@@ -390,5 +392,3 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 
 
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
-
-The current model monitoring snapshot reports matured outcomes only for its own model version and feature cutoff. Older matured outcomes remain available in the historical cohort table rather than being attributed to a newer, not-yet-observed scoring date.

@@ -680,6 +680,33 @@ def test_setup_preserves_pipeline_run_history():
     assert "CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs" not in setup
 
 
+def test_monitor_history_joins_matured_labels_to_the_same_scoring_cutoff():
+    notebook = read_notebook("04_ml_training.py")
+    section = notebook[notebook.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"):
+                       notebook.index("# The distribution table retains")]
+    assert "GROUP BY model_version,feature_cutoff" in section
+    assert "LEFT JOIN observed o USING(model_version,feature_cutoff)" in section
+    assert "ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff" in section
+
+def test_old_matured_cohort_is_excluded_from_current_metrics():
+    import sqlite3
+    source = read_notebook("04_ml_training.py")
+    start = source.index("), observed AS (", source.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"))
+    tail = source[start:source.index('"""',start)].replace("{ML}.churn_monitor_sample","sample").replace("c.*","c.model_version,c.feature_cutoff")
+    conn = sqlite3.connect(":memory:")
+    class CountIf:
+        def __init__(self):
+            self.count = 0
+        def step(self, condition):
+            self.count += bool(condition)
+        def finalize(self):
+            return self.count
+    conn.create_aggregate("COUNT_IF",1,CountIf)
+    conn.execute("CREATE TABLE sample(model_version,feature_cutoff,actual,predicted)")
+    conn.executemany("INSERT INTO sample VALUES (?,?,?,?)",[("15","old",1,1),("15","new",None,0)])
+    sql = "WITH current_metrics(model_version,feature_cutoff) AS (VALUES ('15','old'),('15','new')" + tail
+    assert sorted(conn.execute(sql)) == [("15","new",0,None),("15","old",1,1.0)]
+
 def test_temporal_churn_selection_does_not_read_test_partition():
     tree = ast.parse((NB_DIR / "04_ml_training.py").read_text(encoding="utf-8"))
     candidate_loop = next(
@@ -1186,30 +1213,3 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
-
-def test_monitor_history_joins_matured_labels_to_the_same_scoring_cutoff():
-    notebook = read_notebook("04_ml_training.py")
-    section = notebook[notebook.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"):
-                       notebook.index("# The distribution table retains")]
-    assert "GROUP BY model_version,feature_cutoff" in section
-    assert "LEFT JOIN observed o USING(model_version,feature_cutoff)" in section
-    assert "ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff" in section
-
-def test_old_matured_cohort_is_excluded_from_current_metrics():
-    import sqlite3
-    source = read_notebook("04_ml_training.py")
-    start = source.index("), observed AS (", source.index("CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring"))
-    tail = source[start:source.index('"""',start)].replace("{ML}.churn_monitor_sample","sample").replace("c.*","c.model_version,c.feature_cutoff")
-    conn = sqlite3.connect(":memory:")
-    class CountIf:
-        def __init__(self):
-            self.count = 0
-        def step(self, condition):
-            self.count += bool(condition)
-        def finalize(self):
-            return self.count
-    conn.create_aggregate("COUNT_IF",1,CountIf)
-    conn.execute("CREATE TABLE sample(model_version,feature_cutoff,actual,predicted)")
-    conn.executemany("INSERT INTO sample VALUES (?,?,?,?)",[("15","old",1,1),("15","new",None,0)])
-    sql = "WITH current_metrics(model_version,feature_cutoff) AS (VALUES ('15','old'),('15','new')" + tail
-    assert sorted(conn.execute(sql)) == [("15","new",0,None),("15","old",1,1.0)]
