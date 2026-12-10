@@ -32,6 +32,7 @@ resources:
       name: retail_ai_e2e_job
       description: "RetailAI end-to-end lakehouse: setup, Bronze, Silver/Gold, DQ, ML, AvailableNow realtime, validation, and weekly maintenance. Sequential and serverless."
       max_concurrent_runs: 1
+      timeout_seconds: 3600
       queue:
         enabled: true
       # The free target enables this schedule. The dev target stays paused.
@@ -48,12 +49,14 @@ resources:
               - databricks-sdk==0.174.0
       tasks:
         - task_key: setup
+          timeout_seconds: 300
           max_retries: 1
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/00_setup.py
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: bronze_ingestion
+          timeout_seconds: 900
           depends_on:
             - task_key: setup
           max_retries: 1
@@ -64,6 +67,7 @@ resources:
               business_date: "{{job.start_time.iso_date}}"
               catch_up: "true"
         - task_key: silver_gold_pipeline
+          timeout_seconds: 900
           depends_on:
             - task_key: bronze_ingestion
           max_retries: 1
@@ -72,6 +76,7 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: data_quality_checks
+          timeout_seconds: 420
           depends_on:
             - task_key: silver_gold_pipeline
           max_retries: 1
@@ -80,6 +85,7 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: ml_training
+          timeout_seconds: 1500
           depends_on:
             - task_key: data_quality_checks
           max_retries: 1
@@ -89,6 +95,7 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
         - task_key: realtime_streaming
+          timeout_seconds: 900
           depends_on:
             - task_key: ml_training
           max_retries: 1
@@ -100,6 +107,7 @@ resources:
               recover_missing_dates: "true"
               stream_workflow_run_id: "{{job.run_id}}"
         - task_key: runtime_validation
+          timeout_seconds: 300
           depends_on:
             - task_key: realtime_streaming
           max_retries: 0
@@ -112,6 +120,7 @@ resources:
         # run by notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
         # (OPTIMIZE then VACUUM RETAIN 168 HOURS, catalog-parameterised).
         - task_key: maintenance
+          timeout_seconds: 600
           depends_on:
             - task_key: runtime_validation
           max_retries: 0
