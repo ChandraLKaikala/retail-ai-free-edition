@@ -559,6 +559,18 @@ reconcile = dbutils.widgets.get("reconcile_batch") == "true"
 if reconcile and (not requested or catch_up):
     raise ValueError("Supply one existing business_date with catch_up=false to reconcile it.")
 
+# Match both receipt identities before accepting any completed business day.
+invalid_daily = spark.sql(f"""
+SELECT 1 FROM {MANIFEST}
+WHERE LEFT(batch_id, 6) = 'daily_' AND batch_id <> :cutover
+  AND (business_date IS NULL OR status IS NULL
+       OR batch_id <> concat('daily_', date_format(business_date, 'yyyyMMdd'))
+       OR status NOT IN ('STARTED', 'BRONZE_WRITTEN', 'TRANSFORMED', 'CURATED'))
+LIMIT 1
+""", args={"cutover": CUTOVER}).first()
+if invalid_daily is not None:
+    raise RuntimeError("Invalid Retail daily receipt date, ID, or status")
+
 # Only the requested date needs a local receipt. Historical catch-up is
 # determined in SQL and returns at most the configured daily batch budget.
 known_rows = spark.sql(f"""
@@ -581,9 +593,12 @@ if reconcile and not scenario_requested:
 
 dates = [] if scenario_requested else pending_dates(business_date, business_date, known, 1)
 if catch_up:
-    cutover = spark.sql(f"SELECT business_date FROM {MANIFEST} WHERE batch_id = :id",
-                        args={"id": CUTOVER}).first()
-    if cutover is None:
+    anchors = spark.sql(f"SELECT business_date, status FROM {MANIFEST} WHERE batch_id = :id LIMIT 2",
+                        args={"id": CUTOVER}).collect()
+    if len(anchors) > 1 or (anchors and (
+            type(anchors[0].business_date) is not date or anchors[0].status != "CURATED")):
+        raise RuntimeError("Invalid or duplicate Retail daily cutover receipt")
+    if not anchors:
         snapshot_end = spark.sql(f"""
         SELECT MAX(TO_DATE(order_date)) AS end_date FROM {BRONZE}.orders
         WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')
@@ -602,7 +617,7 @@ if catch_up:
           VALUES (s.batch_id, s.business_date, 'CURATED', 0, current_timestamp(), current_timestamp(), current_timestamp())
         """, args={"id": CUTOVER, "anchor": anchor})
     else:
-        anchor = cutover.business_date
+        anchor = anchors[0].business_date
     # Bound the generated calendar and collect only the earliest pending dates.
     if (business_date - anchor).days > 36600:
         raise RuntimeError("Catch-up calendar exceeds the reviewed 100-year bound")
