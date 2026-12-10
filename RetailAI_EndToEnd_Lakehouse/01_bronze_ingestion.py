@@ -25,8 +25,19 @@ import uuid, random
 from datetime import datetime, timedelta, date, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from types import SimpleNamespace
+from retail_demo_scenarios import EXPANDED_V1_COUNTS, expanded_v1, require_isolated_scenario
 from pyspark.sql import Row
 from pyspark.sql.functions import lit
+
+dbutils.widgets.text("business_date", "", "UTC date (YYYY-MM-DD)")
+dbutils.widgets.dropdown("scenario_profile", "baseline", ["baseline", "expanded_v1"], "Scenario profile")
+dbutils.widgets.dropdown("scenario_revision", "1", ["1", "2"], "Expanded scenario revision")
+dbutils.widgets.dropdown("catch_up", "false", ["false", "true"], "Fill gaps up to the requested date")
+dbutils.widgets.dropdown("reconcile_batch", "false", ["false", "true"], "Reconcile an existing batch")
+requested = dbutils.widgets.get("business_date").strip()
+scenario_requested = dbutils.widgets.get("scenario_profile") == "expanded_v1"
+if scenario_requested:
+    require_isolated_scenario(CAT, requested, dbutils.widgets.get("catch_up") == "true")
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -35,6 +46,12 @@ NOW = _bronze_start
 SEED = 42
 BASE = date(2026, 9, 21)
 HISTORICAL_TIME = datetime.combine(BASE, datetime.min.time())
+business_date = date.fromisoformat(requested) if requested else NOW.date()
+if business_date <= BASE or business_date > NOW.date():
+    raise ValueError("The batch business date must be after the historical anchor and through the current UTC date.")
+if scenario_requested and business_date <= BASE + timedelta(days=1):
+    raise ValueError("Expanded scenario dates must follow the historical snapshot and its return lag.")
+
 
 def rng(i, offset=0):
     return random.Random(SEED + i + offset)
@@ -444,7 +461,9 @@ if snapshot is None:
             if missing_columns:
                 spark.sql(f"ALTER TABLE {BRONZE}.{table} ADD COLUMNS ({', '.join(missing_columns)})")
         spark.sql(f"""
-        INSERT INTO {MANIFEST} VALUES (:batch_id, :anchor, 'BRONZE_WRITTEN',
+        INSERT INTO {MANIFEST} (
+          batch_id, business_date, status, expected_rows, started_at, bronze_completed_at, curated_completed_at
+        ) VALUES (:batch_id, :anchor, 'BRONZE_WRITTEN',
             0, current_timestamp(), current_timestamp(), NULL)
         """, args={"batch_id": SNAPSHOT, "anchor": BASE})
         print("Adopted existing historical Bronze tables.")
@@ -473,7 +492,7 @@ if certification is None:
     }
     counts = " UNION ALL ".join(
         f"SELECT '{table}' AS dataset, COUNT(*) AS row_count, COUNT(DISTINCT {key}) AS key_count "
-        f"FROM {BRONZE}.{table} WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')"
+        f"FROM {BRONZE}.{table} WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')"
         for table, key in key_columns.items()
     )
     failures = spark.sql(f"SELECT dataset FROM ({counts}) WHERE row_count = 0 OR row_count <> key_count").collect()
@@ -483,12 +502,14 @@ if certification is None:
     SELECT MIN(TRY_CAST(order_date AS DATE)) AS first_date, MAX(TRY_CAST(order_date AS DATE)) AS last_date,
        COUNT(DISTINCT TRY_CAST(order_date AS DATE)) AS days,
        COUNT_IF(TRY_CAST(order_date AS DATE) IS NULL OR TRY_CAST(order_date AS DATE) > current_date()) AS invalid
-    FROM {BRONZE}.orders WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')
+    FROM {BRONZE}.orders WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')
     """).first()
     if days.invalid or days.days != (days.last_date - days.first_date).days + 1:
         raise RuntimeError("Historical snapshot contains missing, invalid or future order dates.")
     spark.sql(f"""
-    INSERT INTO {MANIFEST} VALUES ('history_certified_v2', :anchor, 'CURATED', 0,
+    INSERT INTO {MANIFEST} (
+          batch_id, business_date, status, expected_rows, started_at, bronze_completed_at, curated_completed_at
+        ) VALUES ('history_certified_v2', :anchor, 'CURATED', 0,
         current_timestamp(), current_timestamp(), current_timestamp())
     """, args={"anchor": days.last_date})
     print(f"Certified {days.days} observed historical dates across {len(key_columns)} datasets.")
@@ -496,14 +517,6 @@ if certification is None:
 # COMMAND ----------
 
 # DBTITLE 1,Incremental Order Batch
-dbutils.widgets.text("business_date", "", "UTC date (YYYY-MM-DD)")
-dbutils.widgets.dropdown("catch_up", "false", ["false", "true"], "Fill gaps up to the requested date")
-dbutils.widgets.dropdown("reconcile_batch", "false", ["false", "true"], "Reconcile an existing batch")
-requested = dbutils.widgets.get("business_date").strip()
-business_date = date.fromisoformat(requested) if requested else NOW.date()
-if business_date <= BASE or business_date > NOW.date():
-    raise ValueError("The batch business date must be after the historical anchor and through the current UTC date.")
-
 ORDERS_PER_BATCH = 30
 MAX_DAILY_BATCHES = 7
 CUTOVER = "daily_cutover_v2"
@@ -527,7 +540,7 @@ SELECT business_date, status FROM {MANIFEST}
 WHERE batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
 """, args={"through": business_date}).collect()
 known = {row.business_date: row.status for row in known_rows}
-if reconcile:
+if reconcile and not scenario_requested:
     if business_date not in known:
         raise ValueError("The requested batch does not exist.")
     spark.sql(f"""
@@ -537,14 +550,14 @@ if reconcile:
     """, args={"batch_id": batch_id})
     known[business_date] = "STARTED"
 
-dates = pending_dates(business_date, business_date, known, 1)
+dates = [] if scenario_requested else pending_dates(business_date, business_date, known, 1)
 if catch_up:
     cutover = spark.sql(f"SELECT business_date FROM {MANIFEST} WHERE batch_id = :id",
                         args={"id": CUTOVER}).first()
     if cutover is None:
         snapshot_end = spark.sql(f"""
         SELECT MAX(TO_DATE(order_date)) AS end_date FROM {BRONZE}.orders
-        WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^daily_[0-9]{{8}}$')
+        WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')
         """).first().end_date
         anchor = (min(known) - timedelta(days=1) if known
                   else min(snapshot_end or BASE, business_date - timedelta(days=1)))
@@ -574,7 +587,7 @@ spark.sql(f"""
 WITH dates AS (
 SELECT DISTINCT TO_DATE(o.order_date) AS business_date
 FROM {BRONZE}.orders o
-WHERE (o._batch_id IS NULL OR NOT (o._batch_id RLIKE '^daily_[0-9]{{8}}$'))
+WHERE (o._batch_id IS NULL OR NOT (o._batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$'))
   AND EXISTS (SELECT 1 FROM {MANIFEST} m WHERE m.batch_id = 'snapshot_v1' AND m.status = 'CURATED')
   AND EXISTS (SELECT 1 FROM {MANIFEST} m WHERE m.batch_id = 'history_certified_v2' AND m.status = 'CURATED')
   AND NOT EXISTS (SELECT 1 FROM {MANIFEST} d
@@ -656,10 +669,57 @@ for entry in remaining:
 
 # COMMAND ----------
 
+# DBTITLE 1,Isolated Expanded Scenario Batch
+scenario_rows = 0
+if scenario_requested:
+    scenario_batch = f"expanded_v1_{business_date:%Y%m%d}"
+    revision = int(dbutils.widgets.get("scenario_revision"))
+    payload = expanded_v1(business_date, revision)
+    if "scenario_revision" not in spark.table(MANIFEST).columns:
+        spark.sql(f"ALTER TABLE {MANIFEST} ADD COLUMNS (scenario_revision INT)")
+    previous = spark.sql(f"""
+    SELECT status, scenario_revision FROM {MANIFEST} WHERE batch_id = :batch
+    """, args={"batch": scenario_batch}).first()
+    if previous and previous.scenario_revision != revision and not reconcile:
+        raise ValueError("Use explicit reconciliation to change a stored scenario revision.")
+    if previous is None and (reconcile or revision != 1):
+        raise ValueError("Start a new expanded batch at revision 1 before reconciling it.")
+    if previous is None:
+        spark.sql(f"""
+        INSERT INTO {MANIFEST} (batch_id, business_date, status, expected_rows, started_at, scenario_revision)
+        VALUES (:batch, :date, 'STARTED', :expected, current_timestamp(), :revision)
+        """, args={"batch": scenario_batch, "date": business_date,
+                   "expected": sum(EXPANDED_V1_COUNTS.values()), "revision": revision})
+    elif reconcile:
+        if revision < previous.scenario_revision:
+            raise ValueError("Expanded scenario corrections must retain or advance the recorded revision.")
+        spark.sql(f"""
+        UPDATE {MANIFEST} SET status = 'STARTED', scenario_revision = :revision,
+           bronze_completed_at = NULL, curated_completed_at = NULL WHERE batch_id = :batch
+        """, args={"batch": scenario_batch, "revision": revision})
+
+    if previous is None or reconcile or previous.status == "STARTED":
+        keys = {"customers": "customer_id", "products": "product_id", "orders": "order_id",
+                "order_items": "item_id", "payments": "payment_id", "returns": "return_id"}
+        for table, key in keys.items():
+            merge_batch_rows([Row(**row) for row in payload[table]], table, key, scenario_batch)
+        checks = " UNION ALL ".join(
+            f"SELECT '{table}' AS dataset, COUNT(*) AS row_count, COUNT(DISTINCT {key}) AS ids "
+            f"FROM {BRONZE}.{table} WHERE _batch_id = :batch" for table, key in keys.items()
+        )
+        for row in spark.sql(checks, args={"batch": scenario_batch}).collect():
+            if row.row_count != EXPANDED_V1_COUNTS[row.dataset] or row.ids != row.row_count:
+                raise RuntimeError(f"Expanded Bronze reconciliation failed for {row.dataset}")
+        finish_bronze(scenario_batch)
+        scenario_rows = sum(EXPANDED_V1_COUNTS.values())
+    print(f"Expanded profile batch {scenario_batch} revision {revision}, expected processed rows {scenario_rows}.")
+
+# COMMAND ----------
+
 # DBTITLE 1,Bronze Monitoring
 processed_rows = (BASELINE_ROWS if snapshot is not None and snapshot.status == "STARTED"
                   or snapshot is None and not (BASELINE_TABLES & existing) else 0)
-processed_rows += len(remaining) * ORDERS_PER_BATCH * 3
+processed_rows += len(remaining) * ORDERS_PER_BATCH * 3 + scenario_rows
 _bronze_duration = (datetime.now(timezone.utc).replace(tzinfo=None) - _bronze_start).total_seconds()
 spark.sql(f"""
 INSERT INTO {CAT}.retail_monitoring.pipeline_runs

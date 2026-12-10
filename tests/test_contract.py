@@ -1025,3 +1025,54 @@ def test_financial_check_distinguishes_failed_attempts_from_settled_payments():
                 ('null', NULL, 'Completed'), ('mismatch', 8, 'Refunded');
         """)
         assert {row[0] for row in database.execute(query)} == {"absent", "duplicate", "null", "mismatch"}
+
+
+def test_expanded_scenario_isolated_and_replays_exact_business_rows():
+    from datetime import date
+    import runpy
+
+    scenario = runpy.run_path(str(NB_DIR / "retail_demo_scenarios.py"))
+    guard = scenario["require_isolated_scenario"]
+    with pytest.raises(ValueError, match="retail_demo_"):
+        guard("workspace", "2026-12-10", False)
+    with pytest.raises(ValueError, match="catch_up=false"):
+        guard("retail_demo_test", "2026-12-10", True)
+    guard("retail_demo_test", "2026-12-10", False)
+
+    build = scenario["expanded_v1"]
+    batch = build(date(2026, 12, 10), 1)
+    assert batch == build(date(2026, 12, 10), 1)
+    assert {table: len(rows) for table, rows in batch.items()} == scenario["EXPANDED_V1_COUNTS"]
+    corrected = build(date(2026, 12, 10), 2)
+    for table in ("orders", "order_items", "payments", "returns"):
+        assert batch[table] == corrected[table]
+    for table, key in (("customers", "customer_id"), ("products", "product_id")):
+        assert batch[table][0][key] == corrected[table][0][key]
+        assert batch[table] != corrected[table]
+    assert corrected["products"][0]["price"] == 22.0
+    assert corrected["customers"][0]["customer_segment"] == "Premium"
+
+    for order in batch["orders"]:
+        lines = [line for line in batch["order_items"] if line["order_id"] == order["order_id"]]
+        payment = next(row for row in batch["payments"] if row["order_id"] == order["order_id"])
+        assert order["order_total"] == sum(line["line_total"] for line in lines)
+        assert payment["amount"] == round(order["order_total"] - order["discount_amount"] + order["tax_amount"], 2)
+        assert len(lines) == (1 if order["status"] == "Cancelled" else 2)
+        assert payment["status"] == ("Refunded" if order["status"] == "Cancelled" else "Completed")
+
+    returned = next(row for row in batch["orders"] if row["status"] == "Returned")
+    assert returned["order_date"] == "2026-12-09"
+    assert batch["returns"][0]["return_date"] == "2026-12-10"
+    assert any(line["order_id"] == returned["order_id"] and line["product_id"] == batch["returns"][0]["product_id"]
+               for line in batch["order_items"])
+
+
+def test_expanded_curation_routes_affected_dimensions_and_checks_per_table_counts():
+    bronze = read_notebook("01_bronze_ingestion.py")
+    silver = read_notebook("02_silver_gold_pipeline.py")
+    assert bronze.index("require_isolated_scenario(CAT") < bronze.index("CREATE TABLE IF NOT EXISTS {MANIFEST}")
+    assert "scenario_revision = :revision" in bronze
+    assert "expected processed rows" in bronze
+    assert 'expanded_dimensions_and_returns = {"dim_customers", "dim_products", "fact_returns"}' in silver
+    assert 'WHERE {affected(\'retail_silver.fact_returns\')}' in silver
+    assert "actual.get((batch.batch_id, name)) != (rows, rows)" in silver
