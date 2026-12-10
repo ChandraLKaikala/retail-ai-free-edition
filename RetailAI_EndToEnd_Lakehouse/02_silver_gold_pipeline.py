@@ -79,6 +79,44 @@ print(f"Run: {RUN_ID} | Bronze batches: {batch_ids}")
 
 # COMMAND ----------
 
+# DBTITLE 1,Capture affected keys before updating Silver
+AFFECTED_KEYS = f"{CAT}.retail_monitoring.curation_order_keys"
+spark.sql(f"""
+CREATE TABLE IF NOT EXISTS {AFFECTED_KEYS} (
+    batch_id STRING, order_id STRING, customer_id STRING, store_id STRING,
+    order_date DATE, channel STRING, product_id STRING
+) USING DELTA
+""")
+if has_daily_batch:
+    orders = f"{CAT}.retail_bronze.orders"
+    bronze_items = f"{CAT}.retail_bronze.order_items"
+    order_fact = f"{CAT}.retail_silver.fact_orders"
+    item_fact = f"{CAT}.retail_silver.fact_order_items"
+    previous = ""
+    if spark.catalog.tableExists(order_fact) and spark.catalog.tableExists(item_fact):
+        previous = f"""
+        UNION
+        SELECT b._batch_id, s.order_id, s.customer_id, s.store_id,
+               s.order_date, s.channel, i.product_id
+        FROM {orders} b JOIN {order_fact} s ON s.order_id = b.order_id
+        LEFT JOIN {item_fact} i ON i.order_id = s.order_id
+        WHERE b._batch_id IN ({batch_sql})
+        """
+    spark.sql(f"""
+    MERGE INTO {AFFECTED_KEYS} t USING (
+        SELECT DISTINCT b._batch_id AS batch_id, b.order_id, b.customer_id, b.store_id,
+               TO_DATE(b.order_date) AS order_date, b.channel, i.product_id
+        FROM {orders} b LEFT JOIN {bronze_items} i ON i.order_id = b.order_id
+        WHERE b._batch_id IN ({batch_sql})
+        {previous}
+    ) s ON t.batch_id = s.batch_id AND t.order_id = s.order_id
+        AND t.customer_id <=> s.customer_id AND t.store_id <=> s.store_id
+        AND t.order_date <=> s.order_date AND t.channel <=> s.channel AND t.product_id <=> s.product_id
+    WHEN NOT MATCHED THEN INSERT *
+    """)
+
+# COMMAND ----------
+
 publish("retail_silver.dim_date", "date_key", f"""
 SELECT cast(date_format(d,'yyyyMMdd') as int) as date_key, d as full_date,
        year(d) as year, quarter(d) as quarter, month(d) as month,
@@ -197,13 +235,12 @@ print("Created: fact_returns, fact_inventory_daily_movement")
 # GOLD
 spark.sql(f"""
 CREATE OR REPLACE TEMP VIEW _changed_orders AS
-SELECT order_id, customer_id, store_id, order_date, channel
-FROM {CAT}.retail_silver.fact_orders WHERE _batch_id IN ({batch_sql})
+SELECT DISTINCT order_id, customer_id, store_id, order_date, channel
+FROM {AFFECTED_KEYS} WHERE batch_id IN ({batch_sql})
 """)
 spark.sql(f"""
 CREATE OR REPLACE TEMP VIEW _changed_products AS
-SELECT DISTINCT i.product_id
-FROM {CAT}.retail_silver.fact_order_items i JOIN _changed_orders o ON o.order_id = i.order_id
+SELECT DISTINCT product_id FROM {AFFECTED_KEYS} WHERE batch_id IN ({batch_sql}) AND product_id IS NOT NULL
 """)
 publish("retail_gold.daily_sales_summary", "order_date channel", f"""
 SELECT order_date, channel,
@@ -218,7 +255,17 @@ FROM {CAT}.retail_silver.fact_orders f
 WHERE {affected('retail_gold.daily_sales_summary')}
 GROUP BY order_date, channel
 """)
-print("Created: daily_sales_summary")
+if has_daily_batch:
+    # A correction can move the last order out of a date/channel.
+    spark.sql(f"""
+    MERGE INTO {CAT}.retail_gold.daily_sales_summary t USING (
+        SELECT DISTINCT k.order_date, k.channel FROM _changed_orders k
+        LEFT ANTI JOIN {CAT}.retail_silver.fact_orders f
+          ON f.order_date = k.order_date AND f.channel = k.channel
+    ) s ON t.order_date = s.order_date AND t.channel = s.channel
+    WHEN MATCHED THEN DELETE
+    """)
+print("Published daily sales keys.")
 
 # COMMAND ----------
 
@@ -363,7 +410,7 @@ print("executive_kpi: 1")
 # COMMAND ----------
 
 # DBTITLE 1,Pipeline Run Log
-curated_rows = spark.sql(f"SELECT COUNT(*) AS n FROM _changed_orders").first().n
+curated_rows = spark.sql(f"SELECT COUNT(DISTINCT order_id) AS n FROM _changed_orders").first().n
 
 # Metric Definitions (documented explicitly for business clarity):
 # - net_revenue = order_total - discount_amount - approved_refund_amount (Cancelled orders = 0)
@@ -397,9 +444,34 @@ spark.sql(f"""
 INSERT INTO {CAT}.retail_monitoring.pipeline_runs
 VALUES ('{RUN_ID}','02_silver_gold_pipeline','silver_gold','SUCCEEDED',{curated_rows},timestamp('{_silver_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _silver_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition','')
 """)
+if has_daily_batch:
+    reconciliation_error = spark.sql(f"""
+    WITH inputs AS (
+        SELECT _batch_id AS batch_id, COUNT(*) AS row_count, COUNT(DISTINCT order_id) AS ids, 'orders' AS dataset
+        FROM {CAT}.retail_silver.fact_orders WHERE _batch_id IN ({batch_sql}) GROUP BY _batch_id
+        UNION ALL
+        SELECT b._batch_id, COUNT(s.item_id), COUNT(DISTINCT s.item_id), 'items'
+        FROM {CAT}.retail_bronze.order_items b
+        LEFT JOIN {CAT}.retail_silver.fact_order_items s ON s.item_id = b.item_id AND s.order_id = b.order_id
+        WHERE b._batch_id IN ({batch_sql}) GROUP BY b._batch_id
+        UNION ALL
+        SELECT b._batch_id, COUNT(s.payment_id), COUNT(DISTINCT s.payment_id), 'payments'
+        FROM {CAT}.retail_bronze.payments b
+        LEFT JOIN {CAT}.retail_silver.fact_payments s ON s.payment_id = b.payment_id AND s.order_id = b.order_id
+        WHERE b._batch_id IN ({batch_sql}) GROUP BY b._batch_id
+    )
+    SELECT m.batch_id FROM {MANIFEST} m LEFT JOIN inputs i ON m.batch_id = i.batch_id
+    WHERE m.batch_id IN ({batch_sql}) AND m.batch_id RLIKE '^daily_[0-9]{{8}}$'
+    GROUP BY m.batch_id, m.expected_rows
+    HAVING COUNT(i.dataset) <> 3 OR MIN(i.row_count) <> m.expected_rows / 3
+        OR MAX(i.row_count) <> m.expected_rows / 3 OR MIN(i.ids) <> m.expected_rows / 3
+    LIMIT 1
+    """).first()
+    if reconciliation_error:
+        raise RuntimeError(f"Silver reconciliation failed for {reconciliation_error.batch_id}")
 if batch_ids:
     spark.sql(f"""
-    UPDATE {MANIFEST} SET status = 'CURATED', curated_completed_at = current_timestamp()
+    UPDATE {MANIFEST} SET status = 'TRANSFORMED'
     WHERE status = 'BRONZE_WRITTEN' AND batch_id IN ({batch_sql})
     """)
 print(f"Silver & Gold complete. Incremental order rows: {curated_rows:,}")

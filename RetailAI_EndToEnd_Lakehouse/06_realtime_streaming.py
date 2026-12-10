@@ -31,7 +31,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 
 from pyspark.sql import functions as F, types as T
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as clock_time, timedelta, timezone
 from pyspark.sql import Window
 import json
 import time, uuid
@@ -50,6 +50,7 @@ try:
 except Exception as e:
     raise RuntimeError(f"A writable Unity Catalog volume is required. Run 00_setup or create {CAT}.retail_monitoring.{FILE_VOLUME}. Details: {str(e)[:240]}")
 dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
+dbutils.widgets.dropdown("recover_missing_dates", "false", ["false", "true"], "Recover missing scheduled dates")
 RUN_ID = uuid.uuid4().hex
 RUN_TOKEN = dbutils.widgets.get("event_batch_id").strip() or RUN_ID
 if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", RUN_TOKEN):
@@ -90,14 +91,35 @@ print("Real-time target tables ready.")
 # COMMAND ----------
 
 dbutils.fs.mkdirs(INPUT_PATH)
-landing_file = f"orders_{RUN_TOKEN}.json"
-if any(file.name == landing_file for file in dbutils.fs.ls(INPUT_PATH)):
-    print(f"Reusing previously landed batch {RUN_TOKEN}")
-else:
+existing_files = {file.name for file in dbutils.fs.ls(INPUT_PATH)}
+landing_tokens = [RUN_TOKEN]
+recover = dbutils.widgets.get("recover_missing_dates") == "true"
+if recover:
+    through = date.fromisoformat(RUN_TOKEN)
+    published = spark.sql(f"""
+    SELECT business_date FROM {CAT}.retail_monitoring.ingestion_manifest
+    WHERE status = 'CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$' AND business_date <= :through
+    ORDER BY business_date
+    """, args={"through": through}).collect()
+    landing_tokens = [row.business_date.isoformat() for row in published
+                      if f"orders_{row.business_date.isoformat()}.json" not in existing_files][:7]
+    print(f"Scheduled landing recovery through {through}: {landing_tokens}")
+
+def land_events(batch_token):
+    landing_file = f"orders_{batch_token}.json"
+    if landing_file in existing_files:
+        print(f"Reusing previously landed batch {batch_token}")
+        return
     event_time = datetime.now(timezone.utc)
+    if recover:
+        event_date = date.fromisoformat(batch_token)
+        # Past dates use a stable time on their event date. Current events
+        # still describe a finite near-real-time observation.
+        if event_date < event_time.date():
+            event_time = datetime.combine(event_date, clock_time(hour=22), timezone.utc)
     events = []
     for seq in range(EVENTS_PER_RUN):
-        suffix = f"{RUN_TOKEN}_{seq:06d}"
+        suffix = f"{batch_token}_{seq:06d}"
         order_total = round(25 + seq * 0.37, 2)
         discount = round((seq % 10) / 100 * order_total, 2)
         events.append(json.dumps({
@@ -109,7 +131,10 @@ else:
             "status": "Completed", "source": "free_edition_file_demo",
         }))
     dbutils.fs.put(f"{INPUT_PATH}/{landing_file}", "\n".join(events) + "\n", overwrite=False)
-    print(f"Landed {len(events)} source events for {RUN_TOKEN}")
+    print(f"Landed {len(events)} source events for {batch_token}")
+
+for landing_token in landing_tokens:
+    land_events(landing_token)
 
 # COMMAND ----------
 
@@ -120,7 +145,10 @@ EVENT_SCHEMA = T.StructType([
     T.StructField("order_total", T.DoubleType(), False), T.StructField("discount_amount", T.DoubleType(), False),
     T.StructField("tax_amount", T.DoubleType(), False), T.StructField("status", T.StringType(), False), T.StructField("source", T.StringType(), False),
 ])
-stream_events = (spark.readStream.schema(EVENT_SCHEMA).option("maxFilesPerTrigger", 100).json(INPUT_PATH))
+stream_events = (spark.readStream.schema(EVENT_SCHEMA)
+                 .option("maxFilesPerTrigger", 100)
+                 .option("maxFileAge", "3650d")
+                 .json(INPUT_PATH))
 print("Structured Streaming file source defined with an explicit schema.")
 
 # COMMAND ----------

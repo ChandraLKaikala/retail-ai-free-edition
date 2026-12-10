@@ -62,6 +62,7 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
               business_date: "{{job.start_time.iso_date}}"
+              catch_up: "true"
         - task_key: silver_gold_pipeline
           depends_on:
             - task_key: bronze_ingestion
@@ -96,6 +97,7 @@ resources:
             base_parameters:
               catalog: ${var.target_catalog}
               event_batch_id: "{{job.start_time.iso_date}}"
+              recover_missing_dates: "true"
         - task_key: runtime_validation
           depends_on:
             - task_key: realtime_streaming

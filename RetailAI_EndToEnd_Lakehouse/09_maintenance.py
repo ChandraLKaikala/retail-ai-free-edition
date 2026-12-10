@@ -42,7 +42,7 @@ TABLES = [
 # COMMAND ----------
 
 # DBTITLE 1,Inspect and Maintain Owned Delta Tables
-from datetime import datetime
+from datetime import datetime, timezone
 from time import perf_counter
 from zoneinfo import ZoneInfo
 
@@ -55,11 +55,15 @@ if mode == "weekly" and local_day.weekday() != 6:
     dbutils.notebook.exit("Weekly maintenance is due on Sunday in America/Chicago.")
 
 checkpoint_commits = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4/commits"
-commits = dbutils.fs.ls(checkpoint_commits)
-latest_commit = max((int(file.name) for file in commits if file.name.isdigit()), default=None)
-if latest_commit is None:
+commits = [file for file in dbutils.fs.ls(checkpoint_commits) if file.name.isdigit()]
+if not commits:
     raise RuntimeError("AvailableNow has no committed checkpoint batch.")
-print(f"AvailableNow latest committed microbatch: {latest_commit}")
+latest_commit = max(commits, key=lambda file: int(file.name))
+committed_at = datetime.fromtimestamp(latest_commit.modificationTime / 1000, timezone.utc)
+checkpoint_age_hours = (datetime.now(timezone.utc) - committed_at).total_seconds() / 3600
+print(f"AvailableNow latest committed microbatch: {latest_commit.name}, age: {checkpoint_age_hours:.1f} hours")
+if mode != "inspect" and not 0 <= checkpoint_age_hours < 168:
+    raise RuntimeError("Checkpoint age falls outside the seven-day VACUUM safety window.")
 
 for table_fqn in TABLES:
     started = perf_counter()
@@ -68,7 +72,7 @@ for table_fqn in TABLES:
         raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
     print(f"{table_fqn}: files={detail.numFiles:,}, bytes={detail.sizeInBytes:,}")
     if mode != "inspect":
-        if detail.numFiles > 1:
+        if detail.numFiles >= 8 and detail.sizeInBytes / detail.numFiles <= 32 * 1024 * 1024:
             spark.sql(f"OPTIMIZE {table_fqn}")
         spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
     if report_row_counts:

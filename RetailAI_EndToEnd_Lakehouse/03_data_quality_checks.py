@@ -119,7 +119,7 @@ for r in rules:
     ))
     
     # Track blocking failures
-    if status == "FAIL" and r.severity == "critical":
+    if status in ("FAIL", "ERROR") and r.severity == "critical":
         critical_failures.append(f"{r.rule_id}: {r.description} ({failed} violations, {pct}%)")
     elif status in ("FAIL", "ERROR") and r.severity == "error":
         error_failures.append(f"{r.rule_id}: {r.description} ({failed} violations, {pct}%)")
@@ -195,3 +195,13 @@ run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engin
     ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} | errors={errored} | engine={engine_status} | duration={_dq_duration}s")
+
+# Publish temporal coverage only after transformation and quality both succeed.
+if errored:
+    raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
+manifest = f"{CAT}.retail_monitoring.ingestion_manifest"
+spark.sql(f"""
+UPDATE {manifest}
+SET status = 'CURATED', curated_completed_at = current_timestamp()
+WHERE status = 'TRANSFORMED'
+""")
