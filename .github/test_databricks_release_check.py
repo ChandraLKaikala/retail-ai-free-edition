@@ -16,7 +16,9 @@ from databricks_release_check import (
     check_authentication,
     check_compatibility,
     check_plan,
+    check_saved_job_entrypoints,
     check_single_writer,
+    check_job_entrypoints,
     check_job_timeouts,
     databricks_get,
     load_release_json,
@@ -239,6 +241,65 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "workspace that owns the protected resources"):
             check_authentication()
         build_opener.assert_not_called()
+
+
+class ProtectedTaskEntryPointTests(unittest.TestCase):
+    def setUp(self):
+        self.notebook = {
+            "task_key": "train",
+            "environment_key": "training",
+            "notebook_task": {"notebook_path": "/Workspace/Bundle/train"},
+        }
+        self.pipeline = {
+            "task_key": "refresh",
+            "pipeline_task": {"pipeline_id": "${resources.pipelines.adopted.id}"},
+        }
+        self.target = {"tasks": [self.notebook, self.pipeline]}
+        self.live = copy.deepcopy(self.target)
+        self.live["tasks"][0]["notebook_task"]["source"] = "WORKSPACE"
+        self.live["tasks"][1]["pipeline_task"]["pipeline_id"] = "pinned-pipeline"
+        patcher = patch("databricks_release_check.PROTECTED_RESOURCES", {
+            "jobs.example": ("job_id", "123"),
+            "pipelines.adopted": ("pipeline_id", "pinned-pipeline"),
+        })
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_live_accepts_api_defaults_and_resolved_pipeline(self):
+        check_job_entrypoints(self.live, self.target, "jobs.example")
+        self.live["tasks"].reverse()
+        check_job_entrypoints(self.live, self.target, "jobs.example")
+
+    def test_live_rejects_same_task_keys_with_different_executable_targets(self):
+        for mutation in (
+            lambda tasks: tasks[0]["notebook_task"].update(notebook_path="/Workspace/Other/train"),
+            lambda tasks: tasks[0]["notebook_task"].update(source="GIT"),
+            lambda tasks: tasks[0].update(environment_key="other"),
+            lambda tasks: tasks[0].update(pipeline_task={"pipeline_id": "pinned-pipeline"}),
+            lambda tasks: tasks[1]["pipeline_task"].update(pipeline_id="other"),
+            lambda tasks: tasks[1]["pipeline_task"].update(pipeline_id="${resources.pipelines.adopted.id}"),
+            lambda tasks: tasks[1]["pipeline_task"].update(full_refresh=True),
+        ):
+            observed = copy.deepcopy(self.live)
+            mutation(observed["tasks"])
+            with self.assertRaisesRegex(SystemExit, "Live job task entry point"):
+                check_job_entrypoints(observed, self.target, "jobs.example")
+
+    def test_saved_plan_checks_the_payload_that_will_be_applied(self):
+        for action, key in (("update", "new_state"), ("skip", "remote_state")):
+            with self.subTest(action=action):
+                observed = copy.deepcopy(self.target if action == "update" else self.live)
+                payload = {"value": observed} if action == "update" else observed
+                entry = {"action": action, key: payload}
+                config = {"resources": {"jobs": {"example": self.target}}}
+                plan = {"plan": {"resources.jobs.example": entry}}
+                check_saved_job_entrypoints(plan, config)
+                observed["tasks"][0]["notebook_task"]["notebook_path"] = "/Workspace/Other/train"
+                with self.assertRaisesRegex(SystemExit, "Saved plan task entry point"):
+                    check_saved_job_entrypoints(plan, config)
+                del entry[key]
+                with self.assertRaisesRegex(SystemExit, "Saved plan task entry point"):
+                    check_saved_job_entrypoints(plan, config)
 
 
 class LiveIdentityTests(unittest.TestCase):
