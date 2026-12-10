@@ -50,7 +50,8 @@ try:
 except Exception as e:
     raise RuntimeError(f"A writable Unity Catalog volume is required. Run 00_setup or create {CAT}.retail_monitoring.{FILE_VOLUME}. Details: {str(e)[:240]}")
 dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
-RUN_TOKEN = dbutils.widgets.get("event_batch_id").strip() or uuid.uuid4().hex
+RUN_ID = uuid.uuid4().hex
+RUN_TOKEN = dbutils.widgets.get("event_batch_id").strip() or RUN_ID
 if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", RUN_TOKEN):
     raise ValueError("Landing batch ID may contain letters, digits, hyphens, and underscores.")
 print(f"Catalog={CAT} | mode=AvailableNow | events_this_run={EVENTS_PER_RUN}")
@@ -246,6 +247,6 @@ if processed_batches:
                     .count())
 _stream_end = datetime.now(timezone.utc).replace(tzinfo=None)
 _stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
-_run_df = spark.createDataFrame([(RUN_TOKEN,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
+_run_df = spark.createDataFrame([(RUN_ID,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 _run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print(f"Pipeline monitoring row recorded | Bronze rows={rows_written} | duration={_stream_duration}s")
