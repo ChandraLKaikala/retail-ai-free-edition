@@ -3,7 +3,7 @@
 `databricks.yml` defines bundle targets and includes the resource YAML in
 `resources/`. Job tasks and Lakeflow source paths are versioned with their
 notebooks. GitHub Actions runs the repository tests on pull requests and on
-`main`. An explicit dispatch on `main`, or a push to `main` with automatic deployment
+`main`, including the contract and serverless compatibility tests. An explicit dispatch on `main`, or a push to `main` with automatic deployment
 enabled, validates the bundle, applies the reviewed plan, and deploys a snapshot to the
 existing `retail-ai-platform` app. The workflow starts the app if necessary.
 Deploying job and pipeline definitions does not trigger either resource.

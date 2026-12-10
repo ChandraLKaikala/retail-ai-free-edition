@@ -23,7 +23,7 @@ jobs:
       - name: Guard — required test dependencies must import (no silent skips)
         run: python -c "import pytest, yaml; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
-        run: python -m pytest tests/test_contract.py -q
+        run: python -m pytest tests/test_contract.py tests/test_serverless_compatibility.py -q
 
   deploy-databricks:
     name: Deploy Databricks jobs and pipelines
