@@ -14,7 +14,7 @@
 # MAGIC 4. Uses retry-safe Delta `MERGE` operations for Bronze/Silver and recomputes affected Gold minute/channel keys.
 # MAGIC 5. Records streaming health metrics.
 # MAGIC 
-# MAGIC Re-run the notebook to simulate new incoming events. For an always-on managed stream, deploy `06B_lakeflow_pipeline_source` through the companion DAB as a serverless Lakeflow pipeline.
+# MAGIC The job uses a stable UTC date for its landing file. Interactive runs may provide a batch ID to replay that file, or omit it to simulate new orders. The separate Lakeflow pipeline can be run on demand.
 
 # COMMAND ----------
 
@@ -31,7 +31,9 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 
 from pyspark.sql import functions as F, types as T
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pyspark.sql import Window
+import json
 import time, uuid
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -47,7 +49,10 @@ try:
     spark.sql(f"CREATE VOLUME IF NOT EXISTS {CAT}.retail_monitoring.{FILE_VOLUME} COMMENT 'Retail AI Free Edition landing files and streaming checkpoints'")
 except Exception as e:
     raise RuntimeError(f"A writable Unity Catalog volume is required. Run 00_setup or create {CAT}.retail_monitoring.{FILE_VOLUME}. Details: {str(e)[:240]}")
-RUN_TOKEN = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "_" + uuid.uuid4().hex[:8]
+dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
+RUN_TOKEN = dbutils.widgets.get("event_batch_id").strip() or uuid.uuid4().hex
+if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", RUN_TOKEN):
+    raise ValueError("Landing batch ID may contain letters, digits, hyphens, and underscores.")
 print(f"Catalog={CAT} | mode=AvailableNow | events_this_run={EVENTS_PER_RUN}")
 print(f"Input={INPUT_PATH}")
 print(f"Checkpoint={CHECKPOINT}")
@@ -83,21 +88,27 @@ print("Real-time target tables ready.")
 
 # COMMAND ----------
 
-base = spark.range(EVENTS_PER_RUN).withColumnRenamed("id", "seq")
-landed = base.select(
-    F.concat(F.lit(f"RTEVT_{RUN_TOKEN}_"), F.lpad(F.col("seq").cast("string"), 6, "0")).alias("event_id"),
-    F.concat(F.lit(f"RTORD_{RUN_TOKEN}_"), F.lpad(F.col("seq").cast("string"), 6, "0")).alias("order_id"),
-    F.concat(F.lit("C"), F.lpad(((F.col("seq") % 10000)+1).cast("string"), 7, "0")).alias("customer_id"),
-    F.concat(F.lit("STR"), F.lpad(((F.col("seq") % 50)+1).cast("string"), 4, "0")).alias("store_id"),
-    (F.current_timestamp() - F.expr("INTERVAL 1 SECOND") * (F.col("seq") % 60)).alias("event_time"),
-    F.when((F.col("seq") % 3)==0,"web").when((F.col("seq") % 3)==1,"mobile").otherwise("store").alias("channel"),
-    F.round(25 + (F.col("seq") % 5000) * 0.37, 2).cast("double").alias("order_total"),
-    F.round(((F.col("seq") % 10) / 100.0) * (25 + (F.col("seq") % 5000) * 0.37), 2).cast("double").alias("discount_amount"),
-    F.round(0.08 * ((25 + (F.col("seq") % 5000) * 0.37) - (((F.col("seq") % 10) / 100.0) * (25 + (F.col("seq") % 5000) * 0.37))), 2).cast("double").alias("tax_amount"),
-    F.lit("Completed").alias("status"), F.lit("free_edition_file_demo").alias("source")
-)
-landed.write.mode("append").json(INPUT_PATH)
-print(f"✅ Landed {EVENTS_PER_RUN} new source events for run {RUN_TOKEN}")
+dbutils.fs.mkdirs(INPUT_PATH)
+landing_file = f"orders_{RUN_TOKEN}.json"
+if any(file.name == landing_file for file in dbutils.fs.ls(INPUT_PATH)):
+    print(f"Reusing previously landed batch {RUN_TOKEN}")
+else:
+    event_time = datetime.now(timezone.utc)
+    events = []
+    for seq in range(EVENTS_PER_RUN):
+        suffix = f"{RUN_TOKEN}_{seq:06d}"
+        order_total = round(25 + seq * 0.37, 2)
+        discount = round((seq % 10) / 100 * order_total, 2)
+        events.append(json.dumps({
+            "event_id": f"RTEVT_{suffix}", "order_id": f"RTORD_{suffix}",
+            "customer_id": f"C{seq+1:07d}", "store_id": f"STR{seq%50+1:04d}",
+            "event_time": (event_time-timedelta(seconds=seq%60)).isoformat(timespec="milliseconds"),
+            "channel": ("web", "mobile", "store")[seq%3], "order_total": order_total,
+            "discount_amount": discount, "tax_amount": round(0.08 * (order_total-discount), 2),
+            "status": "Completed", "source": "free_edition_file_demo",
+        }))
+    dbutils.fs.put(f"{INPUT_PATH}/{landing_file}", "\n".join(events) + "\n", overwrite=False)
+    print(f"Landed {len(events)} source events for {RUN_TOKEN}")
 
 # COMMAND ----------
 
@@ -114,69 +125,101 @@ print("Structured Streaming file source defined with an explicit schema.")
 # COMMAND ----------
 
 # DBTITLE 1,Microbatch Processor (Optimized)
+def write_metrics(session, batch_id, input_rows, silver_rows, started_at, started, lag, status, message):
+    millisecond_duration = int((time.perf_counter() - started) * 1000)
+    values = {"stream": STREAM_NAME, "batch": int(batch_id), "rows": input_rows,
+              "silver": silver_rows, "started": started_at, "duration": millisecond_duration,
+              "lag": lag, "status": status, "message": message}
+    session.sql(f"""
+    MERGE INTO {CAT}.retail_monitoring.streaming_metrics t
+    USING (SELECT :stream AS stream_name, :batch AS microbatch_id, :rows AS input_rows,
+                  :rows AS bronze_rows, :silver AS silver_rows, :started AS batch_started_at,
+                  current_timestamp() AS batch_finished_at, :duration AS processing_ms,
+                  CAST(:lag AS DOUBLE) AS event_lag_seconds, :status AS status,
+                  :message AS error_message) s
+    ON t.stream_name = s.stream_name AND t.microbatch_id = s.microbatch_id
+    WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
+    """, args=values)
+
+
 def process_microbatch(batch_df, batch_id):
-    started = time.perf_counter(); started_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    input_rows = bronze_rows = silver_rows = 0
+    session = batch_df.sparkSession
+    started = time.perf_counter()
+    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    input_rows = silver_rows = 0
     try:
-        staged = (batch_df.dropDuplicates(["event_id"]).withColumn("_microbatch_id", F.lit(int(batch_id))).withColumn("_ingestion_ts", F.current_timestamp()))
-        batch_stats = staged.agg(F.count("*").alias("cnt"), F.max("event_time").alias("max_event")).first()
-        input_rows = batch_stats["cnt"]; max_event = batch_stats["max_event"]
-        if input_rows == 0: return
-        bronze_rows = input_rows
+        staged = (batch_df.filter(
+            "length(event_id) > 0 AND length(order_id) > 0 AND event_time IS NOT NULL "
+            "AND channel IN ('web', 'mobile', 'store') AND order_total > 0 "
+            "AND discount_amount BETWEEN 0 AND order_total"
+        ).dropDuplicates(["event_id"])
+         .withColumn("_microbatch_id", F.lit(int(batch_id)))
+         .withColumn("_ingestion_ts", F.current_timestamp()))
+        stats = staged.agg(F.count("*").alias("n"), F.countDistinct("order_id").alias("orders"),
+                           F.max("event_time").alias("latest_event")).first()
+        input_rows = stats.n
+        if input_rows == 0:
+            return
         staged.createOrReplaceTempView("_rt_bronze_batch")
-        spark.sql(f"""
-        INSERT INTO {CAT}.retail_bronze.realtime_order_events
-        SELECT * FROM _rt_bronze_batch s
-        WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.realtime_order_events t WHERE t.event_id=s.event_id)
-        """)
-        silver_batch = (staged.select("order_id","customer_id","store_id","event_time","channel","order_total","discount_amount","tax_amount",
-            F.round(F.col("order_total")-F.col("discount_amount"),2).alias("net_revenue"),F.col("status").alias("order_status"),"source","_microbatch_id")
-            .withColumn("_processed_at",F.current_timestamp()))
-        silver_rows = input_rows; silver_batch.createOrReplaceTempView("_rt_silver_batch")
-        spark.sql(f"""
-        MERGE INTO {CAT}.retail_silver.fact_orders_realtime t USING _rt_silver_batch s ON t.order_id=s.order_id
-        WHEN MATCHED AND s.event_time >= t.event_time THEN UPDATE SET *
+        session.sql(f"""
+        MERGE INTO {CAT}.retail_bronze.realtime_order_events t
+        USING _rt_bronze_batch s ON t.event_id = s.event_id
         WHEN NOT MATCHED THEN INSERT *
         """)
-        keys = silver_batch.select(F.date_trunc("minute","event_time").alias("event_minute"),"channel").distinct(); keys.createOrReplaceTempView("_rt_keys")
-        spark.sql(f"""
-        CREATE OR REPLACE TEMP VIEW _rt_gold_batch AS
-        SELECT date_trunc('minute',f.event_time) AS event_minute, f.channel,
-               COUNT(*) AS order_count, COUNT(DISTINCT f.customer_id) AS unique_customers,
-               ROUND(SUM(f.order_total),2) AS gross_sales, ROUND(SUM(f.discount_amount),2) AS discounts,
-               ROUND(SUM(f.net_revenue),2) AS revenue, ROUND(AVG(f.net_revenue),2) AS avg_order_value,
-               current_timestamp() AS last_updated
-        FROM {CAT}.retail_silver.fact_orders_realtime f JOIN _rt_keys k
-          ON date_trunc('minute',f.event_time)=k.event_minute AND f.channel=k.channel
-        GROUP BY date_trunc('minute',f.event_time), f.channel
+        (staged.withColumn("candidate", F.row_number().over(
+            Window.partitionBy("order_id").orderBy(F.desc("event_time"), F.desc("event_id"))
+        )).where("candidate = 1").select(
+            "order_id", "customer_id", "store_id", "event_time", "channel",
+            "order_total", "discount_amount", "tax_amount",
+            F.round(F.col("order_total") - F.col("discount_amount"), 2).alias("net_revenue"),
+            F.col("status").alias("order_status"), "source", "_microbatch_id",
+            F.current_timestamp().alias("_processed_at")
+        ).createOrReplaceTempView("_rt_silver_batch"))
+        session.sql(f"""
+        MERGE INTO {CAT}.retail_silver.fact_orders_realtime t
+        USING _rt_silver_batch s ON t.order_id = s.order_id
+        WHEN MATCHED AND s.event_time > t.event_time THEN UPDATE SET *
+        WHEN NOT MATCHED THEN INSERT *
         """)
-        spark.sql(f"""
+        silver_rows = stats.orders
+        # Bronze retains historic event keys, including an order's previous
+        # minute/channel, so replay after a partial merge repairs both groups.
+        session.sql(f"""
+        CREATE OR REPLACE TEMP VIEW _rt_gold_batch AS
+        WITH keys AS (
+            SELECT DISTINCT date_trunc('minute', b.event_time) AS event_minute, b.channel
+            FROM {CAT}.retail_bronze.realtime_order_events b
+            LEFT SEMI JOIN _rt_silver_batch s ON b.order_id = s.order_id
+        )
+        SELECT k.event_minute, k.channel,
+               COUNT(f.order_id) AS order_count, COUNT(DISTINCT f.customer_id) AS unique_customers,
+               ROUND(SUM(f.order_total), 2) AS gross_sales, ROUND(SUM(f.discount_amount), 2) AS discounts,
+               ROUND(SUM(f.net_revenue), 2) AS revenue, ROUND(AVG(f.net_revenue), 2) AS avg_order_value,
+               current_timestamp() AS last_updated
+        FROM keys k LEFT JOIN {CAT}.retail_silver.fact_orders_realtime f
+          ON date_trunc('minute', f.event_time) = k.event_minute AND f.channel = k.channel
+        GROUP BY k.event_minute, k.channel
+        """)
+        session.sql(f"""
         MERGE INTO {CAT}.retail_gold.live_sales_minute t USING _rt_gold_batch s
-        ON t.event_minute=s.event_minute AND t.channel=s.channel
-        WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
+        ON t.event_minute = s.event_minute AND t.channel = s.channel
+        WHEN MATCHED AND s.order_count = 0 THEN DELETE
+        WHEN MATCHED AND NOT (
+            t.order_count <=> s.order_count AND t.unique_customers <=> s.unique_customers
+            AND t.gross_sales <=> s.gross_sales AND t.discounts <=> s.discounts
+            AND t.revenue <=> s.revenue AND t.avg_order_value <=> s.avg_order_value
+        ) THEN UPDATE SET *
+        WHEN NOT MATCHED AND s.order_count > 0 THEN INSERT *
         """)
         finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        lag = max(0.0,(finished_at-max_event.replace(tzinfo=None)).total_seconds()) if max_event else 0.0
-        ms = int((time.perf_counter()-started)*1000)
-        metrics = [(STREAM_NAME,int(batch_id),int(input_rows),int(bronze_rows),int(silver_rows),started_at,finished_at,ms,float(lag),"SUCCEEDED","")]
-        mdf = spark.createDataFrame(metrics,["stream_name","microbatch_id","input_rows","bronze_rows","silver_rows","batch_started_at","batch_finished_at","processing_ms","event_lag_seconds","status","error_message"])
-        mdf.createOrReplaceTempView("_rt_metrics_batch")
-        spark.sql(f"""
-        MERGE INTO {CAT}.retail_monitoring.streaming_metrics t USING _rt_metrics_batch s
-        ON t.stream_name=s.stream_name AND t.microbatch_id=s.microbatch_id
-        WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
-        """)
-        print(f"microbatch={batch_id} rows={input_rows} processing_ms={ms} lag_s={lag:.2f}")
-    except Exception as e:
-        finished_at = datetime.now(timezone.utc).replace(tzinfo=None); ms = int((time.perf_counter()-started)*1000)
-        metrics = [(STREAM_NAME,int(batch_id),int(input_rows),int(bronze_rows),int(silver_rows),started_at,finished_at,ms,None,"FAILED",str(e)[:1000])]
-        mdf = spark.createDataFrame(metrics,["stream_name","microbatch_id","input_rows","bronze_rows","silver_rows","batch_started_at","batch_finished_at","processing_ms","event_lag_seconds","status","error_message"])
-        mdf.createOrReplaceTempView("_rt_metrics_batch")
-        spark.sql(f"""
-        MERGE INTO {CAT}.retail_monitoring.streaming_metrics t USING _rt_metrics_batch s
-        ON t.stream_name=s.stream_name AND t.microbatch_id=s.microbatch_id
-        WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
-        """)
+        lag = max(0.0, (finished_at - stats.latest_event.replace(tzinfo=None)).total_seconds())
+        write_metrics(session, batch_id, input_rows, silver_rows, started_at, started, lag, "SUCCEEDED", "")
+    except Exception as exc:
+        try:
+            write_metrics(session, batch_id, input_rows, silver_rows, started_at, started, None,
+                          "FAILED", type(exc).__name__)
+        except Exception as metrics_error:
+            print(f"Unable to record microbatch failure: {type(metrics_error).__name__}")
         raise
 
 # COMMAND ----------
@@ -193,6 +236,6 @@ display(spark.sql(f"""SELECT event_minute, channel, order_count, unique_customer
 display(spark.sql(f"""SELECT stream_name, microbatch_id, input_rows, processing_ms, event_lag_seconds, status, batch_finished_at FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='{STREAM_NAME}' ORDER BY microbatch_id DESC LIMIT 20"""))
 print("Free Edition streaming pattern: finite landing batch + Trigger.AvailableNow() + persistent checkpoint.")
 _stream_end = datetime.now(timezone.utc).replace(tzinfo=None); _stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
-_run_df = spark.createDataFrame([(RUN_TOKEN.split('_')[0],'06_realtime_streaming','realtime','SUCCEEDED',EVENTS_PER_RUN,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
+_run_df = spark.createDataFrame([(RUN_TOKEN,'06_realtime_streaming','realtime','SUCCEEDED',EVENTS_PER_RUN,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 _run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print(f"Pipeline monitoring row recorded | duration={_stream_duration}s")

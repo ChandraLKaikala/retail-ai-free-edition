@@ -1,11 +1,11 @@
 -- ============================================================================
 -- RetailAI — Delta Lake maintenance (OPTIMIZE + VACUUM)
 -- ============================================================================
--- HOW TO RUN — as the 9th task of the DAB job retail_ai_e2e_job:
---   The bundle runs this maintenance automatically after runtime
---   validation, via notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
---   (task key `maintenance` in resources/job.yml). That notebook runs
---   OPTIMIZE then VACUUM on the same 11 tables listed below, using the
+-- HOW TO RUN — as the final task of the DAB job retail_ai_e2e_job:
+--   The bundle runs this maintenance automatically on Sundays in
+--   America/Chicago after runtime validation, via notebook RetailAI_EndToEnd_Lakehouse/09_maintenance.py
+--   (task key `maintenance` in resources/job.yml). That notebook inspects Delta files and
+--   runs eligible OPTIMIZE and VACUUM commands on the same 11 tables listed below, using the
 --   bundle's target catalog — no manual step is needed on a job run.
 --   The statements in this file are the standalone / manual equivalent:
 --   1. Open a Databricks SQL warehouse (Free Edition: the single

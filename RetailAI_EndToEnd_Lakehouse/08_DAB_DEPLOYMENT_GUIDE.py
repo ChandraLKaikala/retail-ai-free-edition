@@ -18,7 +18,7 @@
 # MAGIC databricks bundle run -t free retail_ai_e2e_job
 # MAGIC ```
 # MAGIC 
-# MAGIC The E2E Job runs the project sequentially and includes one AvailableNow streaming increment before runtime validation and a final maintenance task (OPTIMIZE + VACUUM, 09_maintenance.py).
+# MAGIC The E2E Job runs the project sequentially and includes one AvailableNow streaming increment before runtime validation and a final task that performs Sunday maintenance (OPTIMIZE and VACUUM, 09_maintenance.py). Run the GenAI notebook on demand.
 # MAGIC 
 # MAGIC Start the separate Lakeflow pipeline directly with `databricks bundle run -t free retail_ai_realtime_pipeline`.
 
@@ -27,7 +27,7 @@
 # DBTITLE 1,DAB Deployment Guide - Recommendations
 # MAGIC %md
 # MAGIC ## Existing pipeline
-# MAGIC If you already created a Lakeflow pipeline and want the bundle to manage that same resource instead of creating a second one, use Databricks bundle resource binding after deployment/generation. Keep only one active realtime pipeline path at a time to avoid two consumers writing competing demo outputs.
+# MAGIC If you already created a Lakeflow pipeline and want the bundle to manage that same resource instead of creating a second one, use Databricks bundle resource binding after deployment/generation. The scheduled AvailableNow path and the manual Lakeflow path read the same landing folder and write separate tables.
 # MAGIC 
 # MAGIC ## Recommended submission/demo
 # MAGIC Use the DAB-managed E2E job for repeatability. Show `RESULTS_DASHBOARD`, `AGENT_CHAT`, MLflow runs, data-quality results, the Lakeflow pipeline graph, and `07_runtime_validation` as evidence that the pieces connect end to end.
