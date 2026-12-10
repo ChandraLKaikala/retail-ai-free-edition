@@ -1483,3 +1483,24 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+def test_weekly_release_receipt_requires_unique_valid_payload():
+    import ast
+    import json
+    from types import SimpleNamespace
+    import pytest
+    source = read_notebook("04_ml_training.py")
+    fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_week_payload")
+    scope = {"json": json}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<weekly-receipt>", "exec"), scope)
+    check = scope["verified_week_payload"]
+    assert check(SimpleNamespace(copies=1, payload='{"release":"fixture"}')) == {"release": "fixture"}
+    for row in (None, SimpleNamespace(copies=0, payload=None),
+                SimpleNamespace(copies=2, payload='{"release":"fixture"}'),
+                SimpleNamespace(copies=1, payload='null'),
+                SimpleNamespace(copies=1, payload='[]'),
+                SimpleNamespace(copies=1, payload='{')):
+        with pytest.raises(RuntimeError):
+            check(row)
+    assert "GROUP BY release_week ORDER BY release_week DESC LIMIT 2" in source
+    assert source.count("verified_week_payload(row)") >= 2

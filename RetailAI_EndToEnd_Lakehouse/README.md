@@ -422,3 +422,5 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+Weekly model release lookup aggregates receipt cardinality for the latest two distinct weeks. Duplicate or malformed weekly receipts fail closed instead of selecting an arbitrary model; the post-commit readback also requires one valid receipt. Review conflicting release history before resuming. No release table is rewritten or deleted by this validation.

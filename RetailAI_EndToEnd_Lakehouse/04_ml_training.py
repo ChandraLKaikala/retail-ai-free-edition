@@ -332,10 +332,24 @@ as_of = bounds.score_through
 if as_of is None:
     raise ValueError("No uninterrupted 90-day interval for scoring")
 week = started.date() - timedelta(days=started.weekday())
-release_rows = spark.sql(f"""SELECT release_week,payload FROM {ML}.verified_releases
-  WHERE release_week<=:week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
-current = next((json.loads(r.payload) for r in release_rows if r.release_week==week),None)
-previous = next((json.loads(r.payload) for r in release_rows if r.release_week<week),None)
+def verified_week_payload(row):
+    """A release week must identify exactly one immutable receipt."""
+    if row is None or row.copies != 1 or not isinstance(row.payload, str):
+        raise RuntimeError("Missing or ambiguous weekly release receipt")
+    try:
+        payload = json.loads(row.payload)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Malformed weekly release receipt") from exc
+    if not isinstance(payload, dict) or not payload:
+        raise RuntimeError("Malformed weekly release receipt")
+    return payload
+
+
+release_rows = spark.sql(f"""SELECT release_week,count(*) AS copies,max(payload) AS payload
+  FROM {ML}.verified_releases WHERE release_week<=:week
+  GROUP BY release_week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
+current = next((verified_week_payload(r) for r in release_rows if r.release_week==week),None)
+previous = next((verified_week_payload(r) for r in release_rows if r.release_week<week),None)
 
 def get_or_train():
     if current is not None:
@@ -354,8 +368,9 @@ def get_or_train():
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
         WHEN NOT MATCHED THEN INSERT (release_week,payload,published_at) VALUES(s.release_week,s.payload,current_timestamp())""",
         args={"week": week, "payload": json.dumps(candidate)})
-    row = spark.sql(f"SELECT payload FROM {ML}.verified_releases WHERE release_week=:week",args={"week":week}).first()
-    return json.loads(row.payload)
+    row = spark.sql(f"""SELECT count(*) AS copies,max(payload) AS payload
+        FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
+    return verified_week_payload(row)
 
 def select_release(select_current, previous, loader):
     try:
