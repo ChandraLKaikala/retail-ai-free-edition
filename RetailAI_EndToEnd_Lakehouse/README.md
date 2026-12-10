@@ -348,3 +348,21 @@ On December 10, 2026 a bounded warehouse smoke test injected a failed overwrite 
 Run the existing ML notebook with `run_mode=evaluate_only` and its pinned serverless environment to measure a new candidate without changing scores or the registered release. The training input uses the latest completed curation publication and pins a Delta version for orders and customers. Each of four chronological windows contains at most 4,000 customers. The evaluation freezes the prevalence/incumbent gate decision before measuring the final window, including unsuccessful candidates. The notebook returns the MLflow run ID and the artifact path `evaluation/report.json` containing sample sizes, cutoff dates, source versions, gate decision, final confusion counts, Brier score, and activity-cohort metrics. Cohorts with a single realized class include their size and prevalence. The production job keeps its verified weekly model when the promotion gate rejects a candidate.
 
 Run `python scripts/review_ml_retention.py --warehouse-id <id>` to review mature sample cohorts older than one year and failed registrations older than 90 days. The read-only inventory excludes model runs referenced by releases, scores or monitoring history, and keeps pending artifacts out of the review list. The December 10 workspace inventory returned zero eligible cohorts and zero unreferenced failed registrations.
+
+#### December 10, 2026 evaluation
+
+The candidate was rejected. On the October 11 promotion window, its F1 was 0.3164 compared with 0.8870 for incumbent churn v15. Its average precision was 0.8794, just above the 0.8788 prevalence baseline and below the incumbent's 0.9028. Both candidate metrics fell more than the configured 0.02 below the incumbent. This was an evaluation-only invocation. [Databricks run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/1040365836910339)
+
+Each of the August 12 training, September 11 validation, October 11 gate and November 10 final windows contained 4,000 synthetic customers. The candidate detected 655 of 3,501 positive final-window outcomes. It missed 2,846, with 96 false positives and 403 true negatives. Final precision was 0.8722, recall 0.1871, F1 0.3081, balanced accuracy 0.4974 and Brier score 0.2453. Customer activity cohorts showed why the aggregate precision alone is misleading.
+
+| Orders in the preceding 90 days | Customers | Positive outcomes | Detected positives | F1 |
+|---|---:|---:|---:|---:|
+| None | 2,783 | 2,433 | 0 | 0.0000 |
+| 1–3 | 1,216 | 1,067 | 654 | 0.7199 |
+| More than 3 | 1 | 1 | 1 | Withheld for a single observed class |
+
+These figures describe synthetic order inactivity. The frequent-order cohort had only one observation. The MLflow artifact records the exact input versions (orders 78 and customers 76), four cutoff dates, full gate and final metrics, and cohort sizes. [MLflow report under Artifacts → evaluation/report.json](https://dbc-11dcf304-ed66.cloud.databricks.com/ml/experiments/4216759642511647/runs/eac6bef8e5554eaf98d60d2c6b775b3c)
+
+On the data-engineering path, isolated Spark/Delta fault tests recovered after Silver and Gold failures, removed the previous Gold key and preserved unique Bronze rows. A four-row streaming fixture accepted one row and quarantined three across two reasons, including a corrupt file. Its replay preserved the counts. In the live workspace, 7,500 shared unambiguous orders reconciled with zero differences. [Read-only maintenance verification](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/227058143224643)
+
+The subsequent eight-task production job succeeded on the same deployment. The approved release reused churn v15 and segmentation v14 to score 10,000 distinct customers in generation `4042d5ac89004ce8be9320cd6e2e2d69`. The dashboard returned that same generation and zero days of source lag. All 1,000 monitored outcomes still awaited the full 30-day window. [Production run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/811838708955398/runs/748851279773939) · [GitHub deployment](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48500559130)
