@@ -430,3 +430,5 @@ Reviewed business-date quality checks now count missing, unparseable and future 
 Failure samples are optional. When a diagnostic query fails, the quality report retains the rule status and violation count and logs the unavailable sample.
 
 The daily quality-rule migration updates legacy SQL only when the rule ID, dataset, field, and previous SQL match the reviewed definition. Modified metadata needs explicit review.
+
+For a short review of the pipeline and monitoring, see the [demo walkthrough](../docs/DEMO_WALKTHROUGH.md).

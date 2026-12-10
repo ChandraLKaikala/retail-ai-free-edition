@@ -1,0 +1,8 @@
+# Retail AI demo walkthrough
+
+1. Open **Jobs & Pipelines → retail_ai_e2e_job**. Follow Bronze ingestion, Silver/Gold, quality, ML, AvailableNow streaming, runtime validation and maintenance. Inspect the latest successful run before describing its output. The managed Lakeflow pipeline is a separate optional demonstration.
+2. Open the [Retail Gold dashboard definition](../dashboards/retail_gold_explorer.lvdash.json). Show current sales and customer metrics, then [forecast and cohort monitoring](FORECAST_AND_COHORT_PANELS.md). Blank delayed outcomes indicate the scoring cohort has not matured.
+3. Open the [Retail App](../extensions/app/README.md) and show read-only metrics and keyboard chat if the existing App is running. Otherwise use the source and recorded test evidence. The optional agent notebook has its own reviewed citations and evaluation outputs.
+4. Explain the release paths. [Bundle deployment](DATABRICKS_CI_CD.md) updates the existing job and pipeline without running either. The App is an explicit opt-in. Use the existing dashboard definition for a separate import/publish flow with the approved warehouse and viewer grants. A suggested Genie definition needs independent space setup and validation.
+
+The project uses synthetic transactions and model outcomes. Deployment, execution, App activation, dashboard publishing, and matured model outcomes have separate evidence.
