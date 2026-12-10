@@ -104,9 +104,16 @@ def authorized_query(rule, reviewed):
 
 
 def evaluate_quality(total, failed, threshold):
-    if total <= 0:
-        return 100.0, "FAIL"
-    if failed is None or failed < 0 or failed > total:
+    from decimal import Decimal
+    import math
+
+    if not math.isfinite(float(threshold)) or not 0 <= float(threshold) <= 100:
+        raise ValueError("Quality threshold must be finite and between 0 and 100.")
+    if type(total) is not int or total < 0 or type(failed) is not int or not 0 <= failed <= total:
         raise ValueError("Quality violation count is outside the dataset size.")
+    if total == 0:
+        return 100.0, "FAIL"
+    # Decide using exact decimal cross-multiplication, then round only for display.
+    allowed = Decimal(str(threshold)) * total
     percentage = round(failed * 100.0 / total, 4)
-    return percentage, "PASS" if percentage <= threshold else "FAIL"
+    return percentage, "PASS" if Decimal(failed) * 100 <= allowed else "FAIL"

@@ -117,6 +117,8 @@ The Gold layer produces business-facing datasets such as customer and product an
 
 ### Data Quality
 
+Quality thresholds must be finite percentages between 0 and 100. The gate compares unrounded violation proportions (including zero-tolerance rules); display rounding cannot turn a genuine failure into a pass.
+
 `00_setup.py` defines a metadata-driven quality-rule table covering checks such as:
 
 - uniqueness and completeness

@@ -910,6 +910,19 @@ def test_scoring_publish_failures_keep_previous_generation():
 
 
 
+def test_quality_gate_does_not_round_away_real_failures():
+    import runpy
+    gate = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["evaluate_quality"]
+    assert gate(10_000_000, 1, 0.0) == (0.0, "FAIL")
+    assert gate(10, 1, 10) == (10.0, "PASS")
+    for threshold in (float("nan"), float("inf"), -1, 101):
+        with pytest.raises(ValueError, match="threshold"):
+            gate(10, 0, threshold)
+    for total, failed in ((-1, 0), (10, None), (10, 11), (10, 0.1)):
+        with pytest.raises(ValueError, match="violation count"):
+            gate(total, failed, 0)
+
+
 def test_reviewed_quality_queries_and_empty_dataset_gate():
     import runpy
     from types import SimpleNamespace
