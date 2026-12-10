@@ -3,12 +3,12 @@
 `databricks.yml` defines bundle targets and includes the resource YAML in
 `resources/`. Job tasks and Lakeflow source paths are versioned with their
 notebooks. GitHub Actions runs the repository tests on pull requests and on
-`main`. With deployment enabled, a successful `main` run validates the bundle,
-plans the changes, applies that exact plan, and deploys a snapshot to the
+`main`. An explicit dispatch on `main`, or a push to `main` with automatic deployment
+enabled, validates the bundle, applies the reviewed plan, and deploys a snapshot to the
 existing `retail-ai-platform` app. The workflow starts the app if necessary.
 Deploying job and pipeline definitions does not trigger either resource.
 
-The [workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. The required GitHub deployment environment was absent when checked, and the integration received HTTP 403 on the Actions variable lookup. Until a repository administrator configures the environment and enables the deployment job, validating in GitHub Actions does not update the live Workspace.
+The [workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. At that point the environment was absent. A successful validation job alone does not update the live workspace.
 
 ## One-time setup
 
@@ -20,12 +20,12 @@ The [workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retai
    and schema, pipeline settings, and job schedules. Bind only resources that
    are not already managed under the intended target and workspace root.
 3. In GitHub, create the `databricks-free` environment and restrict deployments
-   to `main`. Set environment variable `DATABRICKS_HOST` to the workspace URL
+   to `main`. Set environment secret `DATABRICKS_HOST` to the workspace URL
    and environment secret `DATABRICKS_TOKEN` to a Databricks personal access
-   token for the deployment identity. Keep the token in GitHub Secrets.
-4. Set repository Actions variable `DATABRICKS_DEPLOY_ENABLED` to `true`. Run
-   the repository checks workflow manually on `main` to verify the first
-   deployment. Future merges deploy automatically after the tests pass.
+   token for the deployment identity.
+4. Dispatch the repository checks workflow on `main` to deploy after
+   validation. Set repository Actions variable `DATABRICKS_DEPLOY_ENABLED` to
+   `true` only if pushes to `main` should also deploy automatically.
 
 ## Plan and recovery
 
@@ -35,7 +35,8 @@ delete or replace a resource. Keep resource keys stable. To inspect a stopped
 deployment, use `databricks bundle plan` with the same target and identity. To
 roll back a YAML or notebook change, revert its Git commit on `main` and
 inspect the resulting plan. To keep CI changes from affecting the workspace
-during maintenance, disable the repository deployment variable.
+during maintenance, disable the repository deployment variable and avoid
+manual workflow dispatches.
 
 The bundle deploys source files to its own workspace root. Databricks Git
 folders are independent checkouts. A jobs/pipelines deployment does not pull
