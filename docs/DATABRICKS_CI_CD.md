@@ -40,7 +40,9 @@ streaming and caching calls, DBFS root dependencies, retention safety
 bypasses, and additional SQL warehouse creation. Reported driver collections
 and cross joins need a code review of their actual input bounds. An
 authenticated preview checks environment dependencies, protected resource
-bindings, and live bundle plan actions using the deployed target.
+bindings, and live bundle plan actions using the deployed target. The workflow
+summary records the exact commit, bundle target, operation, and completion
+time.
 
 ## Plan and recovery
 

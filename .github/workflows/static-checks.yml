@@ -94,6 +94,15 @@ jobs:
             env -u GH_TOKEN python .github/databricks_release_check.py "$@"
           }
 
+          write_release_summary() {
+            {
+              printf '## Databricks %s\n\n' "$operation"
+              printf -- '- Commit `%s`\n' "$GITHUB_SHA"
+              printf -- '- Bundle target `%s`\n' "$BUNDLE_TARGET"
+              printf -- '- Completed at `%s`\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
           check_main_head
           release_check auth
           release_dir=$(mktemp -d "$RUNNER_TEMP/databricks-release.XXXXXX")
@@ -107,6 +116,7 @@ jobs:
             python .github/databricks_release_check.py plan "$config_path" "$plan_path"
           if [[ "$operation" == plan ]]; then
             echo "Plan checks passed. Preview completed."
+            write_release_summary
             exit 0
           fi
 
@@ -129,3 +139,4 @@ jobs:
             --source-code-path "$app_source/extensions/app" --timeout 5m -o json |
             json_read -c 'import json,sys; print(json.load(sys.stdin)["deployment_id"])')
           release_check app "$summary_path" "$app_deployment"
+          write_release_summary
