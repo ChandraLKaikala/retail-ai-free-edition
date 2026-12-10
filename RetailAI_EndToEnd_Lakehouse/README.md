@@ -162,6 +162,8 @@ This approach provides a repeatable streaming demonstration without requiring an
 
 ### Lakeflow Pipeline
 
+Lakeflow applies the same event-field validity rules as the scheduled AvailableNow stream. It drops blank event or order IDs, unsupported channels, nonfinite amounts, negative tax, and records with missing status or source.
+
 `06B_lakeflow_pipeline_source.py` defines the managed Lakeflow implementation:
 
 - Auto Loader ingestion
