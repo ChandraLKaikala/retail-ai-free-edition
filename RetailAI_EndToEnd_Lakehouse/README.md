@@ -422,3 +422,5 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+Reviewed business-date quality checks now count missing, unparseable and future required registration, order, shipment and return dates as violations. Missing actual delivery remains valid for an undelivered shipment. The setup migration updates only the exact prior reviewed SQL expression; operator-customized expressions are not overwritten. Date-rule behavior has offline contract coverage and still requires serverless acceptance.

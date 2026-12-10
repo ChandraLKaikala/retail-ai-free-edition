@@ -1463,3 +1463,30 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+def test_required_business_date_rules_do_not_ignore_missing_or_invalid_dates():
+    import re
+    import runpy
+    import sqlite3
+    policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+    rules = {row[0]: row[8] for row in policy["reviewed_rules"]("workspace")}
+    previous = policy["previous_rules"]("workspace")
+    def local_sql(rule):
+        sql = rules[rule].replace("workspace.retail_bronze.", "").replace("current_date()", "'2026-12-10'")
+        return re.sub(r"try_cast\(([^()]+) AS DATE\)", r"date(\1)", sql)
+    with sqlite3.connect(":memory:") as db:
+        for rule, table, column in (("QR004", "customers", "registration_date"),
+                                     ("QR007", "orders", "order_date")):
+            db.execute(f"CREATE TABLE {table} ({column} TEXT)")
+            db.executemany(f"INSERT INTO {table} VALUES (?)",
+                           [(None,), ("not-a-date",), ("2026-12-11",), ("2026-12-10",)])
+            assert db.execute(local_sql(rule)).fetchone()[0] == 3
+        db.execute("CREATE TABLE shipments(ship_date TEXT, actual_delivery TEXT)")
+        db.executemany("INSERT INTO shipments VALUES (?,?)", [
+            (None, None), ("2026-12-11", None), ("2026-12-09", None),
+            ("2026-12-09", "bad"), ("2026-12-09", "2026-12-08"),
+            ("2026-12-09", "2026-12-10")])
+        assert db.execute(local_sql("QR035")).fetchone()[0] == 4
+    for rule in ("QR004", "QR007", "QR035", "QR036"):
+        assert "try_cast" in rules[rule] and "IS NULL" in rules[rule]
+        assert previous[rule] != rules[rule]
