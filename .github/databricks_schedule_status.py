@@ -1,0 +1,131 @@
+"""Inspect a bounded window of scheduled runs without starting any workloads."""
+
+from datetime import datetime, time, timedelta, timezone
+import json
+import re
+import subprocess
+import sys
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from databricks_release_check import PROTECTED_RESOURCES, databricks_get
+
+
+DAILY_CRON = re.compile(r"0 (\d{1,2}) (\d{1,2}) \* \* \?")
+ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEUED", "BLOCKED"}
+HISTORY_LIMIT = 25
+GRACE = timedelta(hours=2)
+
+
+def latest_daily_tick(schedule, now):
+    match = DAILY_CRON.fullmatch(schedule.get("quartz_cron_expression", ""))
+    if not match:
+        return None
+    try:
+        clock = time(int(match[2]), int(match[1]))
+        zone = ZoneInfo(schedule["timezone_id"])
+    except (ValueError, KeyError, ZoneInfoNotFoundError):
+        return None
+
+    day = now.astimezone(zone).date()
+    tick = datetime.combine(day, clock, zone)
+    if tick.astimezone(timezone.utc) > now:
+        tick = datetime.combine(day - timedelta(days=1), clock, zone)
+    if tick.utcoffset() != tick.replace(fold=1).utcoffset():
+        return None
+    return tick.astimezone(timezone.utc)
+
+
+def start_time(run):
+    return datetime.fromtimestamp(run["start_time"] / 1000, tz=timezone.utc)
+
+
+def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
+    """Classify an observed daily slot and retain prior scheduled failure evidence."""
+    scheduled = sorted(
+        (run for run in runs if run.get("trigger") == "PERIODIC"),
+        key=start_time,
+        reverse=True,
+    )
+    failed = [
+        run for run in scheduled
+        if run.get("state", {}).get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+        and run.get("state", {}).get("result_state") != "SUCCESS"
+    ]
+    successful = (run for run in runs if run.get("state", {}).get("result_state") == "SUCCESS")
+    snapshot = {
+        "latest": scheduled[0] if scheduled else None,
+        "latest_success": max(successful, key=start_time, default=None),
+        "last_failure": failed[0] if failed else None,
+    }
+    if schedule.get("pause_status") == "PAUSED":
+        return {"status": "PAUSED", **snapshot}
+    tick = latest_daily_tick(schedule, now)
+    if schedule.get("pause_status") != "UNPAUSED" or tick is None:
+        return {"status": "SCHEDULE_NOT_EVALUATED", **snapshot}
+
+    snapshot["expected"] = tick
+    if scheduled and start_time(scheduled[0]) >= tick:
+        result = scheduled[0]["state"]
+        if result.get("life_cycle_state") in ACTIVE_STATES:
+            status = "IN_PROGRESS"
+        elif result.get("result_state") == "SUCCESS":
+            status = (
+                "LATER_SCHEDULED_SUCCESS"
+                if failed and start_time(failed[0]) >= tick
+                else "SUCCEEDED"
+            )
+        elif result.get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}:
+            status = "UNSUCCESSFUL"
+        else:
+            status = "RUN_STATE_NOT_EVALUATED"
+        return {"status": status, **snapshot}
+
+    if len(runs) >= history_limit and min(map(start_time, runs)) > tick:
+        return {"status": "HISTORY_LIMIT_REACHED", **snapshot}
+    status = "AWAITING_SCHEDULED_RUN" if now - tick <= GRACE else "NO_SCHEDULED_RUN_OBSERVED"
+    return {"status": status, **snapshot}
+
+
+def recent_runs(job_id, now):
+    start = int((now - timedelta(days=8)).timestamp() * 1000)
+    try:
+        call = subprocess.run(
+            ["databricks", "jobs", "list-runs", "--job-id", job_id, "--limit",
+             str(HISTORY_LIMIT), "--start-time-from", str(start), "-o", "json"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        data = json.loads(call.stdout)
+        if not isinstance(data, list):
+            sys.exit("Unexpected Databricks Jobs history response.")
+        return data
+    except (OSError, ValueError, subprocess.SubprocessError):
+        sys.exit(f"Could not read the bounded run history for job {job_id}.")
+
+
+def main():
+    now = datetime.now(timezone.utc)
+    for resource, (_, job_id) in PROTECTED_RESOURCES.items():
+        if not resource.startswith("jobs."):
+            continue
+        settings = databricks_get("jobs", job_id)["settings"]
+        status = summarize(settings.get("schedule", {}), recent_runs(job_id, now), now)
+        print(f"\n{resource} ({job_id}) **{status['status']}**")
+        if status.get("expected"):
+            print(f"- Expected daily slot at {status['expected'].isoformat()}")
+        for label, key in (("Latest observed scheduled run", "latest"), ("Latest observed scheduled failure", "last_failure")):
+            run = status[key]
+            if run:
+                print(f"- {label} {run['run_id']} at {start_time(run).isoformat()}")
+        success = status["latest_success"]
+        if success:
+            duration = success.get("run_duration")
+            elapsed = f" ({duration / 1000:.1f} seconds)" if isinstance(duration, int) else ""
+            print(f"- Latest observed successful run {success['run_id']} at "
+                  f"{start_time(success).isoformat()} ({success.get('trigger', 'unknown trigger')}){elapsed}")
+
+
+if __name__ == "__main__":
+    main()

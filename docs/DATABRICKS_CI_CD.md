@@ -74,6 +74,21 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+## Read the scheduled run status
+
+On `main`, run the workflow with `operation=status` to inspect scheduled
+job history with read-only Jobs API requests and skips the release test suite. The workflow
+uses a separate
+concurrency group and remains available while deployments are locked. It
+checks the latest supported daily slot in the schedule’s configured time zone,
+allows two hours for delay, and reports a bounded window of up to 25 runs over
+eight days. The report keeps manual successes distinct from periodic runs and
+retains the last observed periodic failure after later successes. A paused
+schedule reports its configured state.
+
+This check reports scheduling activity. The project’s data quality checks
+verify whether the published data is current.
+
 ## Plan and recovery
 
 Run the workflow on `main` with **operation** set to `plan` for an
