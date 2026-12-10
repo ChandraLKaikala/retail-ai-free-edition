@@ -61,15 +61,12 @@ print("Initializing GenAI & Agentic AI System...\n")
 # notebook metadata is unavailable, execute the checks without caching a result.
 import hashlib
 import json
-from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.workspace import ExportFormat
-
+dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
 run_signature = None
 try:
-    path = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
-    code = WorkspaceClient().workspace.export(path, format=ExportFormat.SOURCE).content
-    if not code:
-        raise ValueError("Empty notebook export")
+    code = dbutils.widgets.get("deployed_source_revision").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", code):
+        raise ValueError("Missing reviewed source revision; evaluation cache disabled")
     input_tables = ("retail_bronze.knowledge_documents","retail_silver.fact_orders","retail_silver.dim_customers",
                     "retail_ml.churn_predictions",
                     "retail_quality.quality_results","retail_gold.data_quality_kpi")
@@ -105,6 +102,26 @@ if cached_signature:
     cached = spark.sql(f"SELECT signature FROM {CAT}.retail_genai.evaluation_manifest ORDER BY completed_at DESC LIMIT 1").take(1)
     if cached and cached[0].signature == cached_signature:
         dbutils.notebook.exit("Evaluation inputs and output versions unchanged")
+# Reject ambiguous document identity and empty/oversized content before replacing
+# either public index table. The character limit bounds the 3-digit chunk key.
+documents = spark.sql(f"""
+WITH document_checks AS (
+    SELECT doc_id, COUNT(*) AS copies, SUM(length(content)) AS characters,
+           COUNT_IF(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
+                    OR length(content) > 499000) AS invalid_content
+    FROM {CAT}.retail_bronze.knowledge_documents
+    WHERE status='Active'
+    GROUP BY doc_id
+)
+SELECT COUNT(*) AS document_count, SUM(characters) AS corpus_characters,
+       COUNT_IF(doc_id IS NULL OR length(trim(doc_id)) = 0 OR copies <> 1 OR invalid_content > 0) AS invalid
+FROM document_checks
+""").first()
+if not documents.document_count or documents.invalid:
+    raise ValueError("Active knowledge documents are missing or have invalid identity or content")
+if (documents.document_count > 1000 or documents.corpus_characters is None
+        or documents.corpus_characters > 10_000_000):
+    raise ValueError("Active knowledge corpus exceeds the reviewed indexing budget")
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents AS
 SELECT doc_id AS document_id, title, doc_type AS document_type, topic,
@@ -125,7 +142,7 @@ spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.document_chunks AS
 WITH docs AS (
   SELECT document_id, title, document_type, topic,
-         split(content, '\\s+') AS words
+         split(trim(regexp_replace(content, '[[:space:]]+', ' ')), ' ') AS words
   FROM {CAT}.retail_genai.knowledge_documents
 ),
 numbered AS (

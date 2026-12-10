@@ -1,6 +1,10 @@
 """Public projections of one canonical Retail score snapshot."""
 
+import re
+
 def output_queries(scores):
+    if not isinstance(scores, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}", scores):
+        raise ValueError("Invalid score source identifier")
     return {
         "customer_segments": f"""SELECT customer_id,cluster AS segment_id,segment_label,
              segmentation_version,model_run_id,scored_at,scoring_run_id FROM {scores}""",
@@ -21,8 +25,13 @@ def output_queries(scores):
 
 
 def pin_score_views(spark, catalog):
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
+        raise ValueError("Invalid score catalog")
     source = f"{catalog}.retail_ml.churn_predictions"
-    version = int(spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first().version)
+    history = spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first()
+    version = getattr(history, "version", None)
+    if type(version) is not int or version < 0:
+        raise ValueError("Missing or invalid Delta score version")
     spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_churn_predictions AS SELECT * FROM {source} VERSION AS OF {version}")
     for name, query in output_queries("pinned_churn_predictions").items():
         spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_{name} AS {query}")

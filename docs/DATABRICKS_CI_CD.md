@@ -150,3 +150,23 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+### Screenshot runtime safeguards
+
+The experimental dev target defaults to the separate pre-provisioned retail_demo_dev catalog; the adopted free target stays unchanged. Required UTC configuration is verified before schema writes and optional setting failures are reported. Initial financial collection is bounded and reconciled; one payable map replaces three maps. Historical catch-up returns only the bounded next dates via SQL. Agent evaluations cache only when an explicit reviewed deployed SHA-256 is supplied; absent identity disables caching. Active corpus bounds are 1,000 documents and 10 million characters. The scheduled business date uses UTC job start date in both ingestion and streaming. Live acceptance and stronger override protection remain necessary; no new catalog was created by this change.
+
+Registry registration recovery now enumerates all pages before deciding whether to register, with 100 pages of 100 versions, duplicate identity and token checks. Missing streaming dates are filtered against Spark-side landing metadata before collecting seven dates. Manual landing checks one file, rather than collecting the entire directory on the driver. Recovery still scans directory metadata in Spark; replacing that scan with an authoritative durable landing index is open. Live behavior for empty landing directories, file-not-found errors, and the deployed MLflow client requires isolated acceptance.
+
+Optional App deployment now requires a manual workflow dispatch with deploy_app=true, after the same validated core bundle release. Automatic core deployments no longer start or deploy the App. This is an opt-in phase, not an independently authorized App-only workflow. Manual maintenance SQL is parameterized with the target catalog and is inspection-only; the existing notebook retains the explicit recovery/retention gate. A winter/summer schedule contract verifies the UTC next-day business-date convention. The optional Lakeflow pipeline should remain idle while Careflow's pipeline is active; check the existing pipeline and job inventory before a manual update. No automatic cross-project lock or live resource concurrency test is claimed. Historical logical retention requires a separately reviewed recovery and reader-pinning policy; do not delete data to reduce quota.
+
+### Release evidence validation
+
+Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
+
+Only reviewed action families pinned to immutable commits can access their declared workflow roles, and the protected shell step remains the only consumer of Databricks secret expressions. Static compatibility tests also inspect literal interpolated SQL and reject dynamic or sub-seven-day VACUUM retention and unsupported Spark/GPU APIs.
+
+### Production evidence checks
+
+Historical curation reuses a certificate only when its manifest contains one completed receipt with a valid business date and ordered completion timestamps. Publication checks for exactly one manifest row per fenced candidate batch before and after promotion. It rejects malformed table identifiers, unsupported control states, invalid batch dates, and malformed readback counts.
+
+Weekly model release selection requires one verified receipt per week. Model promotion requires finite, in-range incumbent comparison metrics when an incumbent is available. Maintenance validates checkpoint JSON and receipt identities against the configured landing subtree and caps inspection at 100,000 receipts. These checks preserve the existing checkpoint and serving resources.

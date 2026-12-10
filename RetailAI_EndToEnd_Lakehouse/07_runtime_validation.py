@@ -61,7 +61,12 @@ queries=[
 ("ml_missing_customers",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_ml.churn_predictions m ON s.customer_id=m.customer_id",0),
 ("ml_unexpected_customers",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions m LEFT ANTI JOIN {CAT}.retail_silver.dim_customers s ON m.customer_id=s.customer_id",0),
 ("null_churn_predictions",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions WHERE churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1",0),
-("forecast_negative_units",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE predicted_units < 0",0)]
+("forecast_negative_units",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE predicted_units IS NULL OR predicted_units < 0",0),
+("forecast_empty",f"SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM {CAT}.retail_ml.demand_forecast",0),
+("forecast_duplicate_products",f"SELECT COUNT(*)-COUNT(DISTINCT product_id) FROM {CAT}.retail_ml.demand_forecast",0),
+("forecast_missing_products",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_products p LEFT ANTI JOIN {CAT}.retail_ml.demand_forecast f ON p.product_id=f.product_id",0),
+("forecast_unexpected_products",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast f LEFT ANTI JOIN {CAT}.retail_silver.dim_products p ON p.product_id=f.product_id",0),
+("forecast_invalid_evaluation",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE forecast_period IS NULL OR forecast_period <> 'next_30d' OR backtest_days IS NULL OR backtest_days <> 21 OR holdout_days IS NULL OR holdout_days <> 7 OR backtest_mae IS NULL OR isnan(backtest_mae) OR backtest_mae < 0 OR backtest_mae >= double('Infinity') OR forecast_method IS NULL OR forecast_method NOT IN ('8_week_mean','8_week_weekday_mean','last_week_repeat')",0)]
 for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)
@@ -105,12 +110,13 @@ dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
 workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     invocation = spark.sql(f"""
-    SELECT invocation_id FROM {CAT}.retail_monitoring.stream_executions
-    WHERE workflow_run_id = :id AND status = 'SUCCEEDED'
-    ORDER BY finished_at DESC LIMIT 1
+    SELECT invocation_id, status FROM {CAT}.retail_monitoring.stream_executions
+    WHERE workflow_run_id = :id
+    ORDER BY coalesce(started_at, finished_at) DESC NULLS LAST, invocation_id DESC LIMIT 1
     """, args={"id": workflow_id}).first()
+    completed = bool(invocation and invocation.invocation_id and invocation.status == "SUCCEEDED")
     add("current_available_now_invocation", "streaming",
-        "PASS" if invocation else "FAIL", bool(invocation), True)
+        "PASS" if completed else "FAIL", completed, True)
 
 if validate_optional:
     for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
