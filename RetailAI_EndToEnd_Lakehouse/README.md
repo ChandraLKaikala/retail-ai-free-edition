@@ -57,6 +57,8 @@ This folder contains 13 Databricks Python notebook source files plus this README
 
 ## Incremental ingestion
 
+Daily receipts must have a valid business date, a matching `daily_YYYYMMDD` ID and a recognized processing status. Catch-up rejects conflicting or incomplete cutover receipts before recovering batches.
+
 Curation control rows now include the candidate transformation version in their readback identity. Invalid control states or duplicate batch membership block acceptance; the initial and final readbacks must match the requested candidate rather than only its publication ID.
 
 A fresh catalog initializes deterministic history through September 21, 2026. The bundle adopts existing Bronze tables in place after verifying nonempty unique keys in all 15 inputs and contiguous, valid observed order dates. For existing daily manifests, the first recorded daily date establishes the automatic catch-up start. For a new deployment, catch-up starts after the historical snapshot. Scheduled runs recover up to seven oldest missing or interrupted UTC business dates per run. Explicit manual dates process a single batch. Each date adds 30 synthetic orders, 30 matching items, and 30 payments.
