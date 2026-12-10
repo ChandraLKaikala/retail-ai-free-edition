@@ -29,6 +29,10 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
 
 ## Free Edition and release checks
 
+The installer retries transient download errors at most twice using the official
+Databricks CLI release and a bounded time budget. The same pinned checksum
+must pass before extraction. A checksum mismatch stops installation.
+
 The workflow checks reachable Git history and the checkout for credentials
 with a checksum-pinned scanner. The deployment also verifies the
 Databricks CLI release checksum before it receives workspace credentials. Credential values, findings, and reports
@@ -176,6 +180,8 @@ Weekly model release selection requires one verified receipt per week. Model pro
 Schedule reporting accepts only history for the requested job. A run counts as
 successful after Databricks reports both termination and success.
 
-The installer retries transient download errors at most twice using the official
-Databricks CLI release and a bounded time budget. The same pinned checksum
-must pass before extraction. A checksum mismatch stops installation.
+The read-only status report shows the latest successful scheduled run separately
+from successful runs across all triggers, so a manual run cannot establish fresh
+scheduled output. If two periodic runs for the latest slot have the same start
+time, the report retains observed success and failure IDs and marks the slot's
+ordering as ambiguous. Dataset freshness is a separate check.

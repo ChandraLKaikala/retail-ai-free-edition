@@ -48,6 +48,25 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertEqual(recovered["status"], "LATER_SCHEDULED_SUCCESS")
         self.assertEqual(recovered["last_failure"]["run_id"], 100)
 
+    def test_manual_success_cannot_replace_latest_scheduled_success(self):
+        scheduled = fake_run(70, self.tick - timedelta(days=1))
+        manual = fake_run(71, self.tick + timedelta(minutes=20), trigger="ONE_TIME")
+        snapshot = summarize(self.schedule, [manual, scheduled], self.now)
+        self.assertEqual(snapshot["status"], "NO_SCHEDULED_RUN_OBSERVED")
+        self.assertEqual(snapshot["latest_success"]["run_id"], 71)
+        self.assertEqual(snapshot["latest_scheduled_success"]["run_id"], 70)
+        manual_only = summarize(self.schedule, [manual], self.now)
+        self.assertIsNone(manual_only["latest_scheduled_success"])
+
+    def test_tied_periodic_start_times_do_not_invent_recovery_order(self):
+        fail = fake_run(100, self.tick, result="FAILED")
+        success = fake_run(101, self.tick)
+        for runs in ([fail, success], [success, fail]):
+            snapshot = summarize(self.schedule, runs, self.now)
+            self.assertEqual(snapshot["status"], "SCHEDULED_ORDER_AMBIGUOUS")
+            self.assertEqual(snapshot["last_failure"]["run_id"], 100)
+            self.assertEqual(snapshot["latest_scheduled_success"]["run_id"], 101)
+
     def test_active_periodic_run_and_history_limit(self):
         active = fake_run(21, self.tick, state="RUNNING", result=None)
         self.assertEqual(summarize(self.schedule, [active], self.now)["status"], "IN_PROGRESS")
