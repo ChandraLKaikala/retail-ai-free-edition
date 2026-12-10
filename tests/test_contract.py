@@ -1186,3 +1186,27 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
+
+def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
+    import runpy
+    from types import SimpleNamespace
+    query = runpy.run_path(str(ROOT / "scripts/review_ml_retention.py"))["read_inventory"]
+    now = [0]
+    cancelled = []
+    pending = SimpleNamespace(statement_id="fixture", status=SimpleNamespace(state="RUNNING"))
+    service = SimpleNamespace(execute_statement=lambda **kw: pending,
+                              get_statement=lambda _: pending,
+                              cancel_execution=cancelled.append)
+    def pause(seconds):
+        now[0] += seconds
+    with pytest.raises(TimeoutError):
+        query(service, "warehouse", "SELECT 1", clock=lambda: now[0], pause=pause)
+    assert cancelled == ["fixture"]
+    response = SimpleNamespace(statement_id="fixture", status=SimpleNamespace(state="SUCCEEDED"),
+                               manifest=SimpleNamespace(truncated=False),
+                               result=SimpleNamespace(next_chunk_index=1, data_array=[["x"]]))
+    service.execute_statement = lambda **kw: response
+    with pytest.raises(RuntimeError, match="incomplete"):
+        query(service, "warehouse", "SELECT 1")
+    response.result.next_chunk_index = None
+    assert query(service, "warehouse", "SELECT 1") == [["x"]]
