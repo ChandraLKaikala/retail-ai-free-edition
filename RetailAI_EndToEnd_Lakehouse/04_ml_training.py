@@ -269,9 +269,23 @@ def train_release(as_of, previous, report_only=False):
     try:
         validate_candidate(gate_metrics, prevalence, incumbent_scores)
     except ValueError as error:
-        if not report_only:
-            raise
         gate_reason = str(error)
+        if not report_only:
+            # A rejected weekly fit must leave reviewable evidence without opening
+            # final outcomes or creating a recoverable model release.
+            with mlflow.start_run(run_name="retail_rejected_training_candidate") as rejected:
+                mlflow.log_dict({
+                    "mlflow_run_id":rejected.info.run_id, "mode":"release",
+                    "gate_passed":False, "gate_reason":gate_reason,
+                    "gate_cutoff":str(as_of-timedelta(days=splits["gate"])),
+                    "gate_sample_size":len(gate), "gate_prevalence":prevalence,
+                    "gate_metrics":gate_metrics, "incumbent_gate_metrics":incumbent_scores,
+                    "incumbent_version":previous["churn_model"]["version"] if previous else None,
+                    "configuration_digest":CONFIG_DIGEST, "feature_delta_versions":source_versions,
+                    "curation_version":curation_version, "publication_id":publication_id,
+                }, "evaluation/gate_rejection.json")
+                mlflow.set_tag("promotion_gate","rejected")
+            raise
     # The gate decision is frozen before the final window is evaluated.
     test = sample(as_of - timedelta(days=splits["final"]),"final")
     metrics = churn_metrics(churn, test)

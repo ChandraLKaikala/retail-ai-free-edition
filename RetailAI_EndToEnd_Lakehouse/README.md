@@ -432,3 +432,5 @@ Failure samples are optional. When a diagnostic query fails, the quality report 
 The daily quality-rule migration updates legacy SQL only when the rule ID, dataset, field, and previous SQL match the reviewed definition. Modified metadata needs explicit review.
 
 For a short review of the pipeline and monitoring, see the [demo walkthrough](../docs/DEMO_WALKTHROUGH.md).
+
+A weekly candidate rejected by the promotion gate records its gate metrics, rejection reason, incumbent comparison, cutoff and source versions in the MLflow artifact `evaluation/gate_rejection.json`. The rejection happens before final-cohort evaluation or model artifact registration. These diagnostic runs carry the tag `promotion_gate=rejected`. Only approved training runs carry a recoverable release key.
