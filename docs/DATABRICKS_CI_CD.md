@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+Read-only resource verification confirms the identity returned by the Jobs, Pipelines or Apps API, not merely the ID supplied to the CLI. Malformed JSON, duplicate JSON keys, mismatched IDs and absent configuration metadata fail closed without printing the raw response.

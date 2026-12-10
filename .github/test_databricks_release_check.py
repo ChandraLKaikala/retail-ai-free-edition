@@ -2,6 +2,7 @@
 
 import copy
 import io
+import json
 import os
 import unittest
 from unittest.mock import MagicMock, patch
@@ -13,6 +14,7 @@ from databricks_release_check import (
     check_authentication,
     check_compatibility,
     check_plan,
+    databricks_get,
 )
 
 
@@ -109,6 +111,22 @@ class FreeEditionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
             check_compatibility({"resources": self.resources})
 
+
+class LiveIdentityTests(unittest.TestCase):
+    @patch("databricks_release_check.subprocess.run")
+    def test_readback_requires_exact_resource_and_valid_shape(self, run):
+        for kind, identity, response in (
+            ("jobs", "123", {"job_id": 123, "settings": {}}),
+            ("pipelines", "pipe-id", {"pipeline_id": "pipe-id", "spec": {}}),
+            ("apps", "bound-app", {"name": "bound-app"}),
+        ):
+            run.return_value.stdout = json.dumps(response)
+            self.assertEqual(databricks_get(kind, identity), response)
+        for text in ('{"job_id":999,"settings":{}}', '{"job_id":123,"settings":null}',
+                     '{"job_id":123,"job_id":123,"settings":{}}', '[]', 'not-json'):
+            run.return_value.stdout = text
+            with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "Databricks"):
+                databricks_get("jobs", "123")
 
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):

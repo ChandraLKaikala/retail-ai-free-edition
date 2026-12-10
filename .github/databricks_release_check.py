@@ -103,6 +103,16 @@ def check_plan(plan):
 
 
 def databricks_get(kind, identity):
+    identity_fields = {"jobs": "job_id", "pipelines": "pipeline_id", "apps": "name"}
+    if kind not in identity_fields:
+        sys.exit("Unknown protected resource type.")
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate response key")
+            result[key] = value
+        return result
     try:
         result = subprocess.run(
             ["databricks", kind, "get", identity, "-o", "json"],
@@ -111,9 +121,16 @@ def databricks_get(kind, identity):
             text=True,
             timeout=30,
         )
-    except (subprocess.SubprocessError, OSError):
+        data = json.loads(result.stdout, object_pairs_hook=unique_object)
+    except (subprocess.SubprocessError, OSError, ValueError):
         sys.exit(f"Read-only Databricks smoke check failed for {kind} {identity}.")
-    return json.loads(result.stdout)
+    if (not isinstance(data, dict) or type(data.get(identity_fields[kind])) not in (str, int)
+            or str(data[identity_fields[kind]]) != str(identity)):
+        sys.exit(f"Read-only Databricks response did not confirm the requested {kind} identity.")
+    required = {"jobs": "settings", "pipelines": "spec"}.get(kind)
+    if required and not isinstance(data.get(required), dict):
+        sys.exit(f"Read-only Databricks response lacks valid {kind} configuration.")
+    return data
 
 
 def smoke_check(summary, config):
