@@ -27,15 +27,21 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CATALOG):
     raise ValueError("RETAIL_CATALOG must be a valid unquoted identifier")
 
 
+def validated_warehouse_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value.strip()):
+        raise ValueError("Invalid Retail SQL warehouse binding.")
+    return value.strip()
+
+
 @lru_cache(maxsize=1)
 def _resolve_warehouse_id():
     configured = os.getenv("DATABRICKS_WAREHOUSE_ID")
-    if configured:
-        return configured
-    warehouses = list(islice((warehouse.id for warehouse in w.warehouses.list() if warehouse.id), 2))
+    if configured is not None:
+        return validated_warehouse_id(configured)
+    warehouses = list(islice(w.warehouses.list(), 2))
     if len(warehouses) != 1:
         raise RuntimeError("Configure DATABRICKS_WAREHOUSE_ID for the Retail app.")
-    return warehouses[0]
+    return validated_warehouse_id(warehouses[0].id)
 
 
 def warehouse_id():
