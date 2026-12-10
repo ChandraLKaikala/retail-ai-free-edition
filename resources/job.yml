@@ -39,6 +39,13 @@ resources:
         quartz_cron_expression: "0 0 22 * * ?"
         timezone_id: America/Chicago
         pause_status: PAUSED
+      environments:
+        - environment_key: ml_training
+          spec:
+            environment_version: "2"
+            dependencies:
+              - mlflow-skinny==2.22.4
+              - databricks-sdk==0.174.0
       tasks:
         - task_key: setup
           max_retries: 1
@@ -74,6 +81,7 @@ resources:
           depends_on:
             - task_key: data_quality_checks
           max_retries: 1
+          environment_key: ml_training
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/04_ml_training.py
             base_parameters:

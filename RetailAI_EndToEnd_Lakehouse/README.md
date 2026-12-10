@@ -303,13 +303,18 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 ## Model publishing status
 
 The training task writes scored tables and logs the selected models to the
-MLflow experiment. Unity Catalog publishing has a separate outcome. Look at
+MLflow experiment. The bundle gives the training task its own serverless
+environment with MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. Together
+with the notebook's SDK artifact-upload setting, these versions publish the
+model files through the workspace Files API. Use the same dependencies for
+interactive runs that need to publish models.
+
+Unity Catalog publishing has a separate outcome. Look at
 `retail_monitoring.pipeline_runs.error_message` for the `04_ml_training` row.
 If an earlier version of a model remains pending, training skips another
 publish attempt for that model to avoid accumulating incomplete versions.
 Inspect the pending version and retain the last ready version. Once the
 pending registration is resolved, the next training run can publish again.
-
 
 The [verified training run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/87878353835231) scored 10,000 rows and logged skipped publishing for pending churn versions 10 and 11 and segmentation version 10. The run created no new Unity Catalog model versions. Version 9 was ready for both models at verification time.
 
@@ -320,6 +325,10 @@ directory contained 11 source files whose contents were verified by SHA-256.
 Recovery used the workspace Files API to upload to the existing model versions.
 These checks cover the recovered versions. Verify the registry status and run
 history separately when a later training run publishes a new model.
+
+The [pinned-environment verification run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/822466975790051)
+scored 10,000 rows, left the publishing error field empty, and automatically
+published churn version 13 and segmentation version 12 as `READY`.
 
 ### Databricks Genie
 
