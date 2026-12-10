@@ -3,9 +3,9 @@
   "config": {
     "sample_questions": [
       {
-        "id": "f3f0f98701a24f888f8eb52468252934",
+        "id": "738dce18cf3240edb470efac2128f2ad",
         "question": [
-          "How much revenue did each channel generate?"
+          "What anomaly rate did the latest scoring run report?"
         ]
       },
       {
@@ -15,9 +15,9 @@
         ]
       },
       {
-        "id": "738dce18cf3240edb470efac2128f2ad",
+        "id": "f3f0f98701a24f888f8eb52468252934",
         "question": [
-          "What anomaly rate did the latest scoring run report?"
+          "How much revenue did each channel generate?"
         ]
       }
     ]
@@ -46,15 +46,6 @@
     ],
     "example_question_sqls": [
       {
-        "id": "d396d634f6f5443a8ca3d010d30c7043",
-        "question": [
-          "How much revenue did each channel generate?"
-        ],
-        "sql": [
-          "SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue FROM workspace.retail_gold.daily_sales_summary GROUP BY channel ORDER BY revenue DESC"
-        ]
-      },
-      {
         "id": "0481d802a81344e6ad8ddf7a51aaf4d3",
         "question": [
           "What is the latest data quality pass rate?"
@@ -70,6 +61,15 @@
         ],
         "sql": [
           "SELECT report_date, total_scored, anomaly_count, anomaly_rate_pct FROM workspace.retail_gold.anomaly_kpi ORDER BY report_date DESC LIMIT 1"
+        ]
+      },
+      {
+        "id": "d396d634f6f5443a8ca3d010d30c7043",
+        "question": [
+          "How much revenue did each channel generate?"
+        ],
+        "sql": [
+          "SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue FROM workspace.retail_gold.daily_sales_summary GROUP BY channel ORDER BY revenue DESC"
         ]
       }
     ]
