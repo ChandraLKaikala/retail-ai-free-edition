@@ -312,3 +312,13 @@ pending registration is resolved, the next training run can publish again.
 
 
 The [verified training run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/87878353835231) scored 10,000 rows and logged skipped publishing for pending churn versions 10 and 11 and segmentation version 10. The run created no new Unity Catalog model versions. Version 9 was ready for both models at verification time.
+
+### Databricks Genie
+
+The standalone **Retail AI Agent** uses curated Gold tables for sales, data
+quality, and model anomaly reporting. Its versioned configuration, sample
+questions, and example SQL are in
+[`extensions/genie/retail_ai_space.json`](../extensions/genie/retail_ai_space.json).
+Apply changes to the existing Genie space with the Genie API and verify its
+configuration and a sample answer. The Flask app's rule-based chat is a separate
+interface. Bundle file sync copies the JSON without updating the Genie space.
