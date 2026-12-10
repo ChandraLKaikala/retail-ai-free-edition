@@ -1,5 +1,6 @@
 import os
 import json
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from flask import Flask, request, jsonify
 from databricks.sdk import WorkspaceClient
@@ -47,94 +48,65 @@ def run_sql(sql):
 
 @app.route("/api/metrics")
 def metrics():
+    queries = {
+        "revenue": f"""
+            SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
+                   SUM(total_orders) AS total_orders,
+                   ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_order_value
+            FROM {CATALOG}.retail_gold.daily_sales_summary
+        """,
+        "customers": f"""
+            SELECT COUNT(*) AS customer_count,
+                   ROUND(AVG(total_revenue), 2) AS avg_revenue,
+                   ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_aov,
+                   SUM(total_orders) AS total_orders
+            FROM {CATALOG}.retail_gold.customer_kpis
+        """,
+        "quality": f"""
+            SELECT overall_pass_rate_pct, total_rules, total_passed, total_failed
+            FROM {CATALOG}.retail_gold.data_quality_kpi
+            ORDER BY report_date DESC LIMIT 1
+        """,
+        "anomaly": f"""
+            SELECT anomaly_count, anomaly_rate_pct, total_scored
+            FROM {CATALOG}.retail_gold.anomaly_kpi
+            ORDER BY report_date DESC LIMIT 1
+        """,
+        "churn": f"""
+            SELECT SUM(churn_predicted) AS churn_count,
+                   COUNT(*) AS total_customers,
+                   ROUND(SUM(churn_predicted)*100.0/COUNT(*), 2) AS churn_rate_pct
+            FROM {CATALOG}.retail_ml.churn_predictions
+        """,
+        "pipeline_runs": f"""
+            SELECT notebook, status, start_time, end_time
+            FROM {CATALOG}.retail_monitoring.pipeline_runs
+            ORDER BY start_time DESC LIMIT 5
+        """,
+        "validation": f"""
+            SELECT status, COUNT(*) AS count
+            FROM {CATALOG}.retail_monitoring.validation_results_latest
+            GROUP BY status
+        """,
+        "segments": f"""
+            SELECT segment_label, COUNT(*) AS count
+            FROM {CATALOG}.retail_ml.customer_segments
+            GROUP BY segment_label
+            ORDER BY count DESC
+        """,
+        "channels": f"""
+            SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders
+            FROM {CATALOG}.retail_gold.daily_sales_summary
+            GROUP BY channel
+            ORDER BY revenue DESC
+        """,
+    }
+    single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn"}
     result = {}
-
-    # Total revenue
-    rows = run_sql(f"""
-        SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
-               SUM(total_orders) AS total_orders,
-               ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_order_value
-        FROM {CATALOG}.retail_gold.daily_sales_summary
-    """)
-    if rows and "error" not in rows[0]:
-        result["revenue"] = rows[0]
-
-    # Customer count and KPIs
-    rows = run_sql(f"""
-        SELECT COUNT(*) AS customer_count,
-               ROUND(AVG(total_revenue), 2) AS avg_revenue,
-               ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_aov,
-               SUM(total_orders) AS total_orders
-        FROM {CATALOG}.retail_gold.customer_kpis
-    """)
-    if rows and "error" not in rows[0]:
-        result["customers"] = rows[0]
-
-    # DQ pass rate
-    rows = run_sql(f"""
-        SELECT overall_pass_rate_pct, total_rules, total_passed, total_failed
-        FROM {CATALOG}.retail_gold.data_quality_kpi
-        ORDER BY report_date DESC LIMIT 1
-    """)
-    if rows and "error" not in rows[0]:
-        result["quality"] = rows[0]
-
-    # Anomaly KPI
-    rows = run_sql(f"""
-        SELECT anomaly_count, anomaly_rate_pct, total_scored
-        FROM {CATALOG}.retail_gold.anomaly_kpi
-        ORDER BY report_date DESC LIMIT 1
-    """)
-    if rows and "error" not in rows[0]:
-        result["anomaly"] = rows[0]
-
-    # Churn stats
-    rows = run_sql(f"""
-        SELECT SUM(churn_predicted) AS churn_count,
-               COUNT(*) AS total_customers,
-               ROUND(SUM(churn_predicted)*100.0/COUNT(*), 2) AS churn_rate_pct
-        FROM {CATALOG}.retail_ml.churn_predictions
-    """)
-    if rows and "error" not in rows[0]:
-        result["churn"] = rows[0]
-
-    # Pipeline runs (latest)
-    rows = run_sql(f"""
-        SELECT notebook, status, start_time, end_time
-        FROM {CATALOG}.retail_monitoring.pipeline_runs
-        ORDER BY start_time DESC LIMIT 5
-    """)
-    if rows and "error" not in rows[0]:
-        result["pipeline_runs"] = rows
-
-    # Validation summary
-    rows = run_sql(f"""
-        SELECT status, COUNT(*) AS count
-        FROM {CATALOG}.retail_monitoring.validation_results_latest
-        GROUP BY status
-    """)
-    if rows and "error" not in rows[0]:
-        result["validation"] = rows
-
-    # Segment distribution
-    rows = run_sql(f"""
-        SELECT segment_label, COUNT(*) AS count
-        FROM {CATALOG}.retail_ml.customer_segments
-        GROUP BY segment_label
-        ORDER BY count DESC
-    """)
-    if rows and "error" not in rows[0]:
-        result["segments"] = rows
-
-    # Recent sales by channel
-    rows = run_sql(f"""
-        SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders
-        FROM {CATALOG}.retail_gold.daily_sales_summary
-        GROUP BY channel
-        ORDER BY revenue DESC
-    """)
-    if rows and "error" not in rows[0]:
-        result["channels"] = rows
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        for name, rows in zip(queries, executor.map(run_sql, queries.values())):
+            if rows and "error" not in rows[0]:
+                result[name] = rows[0] if name in single_row_metrics else rows
 
     if not result:
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
