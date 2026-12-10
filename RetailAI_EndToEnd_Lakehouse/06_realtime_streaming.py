@@ -240,6 +240,34 @@ def classify_event_rows(batch_df):
     )
 
 
+def verify_event_id_contract(session):
+    """Reject ambiguous IDs before Bronze or downstream serving writes."""
+    payload = ("order_id", "customer_id", "store_id", "event_time", "channel",
+               "order_total", "discount_amount", "tax_amount", "status", "source")
+    incoming = ", ".join(payload)
+    stored = ", ".join(f"b.{name}" for name in payload)
+    submitted = ", ".join(f"s.{name}" for name in payload)
+    conflict = session.sql(f"""
+        SELECT event_id FROM _rt_event_input
+        GROUP BY event_id
+        HAVING COUNT(DISTINCT STRUCT({incoming})) > 1
+        LIMIT 1
+    """).first()
+    if conflict is not None:
+        raise RuntimeError("Conflicting payloads share an incoming event ID; streaming publication blocked.")
+    conflict = session.sql(f"""
+        SELECT b.event_id
+        FROM {CAT}.retail_bronze.realtime_order_events b
+        JOIN (SELECT DISTINCT event_id, {incoming} FROM _rt_event_input) s
+          ON b.event_id = s.event_id
+        GROUP BY b.event_id
+        HAVING COUNT(*) > 1 OR COUNT_IF(NOT (STRUCT({stored}) <=> STRUCT({submitted}))) > 0
+        LIMIT 1
+    """).first()
+    if conflict is not None:
+        raise RuntimeError("Incoming event identity conflicts with retained Bronze history; streaming publication blocked.")
+
+
 def process_microbatch(batch_df, batch_id):
     session = batch_df.sparkSession
     started = time.perf_counter()
@@ -279,9 +307,11 @@ def process_microbatch(batch_df, batch_id):
         if not counters["valid"]:
             write_metrics(session, batch_id, counters, started_at, started, None, "SUCCEEDED", "")
             return
-        staged = (classified.where("_rejection_reason IS NULL")
-            .drop("_rejection_reason", "_landing_file", "_corrupt_record")
-            .dropDuplicates(["event_id"]).withColumn("_microbatch_id", F.lit(int(batch_id)))
+        incoming = (classified.where("_rejection_reason IS NULL")
+            .drop("_rejection_reason", "_landing_file", "_corrupt_record"))
+        incoming.createOrReplaceTempView("_rt_event_input")
+        verify_event_id_contract(session)
+        staged = (incoming.dropDuplicates(["event_id"]).withColumn("_microbatch_id", F.lit(int(batch_id)))
             .withColumn("_ingestion_ts", F.current_timestamp()).withColumn("_checkpoint_id", F.lit(CHECKPOINT_ID)))
         staged.createOrReplaceTempView("_rt_bronze_batch")
         existing_events = session.sql(f"""
@@ -300,19 +330,36 @@ def process_microbatch(batch_df, batch_id):
             s.order_total, s.discount_amount, s.tax_amount, s.status, s.source, s._microbatch_id, s._ingestion_ts, s._checkpoint_id)
         """).first()
         counters["inserted"] = int(merge_result["num_inserted_rows"])
-        (staged.withColumn("candidate", F.row_number().over(
-            Window.partitionBy("order_id").orderBy(F.desc("event_time"), F.desc("event_id"))
-        )).where("candidate = 1").select(
-            "order_id", "customer_id", "store_id", "event_time", "channel",
-            "order_total", "discount_amount", "tax_amount",
-            F.round(F.col("order_total") - F.col("discount_amount"), 2).alias("net_revenue"),
-            F.col("status").alias("order_status"), "source", "_microbatch_id",
-            F.current_timestamp().alias("_processed_at")
-        ).createOrReplaceTempView("_rt_silver_batch"))
+        # Resolve the canonical winner over retained history for affected orders.
+        # This is independent of microbatch boundaries and repairs equal-time ties.
+        session.sql(f"""
+        CREATE OR REPLACE TEMP VIEW _rt_silver_batch AS
+        WITH ranked AS (
+          SELECT b.*, ROW_NUMBER() OVER (
+            PARTITION BY b.order_id ORDER BY b.event_time DESC, b.event_id DESC
+          ) AS candidate
+          FROM {CAT}.retail_bronze.realtime_order_events b
+          LEFT SEMI JOIN _rt_bronze_batch s ON b.order_id = s.order_id
+        )
+        SELECT order_id, customer_id, store_id, event_time, channel,
+               order_total, discount_amount, tax_amount,
+               ROUND(order_total - discount_amount, 2) AS net_revenue,
+               status AS order_status, source, _microbatch_id,
+               current_timestamp() AS _processed_at
+        FROM ranked WHERE candidate = 1
+        """)
         silver_result = session.sql(f"""
         MERGE INTO {CAT}.retail_silver.fact_orders_realtime t
         USING _rt_silver_batch s ON t.order_id = s.order_id
-        WHEN MATCHED AND s.event_time > t.event_time THEN UPDATE SET
+        WHEN MATCHED AND (
+          s.event_time > t.event_time OR (s.event_time = t.event_time AND NOT (
+            t.customer_id <=> s.customer_id AND t.store_id <=> s.store_id
+            AND t.channel <=> s.channel AND t.order_total <=> s.order_total
+            AND t.discount_amount <=> s.discount_amount AND t.tax_amount <=> s.tax_amount
+            AND t.net_revenue <=> s.net_revenue AND t.order_status <=> s.order_status
+            AND t.source <=> s.source
+          ))
+        ) THEN UPDATE SET
           t.customer_id = s.customer_id, t.store_id = s.store_id, t.event_time = s.event_time,
           t.channel = s.channel, t.order_total = s.order_total, t.discount_amount = s.discount_amount,
           t.tax_amount = s.tax_amount, t.net_revenue = s.net_revenue, t.order_status = s.order_status,
