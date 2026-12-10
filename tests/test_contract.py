@@ -695,7 +695,7 @@ def test_temporal_churn_selection_does_not_read_test_partition():
         and node.func.id == "churn_metrics" and len(node.args) == 2
         and isinstance(node.args[1], ast.Name) and node.args[1].id == "test"
     ]
-    assert {node.args[0].id for node in held_out_evaluations} == {"churn"}
+    assert {node.args[0].id for node in held_out_evaluations} == {"churn","incumbent"}
     assert all(node.lineno > candidate_loop.end_lineno for node in held_out_evaluations)
 
 def test_temporal_inputs_and_model_lineage_are_bounded():
@@ -789,12 +789,14 @@ def test_release_regression_gate_and_fallback():
     scope = {"math":math}
     exec(compile(ast.Module(funcs,type_ignores=[]),"<release>","exec"),scope)
     validate = scope["validate_candidate"]
-    valid = {"pr_auc":.78,"f1":.72}
+    valid = {"pr_auc":.78,"f1":.72,"balanced_accuracy":.65,"tp":60,"tn":30}
     validate(valid,.66,{"pr_auc":.77,"f1":.71})
     with pytest.raises(ValueError,match="prevalence"):
         validate(valid,.79)
     with pytest.raises(ValueError,match="regressed"):
         validate(valid,.66,{"pr_auc":.82,"f1":.72})
+    with pytest.raises(ValueError,match="two-class"):
+        validate(dict(valid,tn=0),.66)
     choose = scope["select_release"]
     def unavailable():
         raise RuntimeError("artifact missing")
