@@ -52,6 +52,20 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertEqual(summarize(self.schedule, manuals, self.now, history_limit=1)["status"],
                          "HISTORY_LIMIT_REACHED")
 
+    def test_ambiguous_or_future_history_never_certifies_success(self):
+        valid = fake_run(101, self.tick)
+        future = fake_run(102, self.now + timedelta(seconds=1))
+        for records in ([future], [valid, valid], [{**valid, "run_id": True}],
+                        [{**valid, "start_time": None}], [{**valid, "state": None}],
+                        [{**valid, "trigger": None}], [None]):
+            with self.subTest(records=records):
+                report = summarize(self.schedule, records, self.now)
+                self.assertEqual(report["status"], "HISTORY_NOT_EVALUATED")
+                self.assertIsNone(report["latest_success"])
+        self.assertEqual(summarize(self.schedule, [valid], self.now)["status"], "SUCCEEDED")
+        self.assertEqual(summarize(self.schedule, [valid, fake_run(102, self.tick)],
+                                   self.now, history_limit=1)["status"], "HISTORY_NOT_EVALUATED")
+
     def test_date_rollover_and_dst_in_schedule_timezone(self):
         schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}
         self.assertEqual(latest_daily_tick(schedule, datetime(2026, 3, 9, 5, 1, tzinfo=UTC)),

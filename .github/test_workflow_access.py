@@ -7,6 +7,20 @@ import unittest
 import yaml
 
 
+REVIEWED_ACTIONS = {"actions/checkout", "actions/setup-python", "actions/setup-java"}
+
+
+def references_secrets(value):
+    if isinstance(value, dict):
+        return any(references_secrets(item) for item in value.values())
+    if isinstance(value, list):
+        return any(references_secrets(item) for item in value)
+    return isinstance(value, str) and any(
+        re.search(r"\bsecrets\b", expression, re.I)
+        for expression in re.findall(r"\$\{\{(.*?)\}\}", value, re.S)
+    )
+
+
 def check_workflow(workflow):
     if set(workflow["on"]) != {"push", "pull_request", "workflow_dispatch"}:
         raise ValueError("Only main push, pull request, and manual release events are allowed")
@@ -19,7 +33,7 @@ def check_workflow(workflow):
     for name, job in workflow["jobs"].items():
         if "permissions" in job or "uses" in job:
             raise ValueError(f"{name} must inherit permissions and declare its own steps")
-        if "secrets" in str({key: value for key, value in job.items() if key != "steps"}):
+        if references_secrets({key: value for key, value in job.items() if key != "steps"}):
             raise ValueError(f"{name} must scope secrets to an individual step")
         if name == "deploy-databricks":
             if job.get("environment") != "databricks-free":
@@ -41,15 +55,29 @@ def check_workflow(workflow):
         elif "environment" in job:
             raise ValueError(f"{name} must not have access to an environment")
 
+        checkouts = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+        if len(checkouts) != 1:
+            raise ValueError("Each CI job must have exactly one source checkout")
         for step in job["steps"]:
             action = step.get("uses")
             if action and not re.fullmatch(r"[\w.-]+/[\w./-]+@[a-f0-9]{40}", action):
                 raise ValueError(f"Action must be pinned to a full commit: {action}")
+            if action and action.split("@", 1)[0] not in REVIEWED_ACTIONS:
+                raise ValueError("Workflow action is pinned but not reviewed")
             if action and action.startswith("actions/checkout@"):
-                if step.get("with", {}).get("persist-credentials") != "false":
+                options = step.get("with", {})
+                if options.get("persist-credentials") != "false":
                     raise ValueError("Checkout must disable credential persistence")
+                allowed = {"persist-credentials", "fetch-depth", "ref"}
+                if set(options) - allowed:
+                    raise ValueError("Checkout must not redirect to another repository, path or credential")
+                if name == "deploy-databricks":
+                    if options.get("ref") != "${{ github.sha }}":
+                        raise ValueError("Release checkout must use the exact triggering commit")
+                elif options.get("ref") is not None or options.get("fetch-depth") != "0":
+                    raise ValueError("Validation must scan the triggering checkout and its reachable history")
             env = step.get("env", {})
-            if re.search(r"\bsecrets\s*[.\[]|toJSON\s*\(\s*secrets\b", str(step), re.I):
+            if references_secrets(step):
                 secret_consumers.append(name)
                 expected = {
                     "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
@@ -59,7 +87,7 @@ def check_workflow(workflow):
                     raise ValueError("Release credentials must come from the expected secret expressions")
                 other_fields = {key: value for key, value in step.items() if key != "env"}
                 other_env = {key: value for key, value in env.items() if key not in expected}
-                if "secrets" in str(other_fields) or "secrets" in str(other_env):
+                if references_secrets(other_fields) or references_secrets(other_env):
                     raise ValueError("Secret expressions may only populate the declared env keys")
                 if action or "run" not in step:
                     raise ValueError("Release credentials may only enter a first-party shell step")
@@ -105,11 +133,50 @@ class WorkflowAccessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "persistence"):
             check_workflow(workflow)
 
+    def test_rejects_release_source_substitution(self):
+        for key, value in (("ref", "other-branch"), ("repository", "other/repository"),
+                           ("path", "other-source"), ("token", "other-token")):
+            workflow = deepcopy(self.workflow)
+            job = workflow["jobs"]["deploy-databricks"]
+            job["steps"][0]["with"][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Checkout|checkout"):
+                check_workflow(workflow)
+
+    def test_rejects_duplicate_checkout_or_shallow_validation_history(self):
+        workflow = deepcopy(self.workflow)
+        job = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
+        job["steps"][0]["with"]["fetch-depth"] = "1"
+        with self.assertRaisesRegex(ValueError, "reachable history"):
+            check_workflow(workflow)
+        job["steps"][0]["with"]["fetch-depth"] = "0"
+        job["steps"].append(deepcopy(job["steps"][0]))
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            check_workflow(workflow)
+
     def test_rejects_secret_in_validation(self):
         workflow = deepcopy(self.workflow)
         job = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
         job["steps"].append({"run": "echo ${{ secrets.DATABRICKS_TOKEN }}"})
         with self.assertRaisesRegex(ValueError, "credentials"):
+            check_workflow(workflow)
+
+    def test_rejects_unreviewed_even_if_pinned_action(self):
+        workflow = deepcopy(self.workflow)
+        validation = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
+        validation["steps"].append({"uses": "third-party/unknown@" + "a" * 40})
+        with self.assertRaisesRegex(ValueError, "not reviewed"):
+            check_workflow(workflow)
+
+    def test_rejects_indirect_or_case_varied_secret_context(self):
+        workflow = deepcopy(self.workflow)
+        validation = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
+        validation["steps"].append({"run": "echo ${{ format('{0}', SECRETS) }}"})
+        with self.assertRaisesRegex(ValueError, "credentials"):
+            check_workflow(workflow)
+        workflow = deepcopy(self.workflow)
+        release = workflow["jobs"]["deploy-databricks"]
+        release["env"] = {"PROBE": "${{ toJSON(SeCrEtS) }}"}
+        with self.assertRaisesRegex(ValueError, "scope secrets"):
             check_workflow(workflow)
 
     def test_rejects_unpinned_action(self):

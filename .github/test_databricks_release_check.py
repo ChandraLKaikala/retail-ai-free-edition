@@ -2,7 +2,10 @@
 
 import copy
 import io
+import json
 import os
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
@@ -13,6 +16,10 @@ from databricks_release_check import (
     check_authentication,
     check_compatibility,
     check_plan,
+    check_single_writer,
+    check_job_timeouts,
+    databricks_get,
+    load_release_json,
 )
 
 
@@ -69,6 +76,16 @@ class DeploymentPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Additional SQL warehouse"):
             check_plan(self.plan)
 
+    def test_compute_mutations_cannot_pass_the_saved_plan_guard(self):
+        for kind, error in (("warehouses", "SQL warehouse"), ("sql_warehouses", "SQL warehouse"),
+                            ("clusters", "Classic compute")):
+            for action in ("create", "update", "delete", "replace"):
+                with self.subTest(kind=kind, action=action):
+                    plan = copy.deepcopy(self.plan)
+                    plan["plan"][f"resources.{kind}.unexpected"] = {"action": action}
+                    with self.assertRaisesRegex(SystemExit, error):
+                        check_plan(plan)
+
     def test_invalid_plan_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
             check_plan({**self.plan, "cli_version": "1.31.0"})
@@ -84,6 +101,17 @@ class FreeEditionTests(unittest.TestCase):
             }}]}},
             "pipelines": {"gold": {"serverless": True, "continuous": False}},
         }
+
+    def test_protected_job_requires_explicit_single_writer_limit(self):
+        check_single_writer({"max_concurrent_runs": 1}, "jobs.example")
+        for value in (None, 0, 2, True, "1"):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "exactly one concurrent"):
+                check_single_writer({"max_concurrent_runs": value}, "jobs.example")
+        protected_key = next(resource.split(".", 1)[1] for resource in PROTECTED_RESOURCES
+                             if resource.startswith("jobs."))
+        self.resources["jobs"][protected_key] = {"tasks": [], "max_concurrent_runs": 2}
+        with self.assertRaisesRegex(SystemExit, "exactly one concurrent"):
+            check_compatibility({"resources": self.resources})
 
     def test_triggered_serverless_resources_pass(self):
         check_compatibility({"resources": self.resources})
@@ -104,10 +132,70 @@ class FreeEditionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Undefined serverless"):
             check_compatibility({"resources": self.resources})
 
+    def test_duplicate_environment_or_normalized_package_cannot_hide_a_conflict(self):
+        job = self.resources["jobs"]["refresh"]
+        job["environments"] = [
+            {"environment_key": "ml", "spec": {"dependencies": ["mlflow>=2"]}},
+            {"environment_key": "ml", "spec": {"dependencies": ["mlflow==2.22.4"]}},
+        ]
+        with self.assertRaisesRegex(SystemExit, "duplicate serverless environment"):
+            check_compatibility({"resources": self.resources})
+        job["environments"] = [
+            {"environment_key": "ml", "spec": {"dependencies": ["scikit_learn==1.7.2", "Scikit-Learn==1.6.1"]}},
+        ]
+        with self.assertRaisesRegex(SystemExit, "Duplicate serverless environment dependency"):
+            check_compatibility({"resources": self.resources})
+        job["environments"][0]["spec"]["dependencies"] = ["scikit-learn==1.7.2"]
+        check_compatibility({"resources": self.resources})
+
     def test_continuous_pipeline_is_rejected(self):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
             check_compatibility({"resources": self.resources})
+
+
+class LiveJobExecutionContractTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = {
+            "timeout_seconds": 3000,
+            "max_concurrent_runs": 1,
+            "queue": {"enabled": True},
+            "tasks": [
+                {"task_key": "ingest", "timeout_seconds": 900, "max_retries": 1},
+                {"task_key": "validate", "timeout_seconds": 600, "max_retries": 0,
+                 "depends_on": [{"task_key": "ingest"}]},
+            ],
+            "parameters": [{"name": "marketplace_use_authorized", "default": "false"}],
+        }
+
+    def test_exact_graph_accepts_reordered_tasks_and_explicit_defaults(self):
+        live = copy.deepcopy(self.settings)
+        live["tasks"].reverse()
+        live["tasks"][0]["run_if"] = "ALL_SUCCESS"
+        live["tasks"][0]["retry_on_timeout"] = False
+        check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_rejects_execution_contract_drift(self):
+        for name, mutate in (
+            ("concurrency", lambda x: x.update(max_concurrent_runs=2)),
+            ("queue", lambda x: x.update(queue={"enabled": False})),
+            ("extra task", lambda x: x["tasks"].append({"task_key": "unexpected"})),
+            ("duplicate task", lambda x: x["tasks"].append(copy.deepcopy(x["tasks"][0]))),
+            ("missing task", lambda x: x["tasks"].pop()),
+            ("dependencies", lambda x: x["tasks"][1].update(depends_on=[])),
+            ("run condition", lambda x: x["tasks"][1].update(run_if="ALL_DONE")),
+            ("job timeout", lambda x: x.update(timeout_seconds=1)),
+            ("task timeout", lambda x: x["tasks"][0].update(timeout_seconds=1)),
+            ("retry timeout", lambda x: x["tasks"][0].update(retry_on_timeout=True)),
+            ("retry count", lambda x: x["tasks"][0].update(max_retries=2)),
+            ("provider authorization", lambda x: x["parameters"][0].update(default="true")),
+            ("missing provider authorization", lambda x: x.update(parameters=[])),
+        ):
+            with self.subTest(name=name):
+                live = copy.deepcopy(self.settings)
+                mutate(live)
+                with self.assertRaises(SystemExit):
+                    check_job_timeouts(live, self.settings, "jobs.example")
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -151,6 +239,68 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "workspace that owns the protected resources"):
             check_authentication()
         build_opener.assert_not_called()
+
+
+class LiveIdentityTests(unittest.TestCase):
+    @patch("databricks_release_check.subprocess.run")
+    def test_readback_requires_exact_resource_and_valid_shape(self, run):
+        for kind, identity, response in (
+            ("jobs", "123", {"job_id": 123, "settings": {}}),
+            ("pipelines", "pipe-id", {"pipeline_id": "pipe-id", "spec": {}}),
+            ("apps", "bound-app", {"name": "bound-app"}),
+        ):
+            run.return_value.stdout = json.dumps(response)
+            self.assertEqual(databricks_get(kind, identity), response)
+        for text in ('{"job_id":999,"settings":{}}', '{"job_id":123,"settings":null}',
+                     '{"job_id":123,"job_id":123,"settings":{}}', '[]', 'not-json'):
+            run.return_value.stdout = text
+            with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "Databricks"):
+                databricks_get("jobs", "123")
+
+class StrictReleaseJsonTests(unittest.TestCase):
+    def test_rejects_ambiguous_or_oversized_release_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            path.write_text('{"plan":{"action":"skip"}}', encoding="utf-8")
+            self.assertEqual(load_release_json(path), {"plan": {"action": "skip"}})
+            for raw in (b'{"action":"delete","action":"skip"}', b'{"x":NaN}',
+                        b'{"x":Infinity}', b'[]', b'\xff', b'{"missing":'):
+                path.write_bytes(raw)
+                with self.subTest(raw=raw), self.assertRaisesRegex(SystemExit, "release JSON evidence"):
+                    load_release_json(path)
+            path.write_bytes(b'{"large":"payload"}')
+            with self.assertRaisesRegex(SystemExit, "oversized"):
+                load_release_json(path, max_bytes=4)
+
+class ExactTimeoutTests(unittest.TestCase):
+    def test_exact_positive_timeout_and_task_set_required(self):
+        planned = {"timeout_seconds": 3600, "tasks": [{"task_key": "work", "timeout_seconds": 900}]}
+        check_job_timeouts(planned, copy.deepcopy(planned), "jobs.example")
+        for observed in (
+            {**planned, "timeout_seconds": 0}, {**planned, "timeout_seconds": True},
+            {**planned, "tasks": []},
+            {**planned, "tasks": planned["tasks"] * 2},
+            {**planned, "tasks": planned["tasks"] + [{"task_key": "extra", "timeout_seconds": 900}]},
+            {**planned, "tasks": [{"task_key": "work", "timeout_seconds": 0}]},
+            {**planned, "tasks": [{"task_key": "work", "timeout_seconds": 900, "retry_on_timeout": True}]},
+        ):
+            with self.subTest(observed=observed), self.assertRaisesRegex(SystemExit, "timeout"):
+                check_job_timeouts(observed, planned, "jobs.example")
+        with self.assertRaisesRegex(SystemExit, "timeout"):
+            check_job_timeouts({**planned, "timeout_seconds": 0}, {**planned, "timeout_seconds": 0}, "jobs.example")
+
+
+
+class ProviderDefaultTests(unittest.TestCase):
+    def test_omitted_zero_retries_match_an_explicit_zero(self):
+        expected = {"timeout_seconds": 30,
+                    "tasks": [{"task_key": "one", "timeout_seconds": 15, "max_retries": 0}]}
+        live = copy.deepcopy(expected)
+        del live["tasks"][0]["max_retries"]
+        check_job_timeouts(live, expected, "jobs.demo")
+        live["tasks"][0]["max_retries"] = False
+        with self.assertRaisesRegex(SystemExit, "retry count"):
+            check_job_timeouts(live, expected, "jobs.demo")
 
 
 if __name__ == "__main__":

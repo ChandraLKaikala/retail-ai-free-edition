@@ -39,8 +39,37 @@ def start_time(run):
     return datetime.fromtimestamp(run["start_time"] / 1000, tz=timezone.utc)
 
 
+def validated_history(runs, now, history_limit):
+    """Reject ambiguous or impossible observations before classifying a slot."""
+    if not isinstance(runs, list) or type(history_limit) is not int or history_limit < 1 or len(runs) > history_limit:
+        return None
+    seen = set()
+    for run in runs:
+        if not isinstance(run, dict):
+            return None
+        identity = run.get("run_id")
+        stamp = run.get("start_time")
+        state = run.get("state")
+        if (type(identity) is not int or identity <= 0 or identity in seen
+                or type(stamp) is not int or stamp <= 0
+                or not isinstance(state, dict)
+                or not isinstance(run.get("trigger"), str)
+                or not isinstance(state.get("life_cycle_state"), str)):
+            return None
+        try:
+            if start_time(run) > now:
+                return None
+        except (ValueError, OverflowError, OSError, TypeError):
+            return None
+        seen.add(identity)
+    return runs
+
+
 def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
     """Classify an observed daily slot and retain prior scheduled failure evidence."""
+    if validated_history(runs, now, history_limit) is None:
+        return {"status": "HISTORY_NOT_EVALUATED", "latest": None,
+                "latest_success": None, "last_failure": None}
     scheduled = sorted(
         (run for run in runs if run.get("trigger") == "PERIODIC"),
         key=start_time,
