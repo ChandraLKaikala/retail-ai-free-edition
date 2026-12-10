@@ -1186,3 +1186,16 @@ def test_stream_conflicting_payloads_fail_closed_before_bronze_write():
     assert notebook.index("verify_event_id_contract(session)", notebook.index("def process_microbatch")) < notebook.index("MERGE INTO {CAT}.retail_bronze.realtime_order_events")
     assert "ORDER BY b.event_time DESC, b.event_id DESC" in notebook
     assert "s.event_time = t.event_time AND NOT" in notebook
+
+def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
+    import runpy
+    policy = runpy.run_path(str(NB_DIR / "retail_stream_policy.py"))
+    read = policy["processed_landing_files"]
+    with pytest.raises(ValueError, match="Ambiguous checkpoint"):
+        read(1, ["0", "1", "01"], lambda _: "")
+    with pytest.raises(ValueError, match="budget"):
+        read(10001, [], lambda _: "")
+    with pytest.raises(ValueError, match="invalid source entry"):
+        read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
+    with pytest.raises(ValueError, match="Ambiguous landing"):
+        read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
