@@ -13,6 +13,7 @@ from databricks_release_check import (
     check_authentication,
     check_compatibility,
     check_plan,
+    check_single_writer,
 )
 
 
@@ -84,6 +85,17 @@ class FreeEditionTests(unittest.TestCase):
             }}]}},
             "pipelines": {"gold": {"serverless": True, "continuous": False}},
         }
+
+    def test_protected_job_requires_explicit_single_writer_limit(self):
+        check_single_writer({"max_concurrent_runs": 1}, "jobs.example")
+        for value in (None, 0, 2, True, "1"):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "exactly one concurrent"):
+                check_single_writer({"max_concurrent_runs": value}, "jobs.example")
+        protected_key = next(resource.split(".", 1)[1] for resource in PROTECTED_RESOURCES
+                             if resource.startswith("jobs."))
+        self.resources["jobs"][protected_key] = {"tasks": [], "max_concurrent_runs": 2}
+        with self.assertRaisesRegex(SystemExit, "exactly one concurrent"):
+            check_compatibility({"resources": self.resources})
 
     def test_triggered_serverless_resources_pass(self):
         check_compatibility({"resources": self.resources})

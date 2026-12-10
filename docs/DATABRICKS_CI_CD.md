@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The protected project's single-writer contract is now checked both in the resolved bundle and in read-only live job settings after deployment. An omitted, invalid or greater-than-one `max_concurrent_runs` fails verification; a serialized writer is required for the existing recovery and publication protocols.

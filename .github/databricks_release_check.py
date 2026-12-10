@@ -44,6 +44,12 @@ def check_authentication():
     print("Read-only Databricks Jobs API authentication verified.")
 
 
+def check_single_writer(settings, resource):
+    runs = settings.get("max_concurrent_runs")
+    if type(runs) is not int or runs != 1:
+        sys.exit(f"Protected project job must retain exactly one concurrent run: {resource}")
+
+
 def check_compatibility(config):
     resources = config["resources"]
     if any(resources.get(key) for key in ("warehouses", "sql_warehouses")):
@@ -53,6 +59,8 @@ def check_compatibility(config):
 
     compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
+        if f"jobs.{key}" in PROTECTED_RESOURCES:
+            check_single_writer(job, f"jobs.{key}")
         tasks = job["tasks"]
         loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
@@ -124,6 +132,7 @@ def smoke_check(summary, config):
             sys.exit(f"Post-deployment bundle binding changed: {resource}")
         if kind == "jobs":
             live = databricks_get(kind, identity)
+            check_single_writer(live["settings"], resource)
             live_schedule = live["settings"].get("schedule", {})
             target_schedule = config["resources"]["jobs"][key]["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")
