@@ -1304,3 +1304,12 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_requested_optional_validation_never_passes_empty_or_missing_evidence():
+    source = read_notebook("07_runtime_validation.py")
+    assert "total > 0 and wrong == 0" in source
+    assert "total > 0 and unsupported == 0" in source
+    assert "NOT coalesce(response_supported,false)" in source
+    assert 'add(f"lakeflow:{obj}","lakeflow","FAIL",False' in source
+    assert 'add("managed_lakeflow", "lakeflow", "SKIP"' in source

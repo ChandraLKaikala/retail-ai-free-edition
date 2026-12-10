@@ -78,8 +78,15 @@ dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], 
 validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:
     try:
-        wrong = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
-        add("agent_routing_eval", "genai", "PASS" if wrong == 0 else "FAIL", wrong, 0)
+        total, wrong, unsupported = spark.sql(f"""
+            SELECT count(*), count_if(NOT coalesce(tool_correct,false)),
+                   count_if(NOT coalesce(response_supported,false))
+            FROM {CAT}.retail_genai.evaluation_results
+        """).first()
+        add("agent_routing_eval", "genai", "PASS" if total > 0 and wrong == 0 else "FAIL", wrong, 0,
+            f"Evaluated cases: {total}")
+        add("agent_source_support", "genai", "PASS" if total > 0 and unsupported == 0 else "FAIL",
+            unsupported, 0, f"Evaluated cases: {total}")
     except Exception as exc:
         add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, str(exc))
 else:
@@ -120,7 +127,7 @@ if validate_optional:
                 n=scalar(f"SELECT COUNT(*) FROM {fq}")
                 add(f"lakeflow:{obj}","lakeflow","PASS" if n>0 else "FAIL",n,">0")
             else:
-                add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
+                add(f"lakeflow:{obj}","lakeflow","FAIL",False,"table exists","Requested managed-path evidence is missing.")
         except Exception as e:
             add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",str(e))
 else:
