@@ -78,10 +78,30 @@ except Exception as exc:
     print(f"Evaluation cache unavailable ({type(exc).__name__}); executing all cases")
 spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_genai.evaluation_manifest (signature STRING, completed_at TIMESTAMP) USING DELTA")
 output_tables = ("document_chunks","knowledge_documents","evaluation_results","agent_interactions")
-if run_signature and all(spark.catalog.tableExists(f"{CAT}.retail_genai.{table}") for table in output_tables):
+
+
+def evaluation_output_signature(input_signature, output_versions):
+    return hashlib.sha256(json.dumps([input_signature, output_versions], sort_keys=True).encode()).hexdigest()
+
+
+def current_evaluation_signature():
+    if not run_signature:
+        return None
+    try:
+        versions = {table: spark.sql(f"DESCRIBE HISTORY {CAT}.retail_genai.{table} LIMIT 1").first().version
+                    for table in output_tables}
+        if any(type(version) is not int or version < 0 for version in versions.values()):
+            return None
+        return evaluation_output_signature(run_signature, versions)
+    except Exception:
+        return None
+
+
+cached_signature = current_evaluation_signature()
+if cached_signature:
     cached = spark.sql(f"SELECT signature FROM {CAT}.retail_genai.evaluation_manifest ORDER BY completed_at DESC LIMIT 1").take(1)
-    if cached and cached[0].signature == run_signature:
-        dbutils.notebook.exit("Evaluation inputs unchanged")
+    if cached and cached[0].signature == cached_signature:
+        dbutils.notebook.exit("Evaluation inputs and output versions unchanged")
 # Reject ambiguous document identity and empty/oversized content before replacing
 # either public index table. The character limit bounds the 3-digit chunk key.
 documents = spark.sql(f"""
@@ -447,6 +467,7 @@ run_df = spark.createDataFrame([(RUN_ID,'05_genai_agent','genai','SUCCEEDED',int
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 print("Pipeline monitoring row recorded.")
 
-if run_signature:
+published_signature = current_evaluation_signature()
+if published_signature:
     spark.sql(f"INSERT INTO {CAT}.retail_genai.evaluation_manifest VALUES (:signature,current_timestamp())",
-              args={"signature":run_signature})
+              args={"signature":published_signature})
