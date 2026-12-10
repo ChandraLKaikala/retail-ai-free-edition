@@ -754,7 +754,9 @@ def test_notebook_agent_routes_evaluation_queries():
             isinstance(target, ast.Name) and target.id in names for target in node.targets
         )
     ]
-    scope = {"re": re}
+    import runpy
+    guides = runpy.run_path(str(NB_DIR / "retail_knowledge_guides.py"))
+    scope = {"re": re, "reviewed_guide": guides["reviewed_guide"]}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), scope)
     router = scope["AgentOrchestrator"]()
     assert len(scope["TEST_CASES"]) == 55
