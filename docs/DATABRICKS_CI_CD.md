@@ -8,7 +8,7 @@ enabled, validates the bundle, applies the reviewed plan, and deploys a snapshot
 existing `retail-ai-platform` app. The workflow starts the app if necessary.
 Deploying job and pipeline definitions does not trigger either resource.
 
-The [workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. At that point the environment was absent. A successful validation job alone does not update the live workspace.
+The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48472554122) validated and deployed the bundle and app using the `databricks-free` environment.
 
 ## One-time setup
 
@@ -29,14 +29,22 @@ The [workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retai
 
 ## Plan and recovery
 
-New resource keys in `resources/*.yml` can be created automatically. CI stops
-if a known existing resource would be created again, or if the plan would
-delete or replace a resource. Keep resource keys stable. To inspect a stopped
-deployment, use `databricks bundle plan` with the same target and identity. To
-roll back a YAML or notebook change, revert its Git commit on `main` and
-inspect the resulting plan. To keep CI changes from affecting the workspace
-during maintenance, disable the repository deployment variable and avoid
-manual workflow dispatches.
+CI checks Free Edition compute settings before applying the saved plan. It stops if an existing workspace ID changes or the
+plan contains an unexpected action. New resource keys can be created. After
+deployment, read-only smoke checks confirm the existing bundle bindings and
+the live job schedules and pipeline settings. The Databricks job keeps
+its existing schedule and triggers the pipeline.
+
+Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
+both manual dispatch deployments and automatic push deployments. Repository
+validation still runs. Cancel any deployment workflow already queued or
+running and check its Databricks state before resuming deployments. Clear the
+lock to allow deployment again. Keep `DATABRICKS_DEPLOY_ENABLED=true` only
+when pushes to `main` should deploy automatically.
+
+To inspect a blocked deployment, run `databricks bundle plan` with the same
+target and identity. To roll back a source or configuration change, revert
+the Git commit on `main` and inspect the resulting plan.
 
 The bundle deploys source files to its own workspace root. Databricks Git
 folders are independent checkouts. A jobs/pipelines deployment does not pull
