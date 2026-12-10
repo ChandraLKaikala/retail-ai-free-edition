@@ -84,12 +84,19 @@ def quality_candidate(spark, table):
 def publish_quality_candidate(spark, table, manifest, candidate):
     if read_publication(spark, table) != candidate:
         raise RuntimeError("Curation publication changed while quality checks were running.")
-    args = {"group": GROUP, "id": candidate.publication_id}
+    if not candidate.candidate_version or candidate.candidate_batch_ids is None:
+        raise RuntimeError("Quality publication requires an exact candidate version and batch set.")
+    batches = validated_batch_ids(candidate.candidate_batch_ids)
+    literals = ", ".join(f"'{batch}'" for batch in batches)
+    fence = f"""dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+      AND candidate_version = :version
+      AND sort_array(candidate_batch_ids) = CAST(array({literals}) AS ARRAY<STRING>)"""
+    args = {"group": GROUP, "id": candidate.publication_id, "version": candidate.candidate_version}
     spark.sql(f"""
     MERGE INTO {manifest} m USING (
       SELECT explode(candidate_batch_ids) AS batch_id
       FROM {table}
-      WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+      WHERE {fence}
     ) p ON m.batch_id = p.batch_id
     WHEN MATCHED AND m.status = 'TRANSFORMED' THEN UPDATE SET
       status = 'CURATED', curated_completed_at = current_timestamp()
@@ -97,7 +104,7 @@ def publish_quality_candidate(spark, table, manifest, candidate):
     remaining = spark.sql(f"""
     SELECT COUNT(*) AS n FROM (
       SELECT explode(candidate_batch_ids) AS batch_id FROM {table}
-      WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+      WHERE {fence}
     ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
     WHERE m.status IS NULL OR m.status <> 'CURATED'
     """, args=args).first().n
@@ -106,7 +113,7 @@ def publish_quality_candidate(spark, table, manifest, candidate):
     spark.sql(f"""
     UPDATE {table}
     SET published_version = candidate_version, status = 'PUBLISHED', published_at = current_timestamp()
-    WHERE dataset_group = :group AND publication_id = :id AND status = 'VERIFYING'
+    WHERE {fence}
     """, args=args)
     current = read_publication(spark, table)
     if (current is None or current.publication_id != candidate.publication_id or current.status != "PUBLISHED"

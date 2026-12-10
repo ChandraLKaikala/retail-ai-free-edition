@@ -1188,6 +1188,34 @@ def test_expanded_curation_routes_affected_dimensions_and_checks_per_table_count
     assert "actual.get((batch.batch_id, name)) != (rows, rows)" in silver
 
 
+def test_publication_metadata_rejects_duplicate_batches_and_version_changes(monkeypatch):
+    import importlib.util
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    name = "retail_publication_metadata"
+    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
+    policy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, policy)
+    spec.loader.exec_module(policy)
+    spark = MagicMock()
+    spark.table.return_value.columns = ["candidate_batch_ids"]
+    row = SimpleNamespace(publication_id="same",status="VERIFYING",published_version="old",
+                          candidate_version="v2",batch_ids=["daily_20261209"])
+    spark.sql.return_value.collect.return_value = [row]
+    before = policy.read_publication(spark,"publication")
+    row.candidate_version = "v3"
+    after = policy.read_publication(spark,"publication")
+    assert before != after
+    row.batch_ids *= 2
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.read_publication(spark,"publication")
+    spark.reset_mock()
+    with pytest.raises(ValueError,match="Duplicate"):
+        policy.begin_publication(spark,"publication","new","v3",row.batch_ids,before)
+    spark.sql.assert_not_called()
+
+
 def test_stale_quality_results_cannot_approve_a_different_publication(monkeypatch):
     import importlib.util
     import sys
@@ -1218,7 +1246,7 @@ def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatc
     policy = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, policy)
     spec.loader.exec_module(policy)
-    candidate = policy.Publication("requested", "VERIFYING", "v1", ("daily_20261209",))
+    candidate = policy.Publication("requested", "VERIFYING", "v1", ("daily_20261209",), "v2")
     monkeypatch.setattr(policy, "read_publication", lambda *args: candidate)
     spark = MagicMock()
     spark.sql.return_value.first.return_value = SimpleNamespace(n=1)
@@ -1229,6 +1257,9 @@ def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatc
     assert all("explode(candidate_batch_ids)" in statement for statement in statements)
     assert all("publication_id = :id" in statement for statement in statements)
     assert not any("SET published_version" in statement for statement in statements)
+    assert all("candidate_version = :version" in statement and "sort_array(candidate_batch_ids)" in statement
+               for statement in statements)
+    assert all(call.kwargs["args"]["version"] == "v2" for call in spark.sql.call_args_list)
 
 
 def test_curated_schema_drift_fails_before_table_mutation():
@@ -1304,31 +1335,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_publication_metadata_rejects_duplicate_batches_and_version_changes(monkeypatch):
-    import importlib.util
-    import sys
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-    name = "retail_publication_metadata"
-    spec = importlib.util.spec_from_file_location(name, NB_DIR / "retail_publication.py")
-    policy = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, name, policy)
-    spec.loader.exec_module(policy)
-    spark = MagicMock()
-    spark.table.return_value.columns = ["candidate_batch_ids"]
-    row = SimpleNamespace(publication_id="same",status="VERIFYING",published_version="old",
-                          candidate_version="v2",batch_ids=["daily_20261209"])
-    spark.sql.return_value.collect.return_value = [row]
-    before = policy.read_publication(spark,"publication")
-    row.candidate_version = "v3"
-    after = policy.read_publication(spark,"publication")
-    assert before != after
-    row.batch_ids *= 2
-    with pytest.raises(ValueError,match="Duplicate"):
-        policy.read_publication(spark,"publication")
-    spark.reset_mock()
-    with pytest.raises(ValueError,match="Duplicate"):
-        policy.begin_publication(spark,"publication","new","v3",row.batch_ids,before)
-    spark.sql.assert_not_called()
