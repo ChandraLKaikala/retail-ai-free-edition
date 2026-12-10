@@ -1,0 +1,31 @@
+import ast
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+def choose(current, previous):
+    source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
+    names = {"previous_release","verified_week_payload","get_or_train","select_release"}
+    nodes = [n for n in ast.parse(source).body if getattr(n,"name","") in names]
+    scope = dict(current_row=current, previous_row=previous, json=json)
+    exec(compile(ast.Module(nodes,type_ignores=[]),"<real release selection>","exec"),scope)
+    return scope["select_release"](scope["get_or_train"],scope["previous_release"],dict)
+
+
+def test_good_current_release_survives_invalid_prior_receipt():
+    current = SimpleNamespace(copies=1,payload='{"id":"current"}')
+    prior = SimpleNamespace(copies=2,payload='{"id":"ambiguous"}')
+    assert choose(current,prior)==({"id":"current"},{"id":"current"},None)
+
+
+def test_invalid_current_receipt_uses_only_a_validated_prior_release():
+    current = SimpleNamespace(copies=2,payload='{"id":"ambiguous"}')
+    prior = SimpleNamespace(copies=1,payload='{"id":"prior"}')
+    assert choose(current,prior)==({"id":"prior"},{"id":"prior"},"RuntimeError")
+    with pytest.raises(RuntimeError,match="ambiguous"):
+        choose(current,None)
+    with pytest.raises(RuntimeError,match="Malformed"):
+        choose(current,SimpleNamespace(copies=1,payload='{}'))

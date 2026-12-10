@@ -1016,11 +1016,11 @@ def test_release_regression_gate_and_fallback():
     def unavailable():
         raise RuntimeError("artifact missing")
     previous = {"version":15}
-    assert choose(unavailable,previous,dict) == (previous,previous,"RuntimeError")
+    assert choose(unavailable,lambda: previous,dict) == (previous,previous,"RuntimeError")
     with pytest.raises(RuntimeError,match="artifact missing"):
-        choose(unavailable,None,dict)
+        choose(unavailable,lambda: None,dict)
     with pytest.raises(FileNotFoundError):
-        choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
+        choose(unavailable,lambda: previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
 
 def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
     import importlib.util

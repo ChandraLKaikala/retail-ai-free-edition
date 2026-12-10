@@ -400,19 +400,22 @@ def verified_week_payload(row):
 release_rows = spark.sql(f"""SELECT release_week,count(*) AS copies,max(payload) AS payload
   FROM {ML}.verified_releases WHERE release_week<=:week
   GROUP BY release_week ORDER BY release_week DESC LIMIT 2""", args={"week":week}).collect()
-current = next((verified_week_payload(r) for r in release_rows if r.release_week==week),None)
-previous = next((verified_week_payload(r) for r in release_rows if r.release_week<week),None)
+current_row = next((r for r in release_rows if r.release_week==week), None)
+previous_row = next((r for r in release_rows if r.release_week<week), None)
+
+def previous_release():
+    return verified_week_payload(previous_row) if previous_row is not None else None
 
 def get_or_train():
-    if current is not None:
-        return current
+    if current_row is not None:
+        return verified_week_payload(current_row)
     if bounds.train_through is None:
         raise ValueError("No uninterrupted 210-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
     trained = registry.search_runs([experiment.experiment_id],
         filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
         max_results=1, order_by=["attributes.start_time DESC"])
-    run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous)
+    run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous_release())
     if published_input() != (curation_version,publication_id):
         raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
@@ -424,11 +427,12 @@ def get_or_train():
         FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
     return verified_week_payload(row)
 
-def select_release(select_current, previous, loader):
+def select_release(select_current, read_previous, loader):
     try:
         payload = select_current()
         return payload, loader(payload), None
     except Exception as exc:
+        previous = read_previous()
         if previous is None:
             raise
         # The fallback must load all three original artifacts. Its provenance is
@@ -443,9 +447,10 @@ release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}-
 if evaluation_only:
     if bounds.train_through is None:
         raise ValueError("No uninterrupted 210-day interval for temporal evaluation")
-    evaluation_run = train_release(bounds.train_through,current or previous,report_only=True)
+    incumbent = verified_week_payload(current_row) if current_row is not None else previous_release()
+    evaluation_run = train_release(bounds.train_through,incumbent,report_only=True)
     dbutils.notebook.exit(json.dumps({"mlflow_run_id":evaluation_run,"report":"evaluation/report.json"}))
-release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous, load_release)
+release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous_release, load_release)
 def score_batches(frames):
     for frame in frames:
         for start in range(0, len(frame), 512):
