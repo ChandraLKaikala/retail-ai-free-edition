@@ -47,6 +47,27 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     app = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(app)
 
+    calls = []
+    response = types.SimpleNamespace(
+        status=types.SimpleNamespace(state="SUCCEEDED"),
+        manifest=types.SimpleNamespace(schema=types.SimpleNamespace(columns=[types.SimpleNamespace(name="value")])),
+        result=types.SimpleNamespace(data_array=[["ok"]]),
+    )
+    def execute_statement(**kwargs):
+        calls.append(kwargs["statement"])
+        return response
+    app.w = types.SimpleNamespace(statement_execution=types.SimpleNamespace(execute_statement=execute_statement))
+    monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
+    assert app.run_sql("SELECT * FROM private.secret") == [{"error": "Query is not approved."}]
+    assert calls == []
+    approved = app.QUERIES["quality"]
+    assert app.run_sql(approved) == [{"value": "ok"}]
+    assert calls == [approved]
+    assert app.run_sql(approved + "; DELETE FROM private.secret") == [{"error": "Query is not approved."}]
+    assert calls == [approved]
+    assert app.run_sql(app.METRIC_QUERIES["revenue"]) == [{"value": "ok"}]
+    assert calls == [approved, app.METRIC_QUERIES["revenue"]]
+
     def query(statement):
         if "GROUPING SETS" in statement:
             return [{"is_total":"1","scoring_run_id":"generation","churn_count":0,"churn_rate_pct":0,"customers":1,
@@ -68,3 +89,16 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn", "segments"}
 
     assert app.health() == {"status": "ok"}
+
+
+def test_display_value_keeps_null_distinct_from_zero():
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    function = source.split("function displayValue(", 1)[1].split("\n}", 1)[0]
+    script = "function displayValue(" + function + "\n}\n" + """
+      const assert = require('node:assert/strict');
+      assert.equal(displayValue(null, '$', '%'), 'Unavailable');
+      assert.equal(displayValue(undefined, '', ' orders'), 'Unavailable');
+      assert.equal(displayValue(0, '', '%'), '0%');
+      assert.equal(displayValue('12', '$'), '$12');
+    """
+    subprocess.run(["node", "-e", script], check=True)

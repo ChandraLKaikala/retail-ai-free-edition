@@ -35,6 +35,8 @@ def warehouse_id():
 
 def run_sql(sql):
     """Execute a predefined read-only SQL statement and return named rows."""
+    if sql not in APPROVED_QUERIES:
+        return [{"error": "Query is not approved."}]
     if not query_slots.acquire(timeout=5):
         return [{"error": "Retail query capacity is busy. Try again."}]
     try:
@@ -82,8 +84,7 @@ def metrics():
     return collect_metrics()
 
 
-def collect_metrics():
-    queries = {
+METRIC_QUERIES = {
         "revenue": f"""
             SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
                    SUM(total_orders) AS total_orders,
@@ -104,7 +105,7 @@ def collect_metrics():
         """,
         "scores": f"""
             SELECT scoring_run_id, segment_label, GROUPING(segment_label) AS is_total,
-                   COUNT(*) AS customers, SUM(is_anomaly) AS anomaly_count,
+                   COUNT(*) AS customers, MAX(scored_at) AS scored_at, SUM(is_anomaly) AS anomaly_count,
                    ROUND(AVG(is_anomaly)*100,2) AS anomaly_rate_pct,
                    SUM(churn_predicted) AS churn_count, ROUND(AVG(churn_predicted)*100,2) AS churn_rate_pct
             FROM {CATALOG}.retail_ml.churn_predictions
@@ -128,6 +129,10 @@ def collect_metrics():
             ORDER BY revenue DESC
         """,
     }
+
+
+def collect_metrics():
+    queries = METRIC_QUERIES
     single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn"}
     result = {}
     unavailable = []
@@ -142,6 +147,7 @@ def collect_metrics():
                     continue
                 total = totals[0]
                 result["scoring_run_id"] = total["scoring_run_id"]
+                result["scored_at"] = total.get("scored_at")
                 result["churn"] = {"churn_count":total["churn_count"],"churn_rate_pct":total["churn_rate_pct"],"total_customers":total["customers"]}
                 result["anomaly"] = {"anomaly_count":total["anomaly_count"],"anomaly_rate_pct":total["anomaly_rate_pct"],"total_scored":total["customers"]}
                 result["segments"] = [{"segment_label":r["segment_label"],"count":r["customers"]} for r in rows if str(r["is_total"])=="0"]
@@ -239,6 +245,9 @@ QUERIES = {
         ORDER BY total_revenue DESC LIMIT 10
     """,
 }
+
+# Only these complete static statements may reach the service principal.
+APPROVED_QUERIES = frozenset(METRIC_QUERIES.values()) | frozenset(QUERIES.values())
 
 AGENT_DESCRIPTIONS = {
     "revenue": "Revenue & Sales Analytics",
@@ -435,19 +444,22 @@ async function loadMetrics() {
     }
 
     if (data.revenue) {
-      grid.append(card('Total Revenue', '$' + (data.revenue.total_revenue ?? 'Unavailable').toLocaleString(), (data.revenue.total_orders || 0) + ' orders'));
+      grid.append(card('Total Revenue', displayValue(data.revenue.total_revenue, '$'), displayValue(data.revenue.total_orders, '', ' orders')));
     }
     if (data.customers) {
-      grid.append(card('Customers', (data.customers.customer_count || 0).toLocaleString(), 'Avg revenue: $' + (data.customers.avg_revenue ?? 'Unavailable').toLocaleString()));
+      grid.append(card('Customers', displayValue(data.customers.customer_count), 'Avg revenue: ' + displayValue(data.customers.avg_revenue, '$')));
     }
     if (data.quality) {
-      grid.append(card('DQ Pass Rate', (data.quality.overall_pass_rate_pct ?? 'Unavailable') + '%', (data.quality.total_rules || 0) + ' rules checked'));
+      grid.append(card('DQ Pass Rate', displayValue(data.quality.overall_pass_rate_pct, '', '%'), displayValue(data.quality.total_rules, '', ' rules checked')));
     }
     if (data.anomaly) {
-      grid.append(card('Anomalies', (data.anomaly.anomaly_count || 0), (data.anomaly.anomaly_rate_pct ?? 'Unavailable') + '% of customers'));
+      grid.append(card('Anomalies', displayValue(data.anomaly.anomaly_count), displayValue(data.anomaly.anomaly_rate_pct, '', '% of customers')));
     }
     if (data.churn) {
-      grid.append(card('30-day inactivity risk', (data.churn.churn_rate_pct ?? 'Unavailable') + '%', (data.churn.churn_count || 0) + ' predicted inactive'));
+      grid.append(card('30-day inactivity risk', displayValue(data.churn.churn_rate_pct, '', '%'), displayValue(data.churn.churn_count, '', ' predicted inactive')));
+    }
+    if (data.scored_at) {
+      grid.append(card('Model scores updated', data.scored_at, 'Source timestamp'));
     }
     if (data.segments) {
       grid.append(card('Segments', (data.segments.length || 0), 'customer groups identified'));
@@ -486,6 +498,10 @@ async function loadMetrics() {
     const grid = document.getElementById('metrics-grid');
     grid.replaceChildren(card('Error loading metrics. Make sure the E2E job has been run.', '', ''));
   }
+}
+
+function displayValue(value, prefix = '', suffix = '') {
+  return value == null ? 'Unavailable' : prefix + value.toLocaleString() + suffix;
 }
 
 function card(label, value, sub) {
