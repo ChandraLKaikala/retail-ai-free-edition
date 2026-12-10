@@ -313,6 +313,14 @@ pending registration is resolved, the next training run can publish again.
 
 The [verified training run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/87878353835231) scored 10,000 rows and logged skipped publishing for pending churn versions 10 and 11 and segmentation version 10. The run created no new Unity Catalog model versions. Version 9 was ready for both models at verification time.
 
+On December 10, 2026 UTC, the three pending versions were recovered from
+their original MLflow runs. Unity Catalog subsequently reported churn versions
+10 and 11 and segmentation version 10 as `READY`. Each registered artifact
+directory contained 11 source files whose contents were verified by SHA-256.
+Recovery used the workspace Files API to upload to the existing model versions.
+These checks cover the recovered versions. Verify the registry status and run
+history separately when a later training run publishes a new model.
+
 ### Databricks Genie
 
 The standalone **Retail AI Agent** uses curated Gold tables for sales, data
