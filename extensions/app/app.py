@@ -6,6 +6,7 @@ from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from itertools import islice
 from flask import Flask, request, jsonify
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout
@@ -23,15 +24,23 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CATALOG):
     raise ValueError("RETAIL_CATALOG must be a valid unquoted identifier")
 
 
+def validated_warehouse_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value.strip()):
+        raise ValueError("Invalid Retail SQL warehouse binding.")
+    return value.strip()
+
+
 @lru_cache(maxsize=1)
 def warehouse_id():
     configured = os.getenv("DATABRICKS_WAREHOUSE_ID")
-    if configured:
-        return configured
-    warehouses = [warehouse.id for warehouse in w.warehouses.list() if warehouse.id]
+    if configured is not None:
+        return validated_warehouse_id(configured)
+    # Read at most two entries: a second entry proves ambiguity. Never
+    # silently skip an entry with missing identity or enumerate the account.
+    warehouses = list(islice(w.warehouses.list(), 2))
     if len(warehouses) != 1:
         raise RuntimeError("Configure DATABRICKS_WAREHOUSE_ID for the Retail app.")
-    return warehouses[0]
+    return validated_warehouse_id(warehouses[0].id)
 
 
 def run_sql(sql):

@@ -175,3 +175,42 @@ def test_score_freshness_is_explicit_and_deterministic():
       assert.equal(scoreFreshness('2026-12-11T00:00:00Z', now), 'Freshness unavailable');
     """
     subprocess.run(["node", "-e", script], check=True)
+
+def test_warehouse_binding_is_validated_and_discovery_is_bounded(monkeypatch):
+    import ast
+    import os
+    import re
+    from functools import lru_cache
+    from itertools import islice
+    from types import SimpleNamespace
+    import pytest
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    tree = ast.parse(source)
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name in {"validated_warehouse_id", "warehouse_id"}]
+    calls = []
+    def discovered():
+        for value in ("existing", "other", "never-read"):
+            calls.append(value)
+            yield SimpleNamespace(id=value)
+    scope = {"os": os, "re": re, "lru_cache": lru_cache, "islice": islice,
+             "w": SimpleNamespace(warehouses=SimpleNamespace(list=discovered))}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<warehouse>", "exec"), scope)
+    resolve = scope["warehouse_id"]
+    for value in ("", "x/y", "id?query=1", "x" * 129):
+        monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", value)
+        with pytest.raises(ValueError, match="warehouse binding"):
+            resolve()
+    assert calls == []
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", " existing ")
+    assert resolve() == "existing"
+    resolve.cache_clear()
+    monkeypatch.delenv("DATABRICKS_WAREHOUSE_ID")
+    with pytest.raises(RuntimeError, match="Configure"):
+        resolve()
+    assert calls == ["existing", "other"]
+    scope["w"].warehouses.list = lambda: iter([SimpleNamespace(id=None)])
+    with pytest.raises(ValueError, match="warehouse binding"):
+        resolve()
+    scope["w"].warehouses.list = lambda: iter([SimpleNamespace(id="existing")])
+    assert resolve() == "existing"
