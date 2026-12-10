@@ -27,9 +27,10 @@ def test_dev_catalog_is_not_adopted_catalog():
     assert bundle["targets"]["dev"]["variables"]["target_catalog"] == "retail_demo_dev"
     assert bundle["variables"]["target_catalog"]["default"] == "workspace"
 
-def test_genai_explicit_revision_and_total_budget():
+def test_genai_runs_fresh_and_preserves_total_budget():
     source = (NB / "05_genai_agent.py").read_text()
-    assert 'dbutils.widgets.get("deployed_source_revision")' in source
+    assert "evaluation_manifest" not in source
+    assert "dbutils.notebook.exit" not in source
     assert "getContext().notebookPath()" not in source
     assert "documents.corpus_characters > 10_000_000" in source
 
