@@ -1304,3 +1304,22 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("score_pin_contract", NB_DIR / "retail_score_contract.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+    def sql(query):
+        calls.append(query)
+        return SimpleNamespace(first=lambda: SimpleNamespace(version=1.5))
+    spark = SimpleNamespace(sql=sql)
+    with pytest.raises(ValueError, match="catalog"):
+        module.pin_score_views(spark, "workspace; SELECT 1")
+    assert not calls
+    with pytest.raises(ValueError, match="Delta score version"):
+        module.pin_score_views(spark, "workspace")
+    assert len(calls) == 1 and calls[0].startswith("DESCRIBE HISTORY")
