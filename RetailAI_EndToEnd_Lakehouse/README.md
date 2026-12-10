@@ -436,3 +436,5 @@ The daily quality-rule migration updates legacy SQL only when the rule ID, datas
 For a short review of the pipeline and monitoring, see the [demo walkthrough](../docs/DEMO_WALKTHROUGH.md).
 
 A weekly candidate rejected by the promotion gate records its gate metrics, rejection reason, incumbent comparison, cutoff and source versions in the MLflow artifact `evaluation/gate_rejection.json`. The rejection happens before final-cohort evaluation or model artifact registration. These diagnostic runs carry the tag `promotion_gate=rejected`. Only approved training runs carry a recoverable release key.
+
+Canonical churn predictions record the curation publication ID and the pinned Delta versions of fact orders and customer dimensions used for daily scoring. Those versions can differ from the training inputs of a reused model. Before replacing the active generation, staging checks every row against that scoring receipt, the feature cutoff and both model versions. Older generations predate these nullable receipt fields.

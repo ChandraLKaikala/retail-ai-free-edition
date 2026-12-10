@@ -466,6 +466,9 @@ predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("model_run_id", F.lit(release["churn_model"]["run_id"]))
                .withColumn("segmentation_version", F.lit(release["segmentation_model"]["version"]))
                .withColumn("feature_cutoff", F.lit(as_of))
+               .withColumn("scoring_publication_id", F.lit(publication_id))
+               .withColumn("scoring_orders_version", F.lit(source_versions["fact_orders"]).cast("long"))
+               .withColumn("scoring_customers_version", F.lit(source_versions["dim_customers"]).cast("long"))
                .withColumn("actual_churn", F.lit(None).cast("int"))
                .withColumn("scored_at", F.current_timestamp()))
 from retail_score_contract import output_queries, publish_scores
@@ -486,8 +489,14 @@ def reconcile_stage():
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
-      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR model_run_id <> :modelrun) bad
-      FROM {stage_table}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"]}).first()
+      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR NOT (model_run_id <=> :modelrun)
+      OR NOT (model_version <=> :churn_version) OR NOT (segmentation_version <=> :segment_version)
+      OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
+      OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
+      FROM {stage_table}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
+      "churn_version":release["churn_model"]["version"],"segment_version":release["segmentation_model"]["version"],
+      "cutoff":as_of,"publication":publication_id,"orders_version":source_versions["fact_orders"],
+      "customers_version":source_versions["dim_customers"]}).first()
     if counts.n == 0 or counts.n != counts.unique_ids or counts.bad:
         raise ValueError("Staged score coverage, probabilities or provenance failed")
     expected = features(as_of).select("customer_id")
@@ -500,7 +509,8 @@ def commit_stage():
         raise RuntimeError("Curation publication changed before scoring publication")
     if spark.catalog.tableExists(active_table):
         columns = set(spark.table(active_table).columns)
-        additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT"}
+        additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT",
+                     "scoring_publication_id":"STRING","scoring_orders_version":"BIGINT","scoring_customers_version":"BIGINT"}
         missing = [f"{name} {kind}" for name,kind in additions.items() if name not in columns]
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
