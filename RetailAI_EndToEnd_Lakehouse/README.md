@@ -252,6 +252,8 @@ The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaik
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
+Maintenance treats a checkpoint receipt as evidence only when its decoded path belongs to the configured incoming-orders directory. A same-named file elsewhere cannot satisfy the backlog gate.
+
 The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. Formatted landing files must have receipts in the committed source checkpoint, including files already landed when the previous stream stopped. The other owned tables can be maintained independently. VACUUM is skipped by default, even on the weekly run. Set `verified_consumer_retention=true` only on a controlled run after checking each reader, rollback window and pinned Delta version can recover within seven days and no conflicting writer is active. The flag records the operator's confirmation for that invocation. The notebook does not discover reader pins, check rollback requirements, or retain proof of that review. Compaction still runs when eligible. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
@@ -402,5 +404,3 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
 
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
-
-Maintenance treats a checkpoint receipt as evidence only when its decoded path belongs to the configured incoming-orders directory. A same-named file elsewhere cannot satisfy the backlog gate.
