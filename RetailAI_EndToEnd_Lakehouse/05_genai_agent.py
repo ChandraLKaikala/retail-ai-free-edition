@@ -335,6 +335,8 @@ class AgentOrchestrator:
         def matches(keyword): return keyword in q if (" " in keyword or "-" in keyword) else re.search(rf"\b{re.escape(keyword)}\b", q) is not None
         if q.strip(" !?.") in {"hello", "hi", "hey"} or matches("weather") or matches("send an email"):
             return "unsupported"
+        if reviewed_guide(query) is not None:
+            return "knowledge"
         for agent_name, keywords in self.ROUTING.items():
             if any(matches(k) for k in keywords): return agent_name
         return "unsupported"
