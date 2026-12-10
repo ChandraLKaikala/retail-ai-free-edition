@@ -170,3 +170,6 @@ Only reviewed action families pinned to immutable commits can access their decla
 Historical curation reuses a certificate only when its manifest contains one completed receipt with a valid business date and ordered completion timestamps. Publication checks for exactly one manifest row per fenced candidate batch before and after promotion. It rejects malformed table identifiers, unsupported control states, invalid batch dates, and malformed readback counts.
 
 Weekly model release selection requires one verified receipt per week. Model promotion requires finite, in-range incumbent comparison metrics when an incumbent is available. Maintenance validates checkpoint JSON and receipt identities against the configured landing subtree and caps inspection at 100,000 receipts. These checks preserve the existing checkpoint and serving resources.
+
+Schedule reporting accepts only history for the requested job. A run counts as
+successful after Databricks reports both termination and success.

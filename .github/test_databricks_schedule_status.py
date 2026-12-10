@@ -1,9 +1,12 @@
 """Check schedule reporting without yielding to unrelated manual successes."""
 
 from datetime import datetime, timedelta, timezone
+import json
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from databricks_schedule_status import latest_daily_tick, summarize
+from databricks_schedule_status import latest_daily_tick, recent_runs, summarize
 
 
 UTC = timezone.utc
@@ -65,6 +68,34 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertEqual(summarize(self.schedule, [valid], self.now)["status"], "SUCCEEDED")
         self.assertEqual(summarize(self.schedule, [valid, fake_run(102, self.tick)],
                                    self.now, history_limit=1)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_result_before_termination_does_not_certify_success(self):
+        previous = fake_run(101, self.tick - timedelta(days=1))
+        finishing = fake_run(102, self.tick, state="TERMINATING")
+        report = summarize(self.schedule, [previous, finishing], self.now)
+        self.assertEqual(report["status"], "IN_PROGRESS")
+        self.assertEqual(report["latest_success"]["run_id"], 101)
+
+        for lifecycle in ("SKIPPED", "INTERNAL_ERROR", "UNKNOWN"):
+            with self.subTest(lifecycle=lifecycle):
+                invalid = fake_run(103, self.tick, state=lifecycle)
+                report = summarize(self.schedule, [invalid], self.now)
+                self.assertEqual(report["status"], "HISTORY_NOT_EVALUATED")
+                self.assertIsNone(report["latest_success"])
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_history_must_belong_to_the_requested_job(self, cli):
+        record = {**fake_run(101, self.tick), "job_id": 42}
+        cli.return_value = SimpleNamespace(stdout=json.dumps([record]))
+        self.assertEqual(recent_runs("42", self.now), [record])
+        self.assertIn("--job-id", cli.call_args.args[0])
+        self.assertEqual(cli.call_args.args[0][4], "42")
+
+        for invalid in ({**record, "job_id": 43}, {**record, "job_id": True}, fake_run(101, self.tick)):
+            with self.subTest(invalid=invalid):
+                cli.return_value = SimpleNamespace(stdout=json.dumps([record, invalid]))
+                with self.assertRaisesRegex(SystemExit, "requested job"):
+                    recent_runs("42", self.now)
 
     def test_date_rollover_and_dst_in_schedule_timezone(self):
         schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}
