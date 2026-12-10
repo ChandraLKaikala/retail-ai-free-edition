@@ -26,21 +26,25 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+if spark.conf.get("spark.sql.session.timeZone") != "UTC":
+    raise RuntimeError("Required UTC session configuration was not applied")
+for key, value in {
+    "spark.databricks.delta.optimizeWrite.enabled": "true",
+    "spark.databricks.delta.autoCompact.enabled": "true",
+}.items():
+    try:
+        spark.conf.set(key, value)
+    except Exception as error:
+        print(f"Optional Spark configuration {key} unavailable ({type(error).__name__})")
+
 schemas = ["retail_bronze", "retail_silver", "retail_gold", "retail_ml",
            "retail_genai", "retail_quality", "retail_monitoring", "retail_metrics", "retail_realtime"]
 for s in schemas:
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CAT}.{s}")
     print(f"✓ Schema ready: {CAT}.{s}")
 
-for key, value in {
-    "spark.sql.session.timeZone": "UTC",
-    "spark.databricks.delta.optimizeWrite.enabled": "true",
-    "spark.databricks.delta.autoCompact.enabled": "true",
-}.items():
-    try:
-        spark.conf.set(key, value)
-    except Exception:
-        pass
+
 
 print(f"\n✅ Catalog: {CAT} | schemas ready: {len(schemas)} | version: {PROJECT_VERSION}")
 

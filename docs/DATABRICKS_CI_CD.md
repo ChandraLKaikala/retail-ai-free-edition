@@ -150,3 +150,7 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+### Screenshot runtime safeguards
+
+The experimental dev target defaults to the separate pre-provisioned retail_demo_dev catalog; the adopted free target stays unchanged. Required UTC configuration is verified before schema writes and optional setting failures are reported. Initial financial collection is bounded and reconciled; one payable map replaces three maps. Historical catch-up returns only the bounded next dates via SQL. Agent evaluations cache only when an explicit reviewed deployed SHA-256 is supplied; absent identity disables caching. Active corpus bounds are 1,000 documents and 10 million characters. The scheduled business date uses UTC job start date in both ingestion and streaming. Live acceptance and stronger override protection remain necessary; no new catalog was created by this change.

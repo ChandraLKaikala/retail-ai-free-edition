@@ -35,7 +35,9 @@ resources:
       timeout_seconds: 3600
       queue:
         enabled: true
-      # The free target enables this schedule. The dev target stays paused.
+      # The adopted free target enables this schedule. The dev target stays paused.
+      # Job start_time.iso_date is UTC; at 22:00 America/Chicago it is the next UTC date.
+      # Both Bronze and AvailableNow use this same date, including across DST.
       schedule:
         quartz_cron_expression: "0 0 22 * * ?"
         timezone_id: America/Chicago
