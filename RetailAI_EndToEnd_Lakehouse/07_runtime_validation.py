@@ -105,12 +105,13 @@ dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
 workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     invocation = spark.sql(f"""
-    SELECT invocation_id FROM {CAT}.retail_monitoring.stream_executions
-    WHERE workflow_run_id = :id AND status = 'SUCCEEDED'
-    ORDER BY finished_at DESC LIMIT 1
+    SELECT invocation_id, status FROM {CAT}.retail_monitoring.stream_executions
+    WHERE workflow_run_id = :id
+    ORDER BY coalesce(started_at, finished_at) DESC NULLS LAST, invocation_id DESC LIMIT 1
     """, args={"id": workflow_id}).first()
+    completed = bool(invocation and invocation.invocation_id and invocation.status == "SUCCEEDED")
     add("current_available_now_invocation", "streaming",
-        "PASS" if invocation else "FAIL", bool(invocation), True)
+        "PASS" if completed else "FAIL", completed, True)
 
 if validate_optional:
     for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
