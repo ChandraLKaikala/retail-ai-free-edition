@@ -65,6 +65,8 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     assert calls == [approved]
     assert app.run_sql(approved + "; DELETE FROM private.secret") == [{"error": "Query is not approved."}]
     assert calls == [approved]
+    assert app.run_sql(app.METRIC_QUERIES["revenue"]) == [{"value": "ok"}]
+    assert calls == [approved, app.METRIC_QUERIES["revenue"]]
 
     def query(statement):
         if "GROUPING SETS" in statement:
