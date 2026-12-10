@@ -971,6 +971,25 @@ def test_release_regression_gate_and_fallback():
     with pytest.raises(FileNotFoundError):
         choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
 
+def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("score_pin_contract", NB_DIR / "retail_score_contract.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+    def sql(query):
+        calls.append(query)
+        return SimpleNamespace(first=lambda: SimpleNamespace(version=1.5))
+    spark = SimpleNamespace(sql=sql)
+    with pytest.raises(ValueError, match="catalog"):
+        module.pin_score_views(spark, "workspace; SELECT 1")
+    assert not calls
+    with pytest.raises(ValueError, match="Delta score version"):
+        module.pin_score_views(spark, "workspace")
+    assert len(calls) == 1 and calls[0].startswith("DESCRIBE HISTORY")
+
+
 def test_scoring_publish_failures_keep_previous_generation():
     import importlib.util, sqlite3, pytest
     spec = importlib.util.spec_from_file_location("score_contract", NB_DIR / "retail_score_contract.py")

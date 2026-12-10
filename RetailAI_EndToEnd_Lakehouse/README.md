@@ -362,6 +362,8 @@ interface. Bundle file sync copies the JSON without updating the Genie space.
 
 ### Atomic scoring publication and recovery
 
+Pinned score readers validate the catalog identifier and require a nonnegative integer Delta version before creating temporary views. Invalid history fails closed; workspace validation is pending.
+
 The ML task materializes bounded prediction batches in `retail_ml.score_staging`. It checks unique customer keys, exact eligible population, probabilities, segment labels and model lineage. A single Delta overwrite of the existing `retail_ml.churn_predictions` is the publish operation. The table retains its UC identifier and grants. Segment, anomaly and summary projections read this table and expose the same `scoring_run_id`. The app groups churn, segments and anomalies in one statement. Notebook reports pin a Delta version before executing multiple queries.
 
 For an existing workspace, run `scripts/prepare_score_readers.py --warehouse-id <id>` with the Databricks SDK before deploying new consumers. The script reconciles the legacy segment labels, adds generation metadata to the existing score rows, prepares five `active_*` views and mirrors only the corresponding direct SELECT permissions. Keep existing physical derived tables as historical snapshots. Switch external readers of those legacy tables to the active views. Apply the tracked Genie configuration to the existing space after view preparation. A failed stage may be retried; until the validated Delta commit succeeds, readers continue to see the previous scores. The staging table keeps a single candidate. A Delta table version can be read during the configured time-travel retention window.
