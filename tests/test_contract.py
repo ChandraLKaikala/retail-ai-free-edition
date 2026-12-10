@@ -740,3 +740,9 @@ def test_daily_finance_uses_spark_half_up_rounding():
     exec(compile(ast.Module(body=[charge], type_ignores=[]), "incremental_finance", "exec"), scope)
     assert scope["charge"](2.50, 1) == (2.5, 0.13, 0.19, 2.56)
     assert scope["charge"](37.50, 1) == (37.5, 1.88, 2.85, 38.47)
+
+def test_discount_quality_compares_decimal_cents():
+    setup = read_notebook("00_setup.py")
+    rule = next(line for line in setup.splitlines() if '"QR026"' in line)
+    assert "SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6)))" in rule
+    assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
