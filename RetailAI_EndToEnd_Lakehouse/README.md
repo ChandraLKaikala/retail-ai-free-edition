@@ -33,11 +33,11 @@ Synthetic Retail Data
                   Runtime Validation
 ```
 
-The implementation uses Unity Catalog objects, Delta tables, PySpark, MLflow, Structured Streaming with `Trigger.AvailableNow()`, and an optional Lakeflow pipeline source.
+The implementation uses Unity Catalog objects, Delta tables, PySpark, MLflow, Structured Streaming with `Trigger.AvailableNow()`, and a triggered Lakeflow pipeline.
 
 ## Repository Contents
 
-The current project folder contains **12 Databricks Python notebook source files** plus this README.
+This folder contains 13 Databricks Python notebook source files plus this README.
 
 | Order | File | Purpose |
 |---|---|---|
@@ -48,15 +48,16 @@ The current project folder contains **12 Databricks Python notebook source files
 | 5 | `04_ml_training.py` | Trains retail ML workloads and tracks model experiments with MLflow |
 | 6 | `05_genai_agent.py` | Implements a grounded retail assistant with tool routing, knowledge retrieval, SQL guardrails, safety controls, and evaluation |
 | 7 | `06_realtime_streaming.py` | Simulates incremental order events and processes them with Structured Streaming `AvailableNow` |
-| Optional | `06B_lakeflow_pipeline_source.py` | Lakeflow pipeline source using `pyspark.pipelines`; intended for pipeline context rather than normal notebook execution |
+| Lakeflow task | `06B_lakeflow_pipeline_source.py` | Defines the triggered Lakeflow pipeline run by the bundle job |
 | 8 | `07_runtime_validation.py` | Performs end-to-end checks across data, quality, ML, GenAI, streaming, and Unity Catalog resources |
+| 9 | `09_maintenance.py` | Optimizes and vacuums the 11 owned Delta tables after runtime validation |
 | Reference | `08_DAB_DEPLOYMENT_GUIDE.py` | Explains deployment through a companion Databricks Declarative Automation Bundle (DAB) |
 | Interactive | `AGENT_CHAT.py` | Notebook-based interactive interface for querying the grounded retail agent |
 | Dashboard | `RESULTS_DASHBOARD.py` | Results dashboard covering executive KPIs, sales, Customer 360, ML outputs, inventory, data quality, agent evaluation, and realtime/streaming metrics |
 
 ## Recommended Manual Run Order
 
-Run the core notebooks in this sequence:
+To reproduce the deployed run manually, use this sequence:
 
 ```text
 00_setup
@@ -73,7 +74,11 @@ Run the core notebooks in this sequence:
    ↓
 06_realtime_streaming
    ↓
+retail_ai_realtime_pipeline (trigger a Lakeflow refresh)
+   ↓
 07_runtime_validation
+   ↓
+09_maintenance
 ```
 
 After the core pipeline is initialized, use `RESULTS_DASHBOARD.py` to review batch, ML, quality, agent, and realtime results, and use `AGENT_CHAT.py` to interact with the retail agent.
@@ -133,7 +138,7 @@ This approach provides a repeatable streaming demonstration without requiring an
 
 ### Lakeflow Pipeline
 
-`06B_lakeflow_pipeline_source.py` provides an optional managed Lakeflow implementation with:
+`06B_lakeflow_pipeline_source.py` defines the managed Lakeflow implementation:
 
 - Auto Loader ingestion
 - streaming Bronze data
@@ -141,9 +146,11 @@ This approach provides a repeatable streaming demonstration without requiring an
 - streaming Silver transformations
 - a Gold minute-level materialized view
 
-It is intended to be executed by Lakeflow rather than manually. **The Lakeflow pipeline is triggered-only, not continuous** (see "Deploying with Databricks Asset Bundles" below): it runs when triggered and then stops, to stay inside Free Edition quota. Use `06_realtime_streaming.py` unless you specifically need the managed Lakeflow path.
+The scheduled job runs `06_realtime_streaming.py` and then triggers the managed Lakeflow pipeline before runtime validation. The Lakeflow update stops after processing available data. Its minute-level materialized view is in `retail_realtime`; the notebook streaming path maintains `retail_gold.live_sales_minute`.
 
 ### Results Dashboard
+
+The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3f5de841caaa89e51a2e31acf82) is a Workspace draft that matches the dashboard definition in GitHub. Bundle sync excludes that definition to avoid creating a duplicate. The [Retail Databricks App](../extensions/app/README.md) presents live metrics and recent notebook history separately.
 
 `RESULTS_DASHBOARD.py` provides a consolidated notebook dashboard over the project outputs. It includes executive KPIs, recent revenue by channel, Customer 360, churn-risk distribution, customer segments, anomaly results, demand baseline, inventory health, data-quality results, agent evaluation/interactions, live sales, and streaming health. Run the numbered pipeline notebooks first; run `06_realtime_streaming.py` before expecting live streaming views.
 
@@ -165,9 +172,9 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 Free Edition limits respected by the bundle and the notebooks:
 
 - **Serverless only** — no custom clusters, no GPU, no job clusters in the DAB job or pipeline.
-- **Max 5 concurrent job tasks per account** — the DAB job runs its 9 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
+- **Max 5 concurrent job tasks per account** — the DAB job runs its 10 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
 - **1 active Lakeflow pipeline per pipeline type** — exactly one pipeline is defined (`retail_ai_realtime_pipeline`).
-- **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its 9th task, so nothing in the bundle provisions another warehouse.
+- **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its 10th and final task, so nothing in the bundle provisions another warehouse.
 - **No R / Scala, no provisioned model serving** — Python/PySpark only; ML models are logged and registered with MLflow, not served from a provisioned endpoint.
 
 ## Deploying with Databricks Asset Bundles (DAB)
@@ -179,17 +186,22 @@ The bundle deploys outside the Git folder, under `/Workspace/Users/<user>/.bundl
 ### Prerequisites
 
 - Databricks CLI installed and authenticated to the target workspace (`databricks auth login`, or a configured profile).
-- A writable Unity Catalog catalog for the project tables. The bundle variable `target_catalog` defaults to `workspace`; override it with `-v target_catalog=<your catalog>` or by editing the default in `databricks.yml`. Never point it at the Marketplace catalog.
+- A writable Unity Catalog catalog for the project tables. The bundle variable `target_catalog` defaults to `workspace`; override it with `--var="target_catalog=<your catalog>"` or by editing the default in `databricks.yml`. Never point it at the Marketplace catalog.
 
 ### Deploy and run (Free Edition target)
+
+For an existing Workspace deployment, verify the resource mappings and review the plan before applying it. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md).
 
 ```bash
 # From the repo root. Validate the bundle first — this catches YAML
 # and reference errors before anything is deployed.
 databricks bundle validate -t free
 
-# Deploy the job + pipeline definitions to the workspace.
-databricks bundle deploy -t free
+# Inspect the plan, especially resource IDs and the daily schedule.
+databricks bundle plan -t free -o json > retail-bundle-plan.json
+
+# Apply the reviewed plan.
+databricks bundle deploy -t free --plan retail-bundle-plan.json
 
 # Run the end-to-end job on demand outside its daily 10 p.m. Central run.
 databricks bundle run -t free retail_ai_e2e_job
@@ -208,17 +220,13 @@ Use `-t dev` instead of `-t free` for a development deployment; both targets use
 
 ## Continuous Integration (CI)
 
-Every push and pull request runs the project's CI workflow (`.github/workflows/static-checks.yml`):
+The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs notebook syntax and bundle contract tests for pull requests and pushes to `main`. The deployment job uses the live `free` target to run authenticated bundle validation, apply the reviewed plan, and deploy a snapshot to the existing Retail App. The job runs only after the tests pass on `main` and `DATABRICKS_DEPLOY_ENABLED` is set to `true`.
 
-- **Bundle validation** — `databricks bundle validate -t free` (and `-t dev`) so a broken `databricks.yml` / `resources/*.yml` never reaches the main branch.
-- **Tests** — the test suite under `tests/` (run with `pytest`), covering the parts that can be checked without a workspace: SQL rule patterns (including the `NOT EXISTS` referential-integrity rules), bundle YAML structure, and maintenance-SQL conventions such as `RETAIN 168 HOURS`.
-- **Notebook smoke checks** — Python syntax checks over the notebook source files, so a syntax error in a `.py` notebook is caught in CI rather than at job-run time.
-
-CI validates; it does not deploy. Deployment stays a deliberate manual step (`databricks bundle deploy -t free`) from a trusted machine, and no workspace credentials are stored in the repo.
+The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md) for the GitHub environment setup, live resource IDs, and manual verification steps.
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-Maintenance runs as the **9th and final task of `retail_ai_e2e_job`** (`09_maintenance.py`, task key `maintenance`, after `07_runtime_validation`). It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
+Maintenance runs as the **10th and final task of `retail_ai_e2e_job`** (`09_maintenance.py`, task key `maintenance`, after `07_runtime_validation`). It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`
@@ -227,6 +235,8 @@ Maintenance runs as the **9th and final task of `retail_ai_e2e_job`** (`09_maint
 
 `sql/maintenance.sql` holds the same 11 statements as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
 
+Save exact row counts for investigations with `report_row_counts=true`. Scheduled maintenance skips those additional scans.
+
 **Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
 ## Getting Started
@@ -234,8 +244,8 @@ Maintenance runs as the **9th and final task of `retail_ai_e2e_job`** (`09_maint
 1. Import or clone the project into a Databricks workspace.
 2. Run `00_setup.py` and select the target catalog when prompted.
 3. Execute the core notebooks in the recommended order above.
-4. Run `07_runtime_validation.py` to verify the end-to-end implementation.
-5. Run `09_maintenance.py` (or the DAB job, which runs it as its final task) to OPTIMIZE and VACUUM the tables.
+4. Check the output of `07_runtime_validation.py` and the final `09_maintenance.py` task.
+5. Check the current validation and run history before relying on displayed results.
 6. Open `RESULTS_DASHBOARD.py` to review project results.
 7. Open `AGENT_CHAT.py` to explore the agent interactively.
 
@@ -256,6 +266,12 @@ This repository is a portfolio/demo implementation intended to demonstrate how m
 ```text
 .
 ├── databricks.yml
+├── dashboards/
+│   └── retail_gold_explorer.lvdash.json
+├── docs/
+│   └── DATABRICKS_CI_CD.md
+├── extensions/
+│   └── app/
 ├── resources/
 │   ├── job.yml
 │   └── pipeline.yml
@@ -284,12 +300,7 @@ This repository is a portfolio/demo implementation intended to demonstrate how m
 
 Built as an end-to-end demonstration of modern retail data engineering, analytics, ML, GenAI, and realtime processing on Databricks.
 
-## GitHub Actions deployment
-
-See the [Databricks deployment runbook](../docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
-
-
-### Model publishing status
+## Model publishing status
 
 The training task writes scored tables and logs the selected models to the
 MLflow experiment. Unity Catalog publishing has a separate outcome. Look at
@@ -298,3 +309,6 @@ If an earlier version of a model remains pending, training skips another
 publish attempt for that model to avoid accumulating incomplete versions.
 Inspect the pending version and retain the last ready version. Once the
 pending registration is resolved, the next training run can publish again.
+
+
+The [verified training run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/87878353835231) scored 10,000 rows and logged skipped publishing for pending churn versions 10 and 11 and segmentation version 10. The run created no new Unity Catalog model versions. Version 9 was ready for both models at verification time.

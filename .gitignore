@@ -1,7 +1,10 @@
-# Hide markdown files (except README)
+# Ignore exported Markdown outside the project documentation.
 *.md
-!README.md
 *.markdown
+!README.md
+!/AGENTS.md
+!/docs/**/*.md
+!/docs/**/*.markdown
 
 # Databricks
 .databricks/
