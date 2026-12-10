@@ -60,3 +60,22 @@ def test_stream_missing_dates_are_limited_before_driver_collection():
     assert "LEFT ANTI JOIN landed" in source
     assert "ORDER BY business_date LIMIT 7" in source
     assert "dbutils.fs.ls(INPUT_PATH)" not in source
+
+def test_scheduled_business_date_is_utc_across_dst():
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["retail_ai_e2e_job"]
+    assert job["schedule"]["timezone_id"] == "America/Chicago"
+    for month in (1, 7):
+        local = datetime(2026, month, 10, 22, tzinfo=ZoneInfo("America/Chicago"))
+        assert local.astimezone(timezone.utc).day == 11
+    tasks = {task["task_key"]: task for task in job["tasks"]}
+    assert tasks["bronze_ingestion"]["notebook_task"]["base_parameters"]["business_date"] == "{{job.start_time.iso_date}}"
+    assert tasks["realtime_streaming"]["notebook_task"]["base_parameters"]["event_batch_id"] == "{{job.start_time.iso_date}}"
+
+def test_app_deployment_requires_manual_opt_in():
+    workflow = yaml.load((ROOT / ".github/workflows/static-checks.yml").read_text(), Loader=yaml.BaseLoader)
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["deploy_app"]["default"] == "false"
+    step = workflow["jobs"]["deploy-databricks"]["steps"][-1]
+    assert "workflow_dispatch" in step["env"]["DEPLOY_OPTIONAL_APP"]
+    assert step["run"].index('if [[ "$DEPLOY_OPTIONAL_APP" != true ]]') < step["run"].index("db_cli apps start")
