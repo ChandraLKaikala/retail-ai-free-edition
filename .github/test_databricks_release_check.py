@@ -104,6 +104,22 @@ class FreeEditionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Undefined serverless"):
             check_compatibility({"resources": self.resources})
 
+    def test_duplicate_environment_or_normalized_package_cannot_hide_a_conflict(self):
+        job = self.resources["jobs"]["refresh"]
+        job["environments"] = [
+            {"environment_key": "ml", "spec": {"dependencies": ["mlflow>=2"]}},
+            {"environment_key": "ml", "spec": {"dependencies": ["mlflow==2.22.4"]}},
+        ]
+        with self.assertRaisesRegex(SystemExit, "duplicate serverless environment"):
+            check_compatibility({"resources": self.resources})
+        job["environments"] = [
+            {"environment_key": "ml", "spec": {"dependencies": ["scikit_learn==1.7.2", "Scikit-Learn==1.6.1"]}},
+        ]
+        with self.assertRaisesRegex(SystemExit, "Duplicate serverless environment dependency"):
+            check_compatibility({"resources": self.resources})
+        job["environments"][0]["spec"]["dependencies"] = ["scikit-learn==1.7.2"]
+        check_compatibility({"resources": self.resources})
+
     def test_continuous_pipeline_is_rejected(self):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):

@@ -59,14 +59,30 @@ def check_compatibility(config):
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
-        environments = {item["environment_key"]: item["spec"] for item in job.get("environments", [])}
+        environments = {}
+        for item in job.get("environments", []):
+            environment = item.get("environment_key")
+            if (not isinstance(environment, str) or not environment.strip()
+                    or environment in environments or not isinstance(item.get("spec"), dict)):
+                sys.exit(f"Invalid or duplicate serverless environment declaration: {key}")
+            environments[environment] = item["spec"]
         for task in (*tasks, *loop_tasks):
             if task.get("environment_key") and task["environment_key"] not in environments:
                 sys.exit(f"Undefined serverless task environment: {key}")
         for environment, spec in environments.items():
-            if any(not re.fullmatch(r"[A-Za-z0-9_.-]+(?:\[[^\]]+\])?==[A-Za-z0-9_.!+-]+", item)
-                   for item in spec.get("dependencies", [])):
-                sys.exit(f"Unpinned serverless environment dependency: {key}/{environment}")
+            dependencies = spec.get("dependencies", [])
+            if not isinstance(dependencies, list):
+                sys.exit(f"Invalid serverless environment dependency list: {key}/{environment}")
+            seen = set()
+            for item in dependencies:
+                if not isinstance(item, str) or not re.fullmatch(
+                    r"[A-Za-z0-9_.-]+(?:\[[^\]]+\])?==[A-Za-z0-9_.!+-]+", item
+                ):
+                    sys.exit(f"Unpinned serverless environment dependency: {key}/{environment}")
+                package = re.sub(r"[-_.]+", "-", item.split("==", 1)[0].split("[", 1)[0]).lower()
+                if package in seen:
+                    sys.exit(f"Duplicate serverless environment dependency: {key}/{environment}")
+                seen.add(package)
 
     for key, pipeline in resources.get("pipelines", {}).items():
         if (
