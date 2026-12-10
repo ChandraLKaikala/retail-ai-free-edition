@@ -146,6 +146,8 @@ Product demand compares an eight-week weekday mean, an unseasonal eight-week mea
 
 ### GenAI / Agent Layer
 
+The manual agent validates active document IDs and source content before replacing its knowledge tables. Whitespace is normalized before it creates chunks.
+
 The interactive `AGENT_CHAT` notebook accepts at most 2,000 characters and a sales lookback of 1–90 days. It reports a generic unavailable response on query failures rather than displaying raw backend exception text.
 
 `05_genai_agent.py` implements a grounded retail assistant that operates over project data and knowledge. The design includes tool routing, knowledge retrieval, guarded read-only SQL behavior, safety filtering, and evaluation.

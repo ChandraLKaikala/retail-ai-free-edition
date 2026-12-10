@@ -87,18 +87,21 @@ if run_signature and all(spark.catalog.tableExists(f"{CAT}.retail_genai.{table}"
         dbutils.notebook.exit("Evaluation inputs unchanged")
 # Reject ambiguous document identity and empty/oversized content before replacing
 # either public index table. The character limit bounds the 3-digit chunk key.
-invalid = spark.sql(f"""
-SELECT doc_id
-FROM {CAT}.retail_bronze.knowledge_documents
-WHERE status='Active'
-GROUP BY doc_id
-HAVING doc_id IS NULL OR length(trim(doc_id)) = 0 OR count(*) <> 1
-    OR count_if(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
-                OR length(content) > 499000) > 0
-LIMIT 1
-""").take(1)
-if invalid:
-    raise ValueError("Active knowledge documents have invalid identity or content")
+documents = spark.sql(f"""
+WITH document_checks AS (
+    SELECT doc_id, COUNT(*) AS copies,
+           COUNT_IF(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
+                    OR length(content) > 499000) AS invalid_content
+    FROM {CAT}.retail_bronze.knowledge_documents
+    WHERE status='Active'
+    GROUP BY doc_id
+)
+SELECT COUNT(*) AS document_count,
+       COUNT_IF(doc_id IS NULL OR length(trim(doc_id)) = 0 OR copies <> 1 OR invalid_content > 0) AS invalid
+FROM document_checks
+""").first()
+if not documents.document_count or documents.invalid:
+    raise ValueError("Active knowledge documents are missing or have invalid identity or content")
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents AS
 SELECT doc_id AS document_id, title, doc_type AS document_type, topic,

@@ -685,6 +685,15 @@ def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
     assert "private fixture" not in ask("sales")["answer"]
 
 
+def test_knowledge_index_validates_identity_before_replacement():
+    source = (NB_DIR / "05_genai_agent.py").read_text()
+    assert source.index("Active knowledge documents are missing or have invalid identity") < source.index("CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents")
+    assert "GROUP BY doc_id" in source
+    assert "length(content) > 499000" in source
+    assert "copies <> 1" in source
+    assert "not documents.document_count" in source
+
+
 def test_notebook_agent_routes_evaluation_queries():
     path = ROOT / "RetailAI_EndToEnd_Lakehouse" / "05_genai_agent.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1304,11 +1313,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_knowledge_index_validates_identity_before_replacement():
-    source = (NB_DIR / "05_genai_agent.py").read_text()
-    assert source.index("Active knowledge documents have invalid identity") < source.index("CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents")
-    assert "GROUP BY doc_id" in source
-    assert "length(content) > 499000" in source
-    assert "count(*) <> 1" in source
