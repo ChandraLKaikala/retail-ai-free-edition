@@ -23,6 +23,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid
 from datetime import datetime, timezone
+from retail_demo_scenarios import EXPANDED_V1_COUNTS
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -44,18 +45,23 @@ WHEN MATCHED THEN UPDATE SET publication_id = s.publication_id, candidate_versio
 WHEN NOT MATCHED THEN INSERT (dataset_group, publication_id, candidate_version, status, started_at)
 VALUES (s.dataset_group, s.publication_id, s.candidate_version, 'TRANSFORMING', current_timestamp())
 """, args={"invocation": RUN_ID, "version": CURATION_VERSION})
-batches = spark.sql(f"SELECT batch_id FROM {MANIFEST} WHERE status = 'BRONZE_WRITTEN'").collect()
+batches = spark.sql(f"SELECT batch_id, expected_rows FROM {MANIFEST} WHERE status = 'BRONZE_WRITTEN'").collect()
 batch_ids = [row.batch_id for row in batches]
 for batch_id in batch_ids:
-    if not re.fullmatch(r"snapshot_v1|daily_[0-9]{8}", batch_id):
+    if not re.fullmatch(r"snapshot_v1|(?:daily_|expanded_v1_)[0-9]{8}", batch_id):
         raise RuntimeError("Unexpected ingestion manifest batch ID")
 full_snapshot = "snapshot_v1" in batch_ids or revision_refresh
-has_daily_batch = any(batch_id.startswith("daily_") for batch_id in batch_ids)
+has_expanded_batch = any(batch_id.startswith("expanded_v1_") for batch_id in batch_ids)
+has_daily_batch = has_expanded_batch or any(batch_id.startswith("daily_") for batch_id in batch_ids)
+expanded_dimensions_and_returns = {"dim_customers", "dim_products", "fact_returns"}
 batch_sql = ", ".join(f"'{batch_id}'" for batch_id in batch_ids) or "NULL"
 incremental_silver = {
     "fact_orders": f"o._batch_id IN ({batch_sql})",
     "fact_order_items": f"_batch_id IN ({batch_sql})",
     "fact_payments": f"_batch_id IN ({batch_sql})",
+    "dim_customers": f"_batch_id IN ({batch_sql})",
+    "dim_products": f"p._batch_id IN ({batch_sql})",
+    "fact_returns": f"r._batch_id IN ({batch_sql})",
 }
 incremental_gold = {
     "daily_sales_summary": "EXISTS (SELECT 1 FROM _changed_orders c WHERE c.order_date = f.order_date AND c.channel = f.channel)",
@@ -73,6 +79,8 @@ def publish(table, key, source):
         spark.sql(f"CREATE TABLE {full_name} USING DELTA AS {source}")
         return
     if not full_snapshot and name not in date_sensitive:
+        if name in expanded_dimensions_and_returns and not has_expanded_batch:
+            return
         if not has_daily_batch or name not in incremental_silver.keys() | incremental_gold.keys():
             return
     columns = spark.table(full_name).columns
@@ -162,12 +170,13 @@ SELECT customer_id, first_name, last_name, concat(first_name,' ',last_name) as f
        loyalty_points, current_date() as valid_from, date('9999-12-31') as valid_to,
        true as is_current, _batch_id, _run_id
 FROM {CAT}.retail_bronze.customers
+WHERE {affected('retail_silver.dim_customers')}
 """)
 print("Created: dim_customers")
 
 # COMMAND ----------
 
-publish("retail_silver.dim_products", "product_id", f"SELECT p.product_id, p.name as product_name, p.category_id, c.name as category_name, p.supplier_id, p.price, p.cost, p.price-p.cost as gross_margin, round((p.price-p.cost)/p.price*100,2) as margin_pct, p.sku, p.weight_kg, p.status FROM {CAT}.retail_bronze.products p LEFT JOIN {CAT}.retail_bronze.categories c ON p.category_id=c.category_id")
+publish("retail_silver.dim_products", "product_id", f"SELECT p.product_id, p.name as product_name, p.category_id, c.name as category_name, p.supplier_id, p.price, p.cost, p.price-p.cost as gross_margin, round((p.price-p.cost)/p.price*100,2) as margin_pct, p.sku, p.weight_kg, p.status FROM {CAT}.retail_bronze.products p LEFT JOIN {CAT}.retail_bronze.categories c ON p.category_id=c.category_id WHERE {affected('retail_silver.dim_products')}")
 print("Created: dim_products")
 
 # COMMAND ----------
@@ -241,6 +250,7 @@ SELECT r.return_id, r.order_id, r.product_id, r.reason, to_date(r.return_date) a
        datediff(to_date(r.return_date),to_date(o.order_date)) as days_to_return
 FROM {CAT}.retail_bronze.returns r
 LEFT JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id
+WHERE {affected('retail_silver.fact_returns')}
 """)
 publish("retail_silver.fact_inventory_daily_movement", "product_id warehouse_id snapshot_date", f"""
 SELECT product_id, warehouse_id, to_date(event_date) as snapshot_date,
@@ -468,30 +478,37 @@ INSERT INTO {CAT}.retail_monitoring.pipeline_runs
 VALUES ('{RUN_ID}','02_silver_gold_pipeline','silver_gold','SUCCEEDED',{curated_rows},timestamp('{_silver_start}'),current_timestamp(),{round((datetime.now(timezone.utc).replace(tzinfo=None) - _silver_start).total_seconds(), 2)},'{PROJECT_VERSION}','free-edition','')
 """)
 if has_daily_batch:
-    reconciliation_error = spark.sql(f"""
-    WITH inputs AS (
-        SELECT _batch_id AS batch_id, COUNT(*) AS row_count, COUNT(DISTINCT order_id) AS ids, 'orders' AS dataset
-        FROM {CAT}.retail_silver.fact_orders WHERE _batch_id IN ({batch_sql}) GROUP BY _batch_id
-        UNION ALL
-        SELECT b._batch_id, COUNT(s.item_id), COUNT(DISTINCT s.item_id), 'items'
-        FROM {CAT}.retail_bronze.order_items b
-        LEFT JOIN {CAT}.retail_silver.fact_order_items s ON s.item_id = b.item_id AND s.order_id = b.order_id
+    base_counts = {"orders": 30, "order_items": 30, "payments": 30}
+    publish_keys = {
+        "orders": ("fact_orders", "order_id", ("customer_id", "store_id")),
+        "order_items": ("fact_order_items", "item_id", ("order_id", "product_id")),
+        "payments": ("fact_payments", "payment_id", ("order_id",)),
+    }
+    if has_expanded_batch:
+        publish_keys.update({
+            "returns": ("fact_returns", "return_id", ("order_id", "product_id")),
+            "customers": ("dim_customers", "customer_id", ()),
+            "products": ("dim_products", "product_id", ()),
+        })
+    counts = []
+    for table, (target, key, required_matches) in publish_keys.items():
+        matches = " AND ".join(f"s.{column} <=> b.{column}" for column in (key, *required_matches))
+        counts.append(f"""
+        SELECT b._batch_id AS batch_id, '{table}' AS dataset, COUNT(s.{key}) AS row_count,
+               COUNT(DISTINCT s.{key}) AS ids
+        FROM {CAT}.retail_bronze.{table} b LEFT JOIN {CAT}.retail_silver.{target} s ON {matches}
         WHERE b._batch_id IN ({batch_sql}) GROUP BY b._batch_id
-        UNION ALL
-        SELECT b._batch_id, COUNT(s.payment_id), COUNT(DISTINCT s.payment_id), 'payments'
-        FROM {CAT}.retail_bronze.payments b
-        LEFT JOIN {CAT}.retail_silver.fact_payments s ON s.payment_id = b.payment_id AND s.order_id = b.order_id
-        WHERE b._batch_id IN ({batch_sql}) GROUP BY b._batch_id
-    )
-    SELECT m.batch_id FROM {MANIFEST} m LEFT JOIN inputs i ON m.batch_id = i.batch_id
-    WHERE m.batch_id IN ({batch_sql}) AND m.batch_id RLIKE '^daily_[0-9]{{8}}$'
-    GROUP BY m.batch_id, m.expected_rows
-    HAVING COUNT(i.dataset) <> 3 OR MIN(i.row_count) <> m.expected_rows / 3
-        OR MAX(i.row_count) <> m.expected_rows / 3 OR MIN(i.ids) <> m.expected_rows / 3
-    LIMIT 1
-    """).first()
-    if reconciliation_error:
-        raise RuntimeError(f"Silver reconciliation failed for {reconciliation_error.batch_id}")
+        """)
+    totals = spark.sql(" UNION ALL ".join(counts)).collect()
+    actual = {(row.batch_id, row.dataset): (row.row_count, row.ids) for row in totals}
+    for batch in batches:
+        if batch.batch_id == "snapshot_v1":
+            continue
+        expected = EXPANDED_V1_COUNTS if batch.batch_id.startswith("expanded_v1_") else base_counts
+        if sum(expected.values()) != batch.expected_rows or any(
+            actual.get((batch.batch_id, name)) != (rows, rows) for name, rows in expected.items()
+        ):
+            raise RuntimeError(f"Silver reconciliation failed for {batch.batch_id}")
 if batch_ids:
     spark.sql(f"""
     UPDATE {MANIFEST} SET status = 'TRANSFORMED'
