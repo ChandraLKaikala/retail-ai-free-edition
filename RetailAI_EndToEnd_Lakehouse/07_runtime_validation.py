@@ -53,7 +53,14 @@ queries=[
 ("dq_rule_errors",f"SELECT COUNT(*) FROM {CAT}.retail_quality.quality_results WHERE status='ERROR'",0),
 ("bronze_silver_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders b LEFT ANTI JOIN {CAT}.retail_silver.fact_orders s ON b.order_id=s.order_id",0),
 ("silver_gold_customer_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_gold.customer_360 g ON s.customer_id=g.customer_id",0),
-("null_churn_predictions",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions WHERE churn_probability IS NULL",0),
+("silver_bronze_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.fact_orders s LEFT ANTI JOIN {CAT}.retail_bronze.orders b ON s.order_id=b.order_id",0),
+("gold_silver_customer_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_gold.customer_360 g LEFT ANTI JOIN {CAT}.retail_silver.dim_customers s ON g.customer_id=s.customer_id",0),
+("duplicate_silver_order_keys",f"SELECT COUNT(*)-COUNT(DISTINCT order_id) FROM {CAT}.retail_silver.fact_orders",0),
+("duplicate_gold_customer_keys",f"SELECT COUNT(*)-COUNT(DISTINCT customer_id) FROM {CAT}.retail_gold.customer_360",0),
+("duplicate_ml_customer_keys",f"SELECT COUNT(*)-COUNT(DISTINCT customer_id) FROM {CAT}.retail_ml.churn_predictions",0),
+("ml_missing_customers",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_ml.churn_predictions m ON s.customer_id=m.customer_id",0),
+("ml_unexpected_customers",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions m LEFT ANTI JOIN {CAT}.retail_silver.dim_customers s ON m.customer_id=s.customer_id",0),
+("null_churn_predictions",f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions WHERE churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1",0),
 ("forecast_negative_units",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE predicted_units < 0",0)]
 for name,sql,exp in queries:
     try:
@@ -65,7 +72,7 @@ for name,sql,exp in queries:
 # DBTITLE 1,Validation Results with History & Exceptions
 try:
     customers=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers"); scored=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions")
-    add("ml_customer_coverage","ml","PASS" if customers==scored else "FAIL",scored,customers)
+    add("ml_customer_coverage","ml","PASS" if customers>0 and customers==scored else "FAIL",scored,customers)
 except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer count",str(e))
 dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
 validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"

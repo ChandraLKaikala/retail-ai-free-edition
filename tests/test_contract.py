@@ -202,6 +202,23 @@ def test_ml_training_uses_pinned_sdk_artifact_upload_environment():
     assert "databricks-sdk==0.174.0" in dependencies
 
 
+def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
+    source = read_notebook("07_runtime_validation.py")
+    tree = ast.parse(source)
+    queries = next(n for n in tree.body if isinstance(n, ast.Assign)
+                   and any(isinstance(x, ast.Name) and x.id == "queries" for x in n.targets))
+    scope = {"CAT": "workspace"}
+    exec(compile(ast.Module(body=[queries], type_ignores=[]), "<runtime queries>", "exec"), scope)
+    checks = {name: (sql, expected) for name, sql, expected in scope["queries"]}
+    for name in ("silver_bronze_order_reconciliation", "gold_silver_customer_reconciliation",
+                 "ml_missing_customers", "ml_unexpected_customers"):
+        assert "LEFT ANTI JOIN" in checks[name][0] and checks[name][1] == 0
+    for name in ("duplicate_silver_order_keys", "duplicate_gold_customer_keys", "duplicate_ml_customer_keys"):
+        assert "COUNT(*)-COUNT(DISTINCT" in checks[name][0]
+    assert "NOT BETWEEN 0 AND 1" in checks["null_churn_predictions"][0]
+    assert "customers>0 and customers==scored" in source
+
+
 def test_bundle_file_paths_resolve_like_the_validator():
     """Every bundle file reference must resolve the way DAB validates it.
 
