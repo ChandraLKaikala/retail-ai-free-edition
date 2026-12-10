@@ -56,6 +56,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     result = app.metrics()
     assert result["unavailable"] == ["quality"]
     assert result["revenue"] == {"value": "1"}
+    app.metrics_cache["value"] = None
     monkeypatch.setattr(app, "run_sql", lambda statement: [{"error": "unavailable"}])
     assert app.metrics()[1] == 503
     for value in (None, [], {"message": []}, {"message": "x" * 2001}):
@@ -65,3 +66,5 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     monkeypatch.setattr(app, "run_sql", lambda statement: [{"value": None}])
     partial = app.metrics()
     assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "anomaly", "churn", "segments"}
+
+    assert app.health() == {"status": "ok"}
