@@ -567,6 +567,16 @@ def test_dashboard_datasets_are_all_referenced():
 
 # ------------------------------------------------------------- ML / GenAI
 
+def test_runtime_validation_checks_demand_coverage_and_support():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    for name in ("forecast_duplicate_products", "forecast_missing_products",
+                 "forecast_unexpected_products", "forecast_invalid_evaluation"):
+        assert name in source
+    assert "predicted_units IS NULL OR predicted_units < 0" in source
+    assert "backtest_days <> 21" in source
+    assert "holdout_days <> 7" in source
+
+
 def test_ml_demand_forecast_is_a_baseline_not_a_forecast():
     source = read_notebook("04_ml_training.py")
     # The old wording presented the customer-id-ordered split as time-based.
