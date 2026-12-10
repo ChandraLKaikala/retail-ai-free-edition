@@ -1,5 +1,13 @@
 # Retail Databricks App
 
-This source is for the existing `retail-ai-platform` app. The app uses its service principal and runs predefined read-only queries on the Retail tables. Set `DATABRICKS_WAREHOUSE_ID` when the principal can see multiple SQL warehouses. With one visible warehouse, the app selects it automatically. `RETAIL_CATALOG` defaults to `workspace`.
+This source is for the existing [Retail AI Platform](https://retail-ai-platform-7474657016054534.aws.databricksapps.com) app. It uses its service principal and predefined read-only queries over the Retail tables. Grant the principal use of the selected warehouse and read access to the Retail tables it queries. Set `DATABRICKS_WAREHOUSE_ID` if the principal can see multiple SQL warehouses. With one visible warehouse, the app selects it automatically. `RETAIL_CATALOG` defaults to `workspace`.
 
-The enabled GitHub Actions deployment syncs target `free` and deploys this source to the existing app. For a manual deployment, sync target `free`, then deploy a snapshot of the `extensions/app` directory under that target's deployed files path to the existing app. Verify that `/api/metrics` returns populated data after deployment. On Free Edition, app compute automatically stops after its allotted runtime and can be restarted when needed.
+## Deploy and verify
+
+The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app when its deployment gate is enabled. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
+
+Open the app and verify that its authenticated `/api/metrics` response includes populated metrics. The endpoint returns HTTP 503 when none of its queries returns usable data. Check the app logs and warehouse permissions if the response is unavailable. The dashboard’s churn metric classifies the current synthetic snapshot.
+
+## Metrics request performance
+
+The app issues its predefined dashboard queries with at most three workers per request. In two live requests per version, elapsed time changed from 3.77–8.83 seconds to 1.38–1.62 seconds with identical metric responses. Treat these as observed timings in this workspace. The warehouse state and concurrent workloads can change response times.
