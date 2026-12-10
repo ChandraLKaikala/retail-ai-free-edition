@@ -56,6 +56,9 @@ def validated_history(runs, now, history_limit):
                 or not isinstance(run.get("trigger"), str)
                 or not isinstance(state.get("life_cycle_state"), str)):
             return None
+        lifecycle = state["life_cycle_state"]
+        if state.get("result_state") == "SUCCESS" and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+            return None
         try:
             if start_time(run) > now:
                 return None
@@ -80,7 +83,11 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         if run.get("state", {}).get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
         and run.get("state", {}).get("result_state") != "SUCCESS"
     ]
-    successful = (run for run in runs if run.get("state", {}).get("result_state") == "SUCCESS")
+    successful = (
+        run for run in runs
+        if run["state"]["life_cycle_state"] == "TERMINATED"
+        and run["state"].get("result_state") == "SUCCESS"
+    )
     snapshot = {
         "latest": scheduled[0] if scheduled else None,
         "latest_success": max(successful, key=start_time, default=None),
@@ -97,7 +104,7 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         result = scheduled[0]["state"]
         if result.get("life_cycle_state") in ACTIVE_STATES:
             status = "IN_PROGRESS"
-        elif result.get("result_state") == "SUCCESS":
+        elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS":
             status = (
                 "LATER_SCHEDULED_SUCCESS"
                 if failed and start_time(failed[0]) >= tick
@@ -127,8 +134,12 @@ def recent_runs(job_id, now):
             timeout=30,
         )
         data = json.loads(call.stdout)
-        if not isinstance(data, list):
-            sys.exit("Unexpected Databricks Jobs history response.")
+        if not isinstance(data, list) or any(
+            not isinstance(run, dict) or type(run.get("job_id")) is not int
+            or str(run["job_id"]) != job_id
+            for run in data
+        ):
+            sys.exit("Databricks Jobs history did not confirm the requested job.")
         return data
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")
