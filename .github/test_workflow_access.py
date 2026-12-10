@@ -41,13 +41,25 @@ def check_workflow(workflow):
         elif "environment" in job:
             raise ValueError(f"{name} must not have access to an environment")
 
+        checkouts = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+        if len(checkouts) != 1:
+            raise ValueError("Each CI job must have exactly one source checkout")
         for step in job["steps"]:
             action = step.get("uses")
             if action and not re.fullmatch(r"[\w.-]+/[\w./-]+@[a-f0-9]{40}", action):
                 raise ValueError(f"Action must be pinned to a full commit: {action}")
             if action and action.startswith("actions/checkout@"):
-                if step.get("with", {}).get("persist-credentials") != "false":
+                options = step.get("with", {})
+                if options.get("persist-credentials") != "false":
                     raise ValueError("Checkout must disable credential persistence")
+                allowed = {"persist-credentials", "fetch-depth", "ref"}
+                if set(options) - allowed:
+                    raise ValueError("Checkout must not redirect to another repository, path or credential")
+                if name == "deploy-databricks":
+                    if options.get("ref") != "${{ github.sha }}":
+                        raise ValueError("Release checkout must use the exact triggering commit")
+                elif options.get("ref") is not None or options.get("fetch-depth") != "0":
+                    raise ValueError("Validation must scan the triggering checkout and its reachable history")
             env = step.get("env", {})
             if re.search(r"\bsecrets\s*[.\[]|toJSON\s*\(\s*secrets\b", str(step), re.I):
                 secret_consumers.append(name)
@@ -103,6 +115,26 @@ class WorkflowAccessTests(unittest.TestCase):
         job = workflow["jobs"]["deploy-databricks"]
         job["steps"][0]["with"]["persist-credentials"] = "true"
         with self.assertRaisesRegex(ValueError, "persistence"):
+            check_workflow(workflow)
+
+    def test_rejects_release_source_substitution(self):
+        for key, value in (("ref", "other-branch"), ("repository", "other/repository"),
+                           ("path", "other-source"), ("token", "other-token")):
+            workflow = deepcopy(self.workflow)
+            job = workflow["jobs"]["deploy-databricks"]
+            job["steps"][0]["with"][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Checkout|checkout"):
+                check_workflow(workflow)
+
+    def test_rejects_duplicate_checkout_or_shallow_validation_history(self):
+        workflow = deepcopy(self.workflow)
+        job = next(job for name, job in workflow["jobs"].items() if name != "deploy-databricks")
+        job["steps"][0]["with"]["fetch-depth"] = "1"
+        with self.assertRaisesRegex(ValueError, "reachable history"):
+            check_workflow(workflow)
+        job["steps"][0]["with"]["fetch-depth"] = "0"
+        job["steps"].append(deepcopy(job["steps"][0]))
+        with self.assertRaisesRegex(ValueError, "exactly one"):
             check_workflow(workflow)
 
     def test_rejects_secret_in_validation(self):

@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The release checkout is explicitly bound to the triggering commit SHA. The workflow contract rejects alternative repositories, credentials, checkout paths, duplicate checkouts, and shallow history during validation. This keeps the recorded release commit aligned with the source actually used for the deployment plan.
