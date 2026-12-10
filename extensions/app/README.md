@@ -17,3 +17,5 @@ Dashboard and chat values are rendered as text nodes. Data returned by the wareh
 The chat endpoint accepts a JSON object with a text `message` of at most 2,000 characters and rejects malformed requests.
 
 Requests are limited to 16 KiB, with up to three warehouse queries per app process and a five-second wait for a query slot. Responses carry no-store and browser security headers. Missing metric rows and entirely null aggregates are reported as unavailable.
+
+The `/healthz` endpoint reports process liveness. Complete metrics responses are cached in process for 15 seconds under the app service identity. Partial or failed results are not cached. SQL requests time out after 50 seconds.

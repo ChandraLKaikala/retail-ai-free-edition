@@ -1,6 +1,8 @@
 import os
 import json
 import re
+import time
+from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -11,6 +13,8 @@ from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16384
 query_slots = BoundedSemaphore(3)
+metrics_lock = Lock()
+metrics_cache = {"value": None, "expires": 0.0}
 w = WorkspaceClient()
 
 CATALOG = os.environ.get("RETAIL_CATALOG", "workspace")
@@ -65,8 +69,20 @@ def security_headers(response):
     return response
 
 
+@app.route("/healthz")
+def health():
+    return jsonify({"status": "ok"})
+
+
 @app.route("/api/metrics")
 def metrics():
+    with metrics_lock:
+        if metrics_cache["value"] is not None and time.monotonic() < metrics_cache["expires"]:
+            return jsonify(metrics_cache["value"])
+    return collect_metrics()
+
+
+def collect_metrics():
     queries = {
         "revenue": f"""
             SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
@@ -138,6 +154,11 @@ def metrics():
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
     if unavailable:
         result["unavailable"] = unavailable
+    else:
+        # Only complete responses are cached. All requests share the app service identity.
+        with metrics_lock:
+            metrics_cache["value"] = result
+            metrics_cache["expires"] = time.monotonic() + 15
     return jsonify(result)
 
 
