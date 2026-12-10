@@ -332,6 +332,30 @@ def test_pipeline_yml_declares_one_serverless_lakeflow_pipeline():
 
 # ------------------------------------------------------------ DQ NOT EXISTS
 
+def test_reviewed_retail_validity_rules_reject_nulls_and_preserve_migration_sources():
+    import runpy
+    import sqlite3
+    policy = runpy.run_path(str(ROOT / "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py"))
+    rules = {row[0]: row for row in policy["reviewed_rules"]("workspace")}
+    previous = policy["previous_rules"]("workspace")
+    fixtures = {
+        "QR006": ("orders", "order_total", "REAL", (None, -1, 10), 2),
+        "QR008": ("order_items", "quantity", "INTEGER", (None, 0, 2), 2),
+        "QR014": ("inventory_events", "quantity", "INTEGER", (None, 0, -2), 2),
+        "QR019": ("customers", "customer_segment", "TEXT", (None, "invalid", "VIP"), 2),
+        "QR020": ("orders", "status", "TEXT", (None, "invalid", "Completed"), 2),
+        "QR024": ("customers", "country", "TEXT", (None, "USA", "US"), 2),
+    }
+    for rule, (table, column, kind, values, expected) in fixtures.items():
+        with sqlite3.connect(":memory:") as db:
+            db.execute(f"CREATE TABLE {table} ({column} {kind})")
+            db.executemany(f"INSERT INTO {table} VALUES (?)", [(value,) for value in values])
+            query = rules[rule][8].replace("workspace.retail_bronze.", "")
+            assert db.execute(query).fetchone()[0] == expected
+        assert previous[rule] != rules[rule][8]
+        assert "IS NULL" not in previous[rule]
+
+
 def test_quality_rules_use_null_safe_not_exists():
     source = read_notebook("retail_quality_policy.py")
     found = set(re.findall(r'"(QR\d{3})"', source))
