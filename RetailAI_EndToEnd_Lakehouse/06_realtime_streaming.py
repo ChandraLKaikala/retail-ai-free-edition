@@ -145,7 +145,10 @@ EVENT_SCHEMA = T.StructType([
     T.StructField("order_total", T.DoubleType(), False), T.StructField("discount_amount", T.DoubleType(), False),
     T.StructField("tax_amount", T.DoubleType(), False), T.StructField("status", T.StringType(), False), T.StructField("source", T.StringType(), False),
 ])
-stream_events = (spark.readStream.schema(EVENT_SCHEMA).option("maxFilesPerTrigger", 100).json(INPUT_PATH))
+stream_events = (spark.readStream.schema(EVENT_SCHEMA)
+                 .option("maxFilesPerTrigger", 100)
+                 .option("maxFileAge", "3650d")
+                 .json(INPUT_PATH))
 print("Structured Streaming file source defined with an explicit schema.")
 
 # COMMAND ----------
