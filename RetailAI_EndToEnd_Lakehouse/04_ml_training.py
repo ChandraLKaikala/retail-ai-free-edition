@@ -6,6 +6,10 @@
 # COMMAND ----------
 
 import json
+import hashlib
+import time
+import tempfile
+from pathlib import Path
 import math
 import os
 import re
@@ -20,7 +24,7 @@ from pyspark.sql import functions as F
 from sklearn.cluster import KMeans
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, f1_score
+from sklearn.metrics import average_precision_score, balanced_accuracy_score, brier_score_loss, confusion_matrix, f1_score, precision_score, recall_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
@@ -42,6 +46,12 @@ FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
 started = datetime.now(timezone.utc)
 RUN_ID = uuid.uuid4().hex
 sample_limit = 4000
+TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
+                "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-v1",
+                "transformation_version":"curated-coverage-v2","features":FEAT,
+                "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
+                "anomaly_contamination":.05}
+CONFIG_DIGEST = hashlib.sha256(json.dumps(TRAIN_CONFIG,sort_keys=True).encode()).hexdigest()
 
 def features(cutoff, labelled=False):
     """Reconstruct order placement as known by the cutoff. Exclude later status/refund changes."""
@@ -69,7 +79,14 @@ def sample(cutoff):
 
 def churn_metrics(model, frame):
     probs = model.predict_proba(frame[FEAT])[:, 1]
-    return {"f1": float(f1_score(frame.churn_label, probs >= .5, zero_division=0)),
+    predicted = probs >= .5
+    tn,fp,fn,tp = confusion_matrix(frame.churn_label,predicted,labels=[0,1]).ravel()
+    return {"precision":float(precision_score(frame.churn_label,predicted,zero_division=0)),
+            "recall":float(recall_score(frame.churn_label,predicted,zero_division=0)),
+            "balanced_accuracy":float(balanced_accuracy_score(frame.churn_label,predicted)),
+            "brier_score":float(brier_score_loss(frame.churn_label,probs)),
+            "tn":int(tn),"fp":int(fp),"fn":int(fn),"tp":int(tp),
+            "f1": float(f1_score(frame.churn_label, predicted, zero_division=0)),
             "pr_auc": float(average_precision_score(frame.churn_label, probs))}
 
 def validate_candidate(candidate, prevalence, incumbent=None):
@@ -82,9 +99,34 @@ def validate_candidate(candidate, prevalence, incumbent=None):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
 def load_release(payload):
+    for name in ("churn_model","segmentation_model"):
+        ref = payload[name]
+        full_name = f"{ML}.{name}"
+        if ref["uri"] != f"models:/{full_name}/{ref['version']}":
+            raise ValueError("Release URI and version mismatch")
+        actual = registry.get_model_version(full_name,ref["version"])
+        if actual.status!="READY" or actual.run_id!=ref["run_id"]:
+            raise ValueError("Release registration status or run mismatch")
+    if payload["anomaly_uri"] != f"runs:/{payload['churn_model']['run_id']}/anomaly_pipeline":
+        raise ValueError("Release anomaly artifact must match the approved training run")
     return (mlflow.sklearn.load_model(payload["churn_model"]["uri"]),
             mlflow.sklearn.load_model(payload["segmentation_model"]["uri"]),
             mlflow.sklearn.load_model(payload["anomaly_uri"]))
+
+def artifact_digest(uri):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(mlflow.artifacts.download_artifacts(artifact_uri=uri,dst_path=tmp))
+        if not (path / "MLmodel").is_file():
+            raise ValueError("Model directory lacks MLmodel metadata")
+        digest = hashlib.sha256()
+        for file in sorted(f for f in path.rglob("*") if f.is_file()):
+            digest.update(file.relative_to(path).as_posix().encode()+b"\0")
+            file_hash = hashlib.sha256()
+            with file.open("rb") as stream:
+                for block in iter(lambda:stream.read(1024*1024),b""):
+                    file_hash.update(block)
+            digest.update(file_hash.digest())
+        return digest.hexdigest()
 
 def verified_version(name, uri, example):
     full_name = f"{ML}.{name}"
@@ -98,19 +140,35 @@ def verified_version(name, uri, example):
             raise
         existing = []
     matches = sorted((v for v in existing if v.run_id == run_id), key=lambda v: int(v.version))
-    version = matches[0] if matches else mlflow.register_model(uri, full_name)
-    if version.status != "READY":
-        raise RuntimeError(f"{name} v{version.version} status {version.status}")
+    usable = [v for v in matches if v.status=="READY"] or [v for v in matches if v.status=="PENDING_REGISTRATION"]
+    if len(matches)>=2 and not usable:
+        raise RuntimeError(f"{name} exceeded the two registration attempts for this run")
+    version = usable[-1] if usable else mlflow.register_model(uri,full_name,await_registration_for=0)
+    for _ in range(12):
+        if version.status!="PENDING_REGISTRATION":
+            break
+        time.sleep(5)
+        version = registry.get_model_version(full_name,version.version)
+    if version.status != "READY" or version.run_id != run_id:
+        raise RuntimeError(f"{name} v{version.version} status {version.status}: verified run required")
     model_uri = f"models:/{full_name}/{version.version}"
     model = mlflow.sklearn.load_model(model_uri)
     pred = model.predict(example)
     if len(pred) != len(example) or not np.isfinite(pred).all():
         raise ValueError(f"Invalid predictions from {model_uri}")
-    return {"uri": model_uri, "version": str(version.version), "run_id": version.run_id}
+    checksum = artifact_digest(model_uri)
+    if checksum != artifact_digest(uri):
+        raise ValueError("Registered files differ from the original training artifacts")
+    if name=="churn_model":
+        probabilities = model.predict_proba(example)
+        if (not np.isfinite(probabilities).all() or np.any((probabilities<0)|(probabilities>1))
+                or not np.allclose(probabilities.sum(axis=1),1)):
+            raise ValueError("Invalid registered class probabilities")
+    return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
 def train_release(as_of, previous):
-    train, validation, test = [sample(as_of - timedelta(days=offset)) for offset in (90, 60, 30)]
-    if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, test)):
+    train, validation, gate, test = [sample(as_of - timedelta(days=offset)) for offset in TRAIN_CONFIG["cutoffs_days"]]
+    if any(set(frame.churn_label.unique()) != {0, 1} for frame in (train, validation, gate)):
         raise ValueError("Temporal evaluation requires both classes in each window")
     models_to_compare = [
         make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", random_state=42)),
@@ -123,25 +181,31 @@ def train_release(as_of, previous):
     churn = max(candidates, key=lambda result: result[0])[1]
     development = pd.concat([train, validation], ignore_index=True)
     churn.fit(development[FEAT], development.churn_label)
-    metrics = churn_metrics(churn, test)
-    prevalence = float(test.churn_label.mean())
+    gate_metrics = churn_metrics(churn, gate)
+    prevalence = float(gate.churn_label.mean())
     incumbent_scores = None
     if previous is not None:
         incumbent = mlflow.sklearn.load_model(previous["churn_model"]["uri"])
-        incumbent_scores = churn_metrics(incumbent, test)
-    validate_candidate(metrics, prevalence, incumbent_scores)
+        incumbent_scores = churn_metrics(incumbent, gate)
+    validate_candidate(gate_metrics, prevalence, incumbent_scores)
+    metrics = churn_metrics(churn, test)
+    cohorts = {}
+    for key,group in test.groupby(pd.cut(test.orders_90d,[-1,0,3,float("inf")],labels=["inactive","light","frequent"]),observed=True):
+        cohorts[str(key)] = {"count":len(group),"prevalence":float(group.churn_label.mean())}
+        if group.churn_label.nunique()==2:
+            cohorts[str(key)].update(churn_metrics(churn,group))
     segment = make_pipeline(StandardScaler(), KMeans(n_clusters=3, random_state=42, n_init=10))
     segment.fit(development[FEAT])
     anomaly = make_pipeline(StandardScaler(), IsolationForest(contamination=.05, random_state=42))
     anomaly.fit(development[FEAT])
-    example = test[FEAT].head(3)
+    example = validation[FEAT].head(3)
     with mlflow.start_run(run_name="retail_temporal_release") as run:
         mlflow.log_params({"label": "no_order_next_30d", "as_of": str(as_of),
-                           "train_cutoff": str(as_of-timedelta(days=90)),
-                           "validation_cutoff": str(as_of-timedelta(days=60)),
+                           "configuration_digest":CONFIG_DIGEST,"train_cutoff":str(as_of-timedelta(days=120)),
+                           "validation_cutoff":str(as_of-timedelta(days=90)), "gate_cutoff":str(as_of-timedelta(days=60)),
                            "test_cutoff": str(as_of-timedelta(days=30))})
         mlflow.log_metrics({"test_"+k: v for k,v in metrics.items()})
-        mlflow.log_metric("test_prevalence_baseline_pr_auc", prevalence)
+        mlflow.log_metric("gate_prevalence_baseline_pr_auc", prevalence)
         if incumbent_scores:
             mlflow.log_metrics({"incumbent_test_"+k:v for k,v in incumbent_scores.items()})
         for path, model in [("churn_pipeline", churn), ("segmentation_pipeline", segment), ("anomaly_pipeline", anomaly)]:
@@ -149,7 +213,8 @@ def train_release(as_of, previous):
         run_id = run.info.run_id
         centres = development.assign(cluster=segment.predict(development[FEAT])).groupby("cluster").orders_90d.mean()
         metadata = {
-            "training_data_through": str(as_of), "test_prevalence": prevalence,
+            "training_data_through":str(as_of),"gate_prevalence":prevalence,
+            "configuration_digest":CONFIG_DIGEST,"training_config":TRAIN_CONFIG,"final_cohorts":cohorts,"gate_metrics":gate_metrics,
             "incumbent_test_metrics": incumbent_scores, "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
             "baseline_orders_90d": float(development.orders_90d.mean()),
             "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
@@ -191,7 +256,7 @@ bounds = spark.sql(f"""
       SELECT max(business_date) AS last_day,count(*) AS days FROM numbered GROUP BY grp
     )
     SELECT max(IF(days>=90,last_day,NULL)) AS score_through,
-           max(IF(days>=180,last_day,NULL)) AS train_through FROM spans
+           max(IF(days>=210,last_day,NULL)) AS train_through FROM spans
 """).first()
 as_of = bounds.score_through
 if as_of is None:
@@ -206,7 +271,7 @@ def get_or_train():
     if current is not None:
         return current
     if bounds.train_through is None:
-        raise ValueError("No uninterrupted 180-day interval for temporal training")
+        raise ValueError("No uninterrupted 210-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
     trained = registry.search_runs([experiment.experiment_id],
         filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
@@ -229,9 +294,12 @@ def select_release(select_current, previous, loader):
             raise
         # The fallback must load all three original artifacts. Its provenance is
         # written to today's rows and the failed candidate is never marked active.
-        return previous, loader(previous), type(exc).__name__
+        reason = type(exc).__name__
+        if isinstance(exc,ValueError) and str(exc).startswith(("Candidate failed","Candidate regressed","No uninterrupted","Release ")):
+            reason += ": "+str(exc)
+        return previous, loader(previous), reason
 
-release_key = f"temporal-v2-{CAT}-{week.isoformat()}-{bounds.train_through}"
+release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}"
 release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous, load_release)
 def score_batches(frames):
     for frame in frames:
@@ -244,9 +312,9 @@ def score_batches(frames):
                                 "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,
                                 "anomaly_score_raw":-anomaly.decision_function(values),
                                 "is_anomaly":(anomaly.predict(values)==-1).astype(int),
-                                "orders_90d":part.orders_90d.to_numpy()})
+                                **{f:part[f].to_numpy() for f in FEAT}})
 
-schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long"
+schema = "customer_id string, churn_probability double, churn_predicted int, cluster int, anomaly_score_raw double, is_anomaly int, orders_90d long, active_days_90d long, recency_days long, orders_30d long"
 predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("model_version", F.lit(release["churn_model"]["version"]))
                .withColumn("model_run_id", F.lit(release["churn_model"]["run_id"]))
@@ -254,38 +322,60 @@ predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("feature_cutoff", F.lit(as_of))
                .withColumn("actual_churn", F.lit(None).cast("int"))
                .withColumn("scored_at", F.current_timestamp()))
-def replace(table, frame):
-    frame.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(table)
-replace(f"{ML}.churn_predictions", predictions)
-scored = spark.table(f"{ML}.churn_predictions")
+from retail_score_contract import output_queries, publish_scores
+
 labels = F.create_map(*[F.lit(v) for k,label in release["labels"].items() for v in (int(k),label)])
-replace(f"{ML}.customer_segments", scored.select("customer_id",F.col("cluster").alias("segment_id"),
-        labels[F.col("cluster")].alias("segment_label"),"segmentation_version","model_run_id","scored_at"))
-replace(f"{ML}.anomaly_scores", scored.select("customer_id","anomaly_score_raw","is_anomaly","model_run_id","scored_at"))
-spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_summary AS
- SELECT is_anomaly,count(*) AS count,avg(churn_probability) AS avg_churn FROM {ML}.churn_predictions GROUP BY is_anomaly""")
-spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.anomaly_kpi AS SELECT current_date() AS report_date,
- count(*) AS total_scored,sum(is_anomaly) AS anomaly_count,avg(is_anomaly)*100 AS anomaly_rate_pct,
- avg(churn_probability) AS avg_churn_risk FROM {ML}.churn_predictions""")
-spark.sql(f"""CREATE OR REPLACE TABLE {OPS}.anomaly_events AS
- SELECT concat('ANM-',customer_id) AS event_id,customer_id AS entity_id,'customer' AS entity_type,
- 'customer_behavior' AS anomaly_type, CASE WHEN rank_pct>=.9 THEN 'critical' WHEN rank_pct>=.7 THEN 'high' ELSE 'medium' END AS severity,
- anomaly_score_raw AS anomaly_score,churn_probability,scored_at AS detected_at
- FROM (SELECT *,percent_rank() OVER(ORDER BY anomaly_score_raw) AS rank_pct FROM {ML}.churn_predictions WHERE is_anomaly=1)
- ORDER BY anomaly_score_raw DESC,customer_id LIMIT 500""")
+candidate = (predictions.withColumn("segment_label",labels[F.col("cluster")])
+             .withColumn("scoring_run_id",F.lit(RUN_ID)))
+stage_table = f"{ML}.score_staging"
+active_table = f"{ML}.churn_predictions"
+
+def stage_scores():
+    # One private Delta commit. No user-facing query uses score_staging.
+    candidate.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(stage_table)
+
+def reconcile_stage():
+    stage = spark.table(stage_table)
+    counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
+      count_if(scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
+      churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
+      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR model_run_id <> :modelrun) bad
+      FROM {stage_table}""",args={"run":RUN_ID,"modelrun":release["churn_model"]["run_id"]}).first()
+    if counts.n == 0 or counts.n != counts.unique_ids or counts.bad:
+        raise ValueError("Staged score coverage, probabilities or provenance failed")
+    expected = features(as_of).select("customer_id")
+    actual = stage.select("customer_id")
+    if expected.subtract(actual).take(1) or actual.subtract(expected).take(1):
+        raise ValueError("Staged customer keys differ from the eligible customer population")
+
+def commit_stage():
+    if spark.catalog.tableExists(active_table):
+        columns = set(spark.table(active_table).columns)
+        additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT"}
+        missing = [f"{name} {kind}" for name,kind in additions.items() if name not in columns]
+        if missing:
+            spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
+        spark.sql(f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_table}")
+    else:
+        spark.sql(f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_table}")
+
+publish_scores(stage_scores, reconcile_stage, commit_stage)
+for name, query in output_queries(active_table).items():
+    output_schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
+    spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
 
 # COMMAND ----------
 
 # Seasonal demand_forecast baseline, not a calibrated forecast. Explicit zero-sale
 # days participate in each weekday mean and each of three 7-day backtest windows.
 spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
- WITH dates AS (SELECT explode(sequence(date_sub(:as_of,76),date_add(:as_of,30))) AS d),
+ WITH dates AS (SELECT explode(sequence(date_sub(:as_of,83),date_add(:as_of,30))) AS d),
  sales AS (SELECT i.product_id,o.order_date AS d,sum(i.quantity) AS units FROM {CAT}.retail_silver.fact_order_items i
- JOIN {CAT}.retail_silver.fact_orders o USING(order_id) WHERE o.order_date BETWEEN date_sub(:as_of,76) AND :as_of
+ JOIN {CAT}.retail_silver.fact_orders o USING(order_id) WHERE o.order_date BETWEEN date_sub(:as_of,83) AND :as_of
  AND o.order_status <> 'Cancelled' GROUP BY i.product_id,o.order_date),
  panel AS (SELECT p.product_id,d.d,coalesce(s.units,0) AS units FROM {CAT}.retail_silver.dim_products p
  CROSS JOIN dates d LEFT JOIN sales s ON s.product_id=p.product_id AND s.d=d.d),
- origins AS (SELECT explode(array(:as_of,date_sub(:as_of,7),date_sub(:as_of,14),date_sub(:as_of,21))) AS origin),
+ origins AS (SELECT explode(array(:as_of,date_sub(:as_of,7),date_sub(:as_of,14),date_sub(:as_of,21),date_sub(:as_of,28))) AS origin),
  weekday_mean AS (SELECT product_id,origin,dayofweek(d) AS weekday,avg(units) AS seasonal,
  max_by(units,d) AS last_week, avg(avg(units)) OVER(PARTITION BY product_id,origin) AS flat
  FROM panel CROSS JOIN origins WHERE d BETWEEN date_sub(origin,55) AND origin GROUP BY product_id,origin,dayofweek(d)),
@@ -293,10 +383,17 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  ON w.product_id=p.product_id AND w.weekday=dayofweek(p.d) AND p.d>w.origin
  AND p.d<=date_add(w.origin,IF(w.origin=:as_of,30,7))),
  errors AS (SELECT product_id,
- avg(IF(origin<:as_of,abs(seasonal-units),NULL)) AS seasonal_mae,
- avg(IF(origin<:as_of,abs(flat-units),NULL)) AS flat_mae,
- avg(IF(origin<:as_of,abs(last_week-units),NULL)) AS last_week_mae,
- count_if(origin<:as_of) AS backtest_days,sum(IF(origin=:as_of,seasonal,0)) AS seasonal_units,
+ avg(IF(origin<date_sub(:as_of,7),abs(seasonal-units),NULL)) AS seasonal_mae,
+ avg(IF(origin<date_sub(:as_of,7),abs(flat-units),NULL)) AS flat_mae,
+ avg(IF(origin<date_sub(:as_of,7),abs(last_week-units),NULL)) AS last_week_mae,
+ count_if(origin<date_sub(:as_of,7)) AS backtest_days,sum(IF(origin=:as_of,seasonal,0)) AS seasonal_units,
+ sum(IF(origin=date_sub(:as_of,7),units,0)) AS holdout_units,
+ sum(IF(origin=date_sub(:as_of,7),abs(flat-units),0)) AS flat_abs,
+ sum(IF(origin=date_sub(:as_of,7),abs(seasonal-units),0)) AS seasonal_abs,
+ sum(IF(origin=date_sub(:as_of,7),abs(last_week-units),0)) AS last_abs,
+ avg(IF(origin=date_sub(:as_of,7),flat-units,NULL)) AS flat_bias,
+ avg(IF(origin=date_sub(:as_of,7),seasonal-units,NULL)) AS seasonal_bias,
+ avg(IF(origin=date_sub(:as_of,7),last_week-units,NULL)) AS last_bias,
  sum(IF(origin=:as_of,flat,0)) AS flat_units,sum(IF(origin=:as_of,last_week,0)) AS last_week_units
  FROM daily GROUP BY product_id)
  SELECT product_id,'next_30d' AS forecast_period,
@@ -305,7 +402,10 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  least(seasonal_mae,flat_mae,last_week_mae) AS backtest_mae,backtest_days,
  CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN '8_week_mean'
  WHEN seasonal_mae<=last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END AS forecast_method,
- seasonal_mae,flat_mae,last_week_mae,current_timestamp() AS generated_at FROM errors""",args={"as_of":as_of})
+ seasonal_mae,flat_mae,last_week_mae,holdout_units,7 AS holdout_days,
+ CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN flat_abs WHEN seasonal_mae<=last_week_mae THEN seasonal_abs ELSE last_abs END / nullif(holdout_units,0) AS holdout_wape,
+ CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN flat_bias WHEN seasonal_mae<=last_week_mae THEN seasonal_bias ELSE last_bias END AS holdout_mean_signed_error,
+ current_timestamp() AS generated_at FROM errors""",args={"as_of":as_of})
 
 # Keep a deterministic, bounded sample per scoring date for delayed observation.
 # Do not assign a label until 30 subsequent calendar days are observable.
@@ -358,6 +458,18 @@ spark.sql(f"""MERGE INTO {ML}.model_monitor_history h USING (
  ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff
  WHEN MATCHED AND (h.matured_sample_size<>s.n OR NOT(h.matured_f1 <=> s.f1))
  THEN UPDATE SET matured_sample_size=s.n,matured_f1=s.f1""")
+# The distribution table retains measurements by actual published generation,
+# independently of eventual corrections to the customer outcome sample.
+profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature_cutoff,
+ datediff(current_date(),feature_cutoff) AS source_age_days,
+ datediff(current_date(),:release_date) AS release_age_days, CAST(:reason AS STRING) AS fallback_reason,
+ percentile_approx(orders_90d,array(.1,.5,.9)) AS orders_90d_p10_p50_p90,
+ percentile_approx(orders_30d,array(.1,.5,.9)) AS orders_30d_p10_p50_p90,
+ percentile_approx(active_days_90d,array(.1,.5,.9)) AS active_days_p10_p50_p90,
+ percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90
+ FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
+ args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
+profile.write.format("delta").mode("append").saveAsTable(f"{ML}.scoring_feature_profiles")
 scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
  :started,current_timestamp(),:duration,'weekly-temporal-v2','free-edition',CAST(:reason AS STRING))""",

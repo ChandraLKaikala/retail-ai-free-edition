@@ -48,6 +48,9 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     spec.loader.exec_module(app)
 
     def query(statement):
+        if "GROUPING SETS" in statement:
+            return [{"is_total":"1","scoring_run_id":"generation","churn_count":0,"churn_rate_pct":0,"customers":1,
+                     "anomaly_count":0,"anomaly_rate_pct":0}]
         return [{"error": "unavailable"}] if "data_quality_kpi" in statement else [{"value": "1"}]
     monkeypatch.setattr(app, "run_sql", query)
     result = app.metrics()

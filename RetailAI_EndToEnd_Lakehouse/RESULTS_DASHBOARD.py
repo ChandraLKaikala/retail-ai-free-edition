@@ -21,6 +21,8 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
+from retail_score_contract import pin_score_views
+score_snapshot_version = pin_score_views(spark,CAT)
 print(f"Dashboard context ready: {CAT}")
 
 # COMMAND ----------
@@ -86,7 +88,7 @@ SELECT
        ELSE 'Low (<40%)' END as risk_band,
   COUNT(*) as customer_count,
   ROUND(AVG(churn_probability)*100,1) as avg_churn_pct
-FROM {CAT}.retail_ml.churn_predictions
+FROM pinned_churn_predictions
 GROUP BY 1 ORDER BY avg_churn_pct DESC
 """))
 
@@ -102,7 +104,7 @@ SELECT s.segment_label,
   ROUND(AVG(c.total_revenue),2) as avg_revenue,
   ROUND(AVG(c.total_orders),1) as avg_orders,
   ROUND(AVG(c.days_since_last_order),0) as avg_recency_days
-FROM {CAT}.retail_ml.customer_segments s
+FROM pinned_customer_segments s
 JOIN {CAT}.retail_gold.customer_kpis c ON s.customer_id = c.customer_id
 GROUP BY s.segment_label
 ORDER BY avg_revenue DESC
@@ -119,7 +121,7 @@ SELECT a.entity_id as customer_id, c.customer_segment, c.country,
   ROUND(a.anomaly_score,4) as anomaly_score,
   ROUND(a.churn_probability,4) as churn_probability,
   c.total_revenue, c.days_since_last_order
-FROM {CAT}.retail_monitoring.anomaly_events a
+FROM pinned_anomaly_events a
 JOIN {CAT}.retail_gold.customer_360 c ON a.entity_id = c.customer_id
 ORDER BY a.anomaly_score DESC
 LIMIT 20

@@ -25,7 +25,7 @@
   "data_sources": {
     "tables": [
       {
-        "identifier": "workspace.retail_gold.anomaly_kpi"
+        "identifier": "workspace.retail_gold.active_anomaly_kpi"
       },
       {
         "identifier": "workspace.retail_gold.daily_sales_summary"
@@ -60,7 +60,7 @@
           "What anomaly rate did the latest scoring run report?"
         ],
         "sql": [
-          "SELECT report_date, total_scored, anomaly_count, anomaly_rate_pct FROM workspace.retail_gold.anomaly_kpi ORDER BY report_date DESC LIMIT 1"
+          "SELECT report_date, total_scored, anomaly_count, anomaly_rate_pct FROM workspace.retail_gold.active_anomaly_kpi ORDER BY report_date DESC LIMIT 1"
         ]
       },
       {

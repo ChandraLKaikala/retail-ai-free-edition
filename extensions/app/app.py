@@ -86,16 +86,14 @@ def metrics():
             FROM {CATALOG}.retail_gold.data_quality_kpi
             ORDER BY report_date DESC LIMIT 1
         """,
-        "anomaly": f"""
-            SELECT anomaly_count, anomaly_rate_pct, total_scored
-            FROM {CATALOG}.retail_gold.anomaly_kpi
-            ORDER BY report_date DESC LIMIT 1
-        """,
-        "churn": f"""
-            SELECT SUM(churn_predicted) AS churn_count,
-                   COUNT(*) AS total_customers,
-                   ROUND(SUM(churn_predicted)*100.0/COUNT(*), 2) AS churn_rate_pct
+        "scores": f"""
+            SELECT scoring_run_id, segment_label, GROUPING(segment_label) AS is_total,
+                   COUNT(*) AS customers, SUM(is_anomaly) AS anomaly_count,
+                   ROUND(AVG(is_anomaly)*100,2) AS anomaly_rate_pct,
+                   SUM(churn_predicted) AS churn_count, ROUND(AVG(churn_predicted)*100,2) AS churn_rate_pct
             FROM {CATALOG}.retail_ml.churn_predictions
+            GROUP BY GROUPING SETS ((scoring_run_id,segment_label),(scoring_run_id))
+            ORDER BY customers DESC
         """,
         "pipeline_runs": f"""
             SELECT notebook, status, start_time, end_time
@@ -106,12 +104,6 @@ def metrics():
             SELECT status, COUNT(*) AS count
             FROM {CATALOG}.retail_monitoring.validation_results_latest
             GROUP BY status
-        """,
-        "segments": f"""
-            SELECT segment_label, COUNT(*) AS count
-            FROM {CATALOG}.retail_ml.customer_segments
-            GROUP BY segment_label
-            ORDER BY count DESC
         """,
         "channels": f"""
             SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders
@@ -126,7 +118,17 @@ def metrics():
     with ThreadPoolExecutor(max_workers=3) as executor:
         for name, rows in zip(queries, executor.map(run_sql, queries.values())):
             if rows and "error" in rows[0]:
-                unavailable.append(name)
+                unavailable.extend(["churn","segments","anomaly"] if name=="scores" else [name])
+            elif name=="scores":
+                totals = [row for row in rows if str(row.get("is_total"))=="1"]
+                if len(totals)!=1:
+                    unavailable.extend(["churn","segments","anomaly"])
+                    continue
+                total = totals[0]
+                result["scoring_run_id"] = total["scoring_run_id"]
+                result["churn"] = {"churn_count":total["churn_count"],"churn_rate_pct":total["churn_rate_pct"],"total_customers":total["customers"]}
+                result["anomaly"] = {"anomaly_count":total["anomaly_count"],"anomaly_rate_pct":total["anomaly_rate_pct"],"total_scored":total["customers"]}
+                result["segments"] = [{"segment_label":r["segment_label"],"count":r["customers"]} for r in rows if str(r["is_total"])=="0"]
             elif rows and (name not in single_row_metrics or any(value is not None for value in rows[0].values())):
                 result[name] = rows[0] if name in single_row_metrics else rows
             else:
@@ -177,7 +179,7 @@ QUERIES = {
     "anomaly": f"""
         SELECT COUNT(*) AS total_anomalies,
                ROUND(AVG(anomaly_score_raw), 4) AS avg_score
-        FROM {CATALOG}.retail_ml.anomaly_scores WHERE is_anomaly = 1
+        FROM {CATALOG}.retail_ml.churn_predictions WHERE is_anomaly = 1
     """,
     "churn": f"""
         SELECT churn_predicted, COUNT(*) AS count,
@@ -187,7 +189,7 @@ QUERIES = {
     """,
     "segment": f"""
         SELECT segment_label, COUNT(*) AS count
-        FROM {CATALOG}.retail_ml.customer_segments
+        FROM {CATALOG}.retail_ml.churn_predictions
         GROUP BY segment_label ORDER BY count DESC
     """,
     "status": f"""
@@ -385,12 +387,12 @@ HTML = '''
       <li><code>workspace.retail_gold.customer_kpis</code> — Per-customer KPIs</li>
       <li><code>workspace.retail_gold.customer_360</code> — Unified customer view</li>
       <li><code>workspace.retail_gold.data_quality_kpi</code> — DQ pass rate</li>
-      <li><code>workspace.retail_gold.anomaly_kpi</code> — Anomaly rate</li>
+      <li><code>workspace.retail_gold.active_anomaly_kpi</code> — Anomaly rate</li>
       <li><code>workspace.retail_gold.product_kpis</code> — Product performance</li>
       <li><code>workspace.retail_gold.store_performance</code> — Store performance</li>
       <li><code>workspace.retail_ml.churn_predictions</code> — Churn model output</li>
-      <li><code>workspace.retail_ml.customer_segments</code> — Segmentation results</li>
-      <li><code>workspace.retail_ml.anomaly_scores</code> — Anomaly detection</li>
+      <li><code>workspace.retail_ml.active_customer_segments</code> — Segmentation results</li>
+      <li><code>workspace.retail_ml.active_anomaly_scores</code> — Anomaly detection</li>
       <li><code>workspace.retail_quality.quality_results</code> — DQ check results</li>
       <li><code>workspace.retail_monitoring.pipeline_runs</code> — Pipeline audit</li>
       <li><code>workspace.retail_monitoring.validation_results_latest</code> — Validation checks</li>

@@ -22,7 +22,7 @@ def notebook_query(fragment, catalog):
 
 
 def check(sql, catalog):
-    days = """(SELECT explode(sequence(DATE '2024-01-01',DATE '2024-07-01')) AS business_date
+    days = """(SELECT explode(sequence(DATE '2023-12-01',DATE '2024-07-01')) AS business_date
      UNION ALL SELECT explode(sequence(DATE '2024-07-03',DATE '2024-10-01')) AS business_date)"""
     coverage = catalog + ".retail_monitoring.ingestion_date_coverage"
     cutoffs = notebook_query("SELECT DISTINCT business_date", catalog).replace(coverage, days)

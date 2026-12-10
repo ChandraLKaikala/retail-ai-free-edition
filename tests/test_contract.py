@@ -694,14 +694,14 @@ def test_temporal_churn_selection_does_not_read_test_partition():
         and node.func.id == "churn_metrics" and len(node.args) == 2
         and isinstance(node.args[1], ast.Name) and node.args[1].id == "test"
     ]
-    assert {node.args[0].id for node in held_out_evaluations} == {"churn","incumbent"}
+    assert {node.args[0].id for node in held_out_evaluations} == {"churn"}
     assert all(node.lineno > candidate_loop.end_lineno for node in held_out_evaluations)
 
 def test_temporal_inputs_and_model_lineage_are_bounded():
     source = read_notebook("04_ml_training.py")
     assert ".limit(sample_limit).toPandas()" in source and source.count(".toPandas()") == 1
     assert "sample_limit = 4000" in source and "range(0, len(frame), 512)" in source
-    assert "(90, 60, 30)" in source and "d > :cutoff AND d <= date_add(:cutoff,30)" in source
+    assert "[120,90,60,30]" in source and "d > :cutoff AND d <= date_add(:cutoff,30)" in source
     assert 'release["churn_model"]["version"]' in source
     assert 'release["churn_model"]["run_id"]' in source
 
@@ -710,18 +710,18 @@ def test_registered_model_readback_precedes_release():
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "registry": SimpleNamespace(search_model_versions=lambda name: []), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace
     import pytest
-    pending = SimpleNamespace(register_model=lambda *args: SimpleNamespace(status="PENDING_REGISTRATION", version="3"))
+    pending = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="PENDING_REGISTRATION", version="3"))
     with pytest.raises(RuntimeError, match="PENDING_REGISTRATION"):
         run_verified(pending)
     def missing_artifact(uri):
         assert uri == "models:/demo.retail_ml.churn_model/4"
         raise FileNotFoundError("model.pkl")
-    missing = SimpleNamespace(register_model=lambda *args: SimpleNamespace(status="READY", version="4"),
+    missing = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="READY",version="4",run_id="abc"),
                               sklearn=SimpleNamespace(load_model=missing_artifact))
     with pytest.raises(FileNotFoundError, match="model.pkl"):
         run_verified(missing)
@@ -803,3 +803,30 @@ def test_release_regression_gate_and_fallback():
         choose(unavailable,None,dict)
     with pytest.raises(FileNotFoundError):
         choose(unavailable,previous,lambda _: (_ for _ in ()).throw(FileNotFoundError()))
+
+def test_scoring_publish_failures_keep_previous_generation():
+    import importlib.util, sqlite3, pytest
+    spec = importlib.util.spec_from_file_location("score_contract", NB_DIR / "retail_score_contract.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    db = sqlite3.connect(":memory:")
+    db.executescript("create table live(id text); insert into live values('old'); create table stage(id text);")
+    def interrupted():
+        raise RuntimeError("interrupted")
+    def stage():
+        db.execute("delete from stage")
+        db.execute("insert into stage values('new')")
+        db.commit()
+    def commit(fail=False):
+        with db:
+            db.execute("delete from live")
+            if fail:
+                interrupted()
+            db.execute("insert into live select * from stage")
+    for steps in [(interrupted,lambda:None,commit),(stage,interrupted,commit),(stage,lambda:None,lambda:commit(True))]:
+        with pytest.raises(RuntimeError,match="interrupted"):
+            module.publish_scores(*steps)
+        assert db.execute("select id from live").fetchall()==[("old",)]
+    module.publish_scores(stage,lambda:None,commit)
+    assert db.execute("select id from live").fetchall()==[("new",)]
+    assert all("scoring_run_id" in q for q in module.output_queries("live").values())
