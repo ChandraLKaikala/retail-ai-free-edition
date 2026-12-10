@@ -135,57 +135,84 @@ print(f"DQ Engine: {len(rules)} rules | {passed} PASS | {failed} FAIL | {errored
 for e in errors:
     print(f"⚠ {e}")
 
-# BLOCKING FAILURES: Critical and Error severity failures stop the pipeline
-if empty_datasets:
-    raise RuntimeError(f"Quality gate found empty datasets: {empty_datasets}")
-if critical_failures:
-    print("\n" + "="*60)
-    print("❌ CRITICAL DQ FAILURES - PIPELINE BLOCKED")
-    print("="*60)
-    for f in critical_failures:
-        print(f"  • {f}")
-    raise ValueError(f"Pipeline halted: {len(critical_failures)} critical data quality failure(s) detected. Fix data issues before proceeding.")
+# Persist latest attempt diagnostics before any blocking exception. Publication remains gated.
+gate_status = 'FAILED' if empty_datasets or critical_failures or error_failures or errored else 'PENDING'
+engine_status = 'FAILED'
+error_message = ''
+kpi_written = False
+try:
+    spark.sql(f"""
+    CREATE OR REPLACE TABLE {CAT}.retail_quality.quality_summary AS
+    SELECT severity, COUNT(*) AS rule_count,
+           SUM(CASE WHEN status='PASS' THEN 1 ELSE 0 END) AS passed,
+           SUM(CASE WHEN status='FAIL' THEN 1 ELSE 0 END) AS failed,
+           SUM(CASE WHEN status='ERROR' THEN 1 ELSE 0 END) AS errors,
+           ROUND(SUM(CASE WHEN status='PASS' THEN 1 ELSE 0 END)*100.0/COUNT(*),1) AS pass_rate_pct
+    FROM {CAT}.retail_quality.quality_results GROUP BY severity
+    """)
+    spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_summary IS 'Aggregated DQ pass/fail counts and pass rate by severity level'")
+    spark.sql(f"""
+    CREATE OR REPLACE TABLE {CAT}.retail_gold.data_quality_kpi AS
+    SELECT current_date() AS report_date, COUNT(*) AS total_rules,
+           COUNT_IF(status='PASS') AS total_passed, COUNT_IF(status='FAIL') AS total_failed,
+           COUNT_IF(status='ERROR') AS total_errors,
+           ROUND(COUNT_IF(status='PASS')*100.0/NULLIF(COUNT(*),0),1) AS overall_pass_rate_pct,
+           MAX(run_id) AS evaluation_run_id, MAX(evaluated_at) AS evaluated_at,
+           '{gate_status}' AS quality_gate_status
+    FROM {CAT}.retail_quality.quality_results
+    """)
+    kpi_written = True
+    spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.data_quality_kpi IS 'Single-row DQ KPI: total rules, passed, failed, errors, and overall pass rate'")
+    # BLOCKING FAILURES: Critical and Error severity failures stop the pipeline
+    if empty_datasets:
+        raise RuntimeError(f"Quality gate found empty datasets: {empty_datasets}")
+    if critical_failures:
+        print("\n" + "="*60)
+        print("❌ CRITICAL DQ FAILURES - PIPELINE BLOCKED")
+        print("="*60)
+        for f in critical_failures:
+            print(f"  • {f}")
+        raise ValueError(f"Pipeline halted: {len(critical_failures)} critical data quality failure(s) detected. Fix data issues before proceeding.")
 
-if error_failures:
-    print("\n" + "="*60)
-    print("❌ ERROR DQ FAILURES - PIPELINE BLOCKED")
-    print("="*60)
-    for f in error_failures:
-        print(f"  • {f}")
-    raise ValueError(f"Pipeline halted: {len(error_failures)} error-level data quality failure(s) detected. Fix data issues before proceeding.")
-
-# COMMAND ----------
-
-# DBTITLE 1,DQ Summary
-spark.sql(f"""
-CREATE OR REPLACE TABLE {CAT}.retail_quality.quality_summary AS
-SELECT severity, COUNT(*) AS rule_count,
-       SUM(CASE WHEN status='PASS' THEN 1 ELSE 0 END) AS passed,
-       SUM(CASE WHEN status='FAIL' THEN 1 ELSE 0 END) AS failed,
-       SUM(CASE WHEN status='ERROR' THEN 1 ELSE 0 END) AS errors,
-       ROUND(SUM(CASE WHEN status='PASS' THEN 1 ELSE 0 END)*100.0/COUNT(*),1) AS pass_rate_pct
-FROM {CAT}.retail_quality.quality_results GROUP BY severity
-""")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_summary IS 'Aggregated DQ pass/fail counts and pass rate by severity level'")
-spark.sql(f"""
-CREATE OR REPLACE TABLE {CAT}.retail_gold.data_quality_kpi AS
-SELECT current_date() AS report_date, SUM(rule_count) AS total_rules, SUM(passed) AS total_passed,
-       SUM(failed) AS total_failed, SUM(errors) AS total_errors,
-       ROUND(SUM(passed)*100.0/SUM(rule_count),1) AS overall_pass_rate_pct
-FROM {CAT}.retail_quality.quality_summary
-""")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.data_quality_kpi IS 'Single-row DQ KPI: total rules, passed, failed, errors, and overall pass rate'")
-# Publish temporal coverage only after transformation and quality both succeed.
-if errored:
-    raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
-if pending is not None:
-    publish_quality_candidate(spark, publication, manifest, pending)
-
-engine_status = 'FAILED' if errored else 'SUCCEEDED'
-error_message = ' | '.join(errors)[:1000]
-_dq_end = datetime.now(timezone.utc).replace(tzinfo=None)
-_dq_duration = round((_dq_end - NOW).total_seconds(), 2)
-run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engine_status,int(len(results)),NOW,_dq_end,_dq_duration,PROJECT_VERSION,'free-edition',error_message)],
-    ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
-run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
-print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} | errors={errored} | engine={engine_status} | duration={_dq_duration}s")
+    if error_failures:
+        print("\n" + "="*60)
+        print("❌ ERROR DQ FAILURES - PIPELINE BLOCKED")
+        print("="*60)
+        for f in error_failures:
+            print(f"  • {f}")
+        raise ValueError(f"Pipeline halted: {len(error_failures)} error-level data quality failure(s) detected. Fix data issues before proceeding.")
+    # Publish temporal coverage only after transformation and quality both succeed.
+    if errored:
+        raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
+    if pending is not None:
+        publish_quality_candidate(spark, publication, manifest, pending)
+    spark.sql(f"""
+    UPDATE {CAT}.retail_gold.data_quality_kpi
+    SET quality_gate_status = 'PASSED'
+    WHERE evaluation_run_id = :run_id
+    """, args={"run_id": RUN_ID})
+    engine_status = 'SUCCEEDED'
+except Exception as exc:
+    error_message = f'Quality gate failed ({type(exc).__name__}). See run diagnostics.'
+    if kpi_written and gate_status == 'PENDING':
+        try:
+            spark.sql(f"""
+            UPDATE {CAT}.retail_gold.data_quality_kpi
+            SET quality_gate_status = 'FAILED'
+            WHERE evaluation_run_id = :run_id
+            """, args={"run_id": RUN_ID})
+        except Exception as status_error:
+            print(f"Could not record quality gate status ({type(status_error).__name__}).")
+    raise
+finally:
+    _dq_end = datetime.now(timezone.utc).replace(tzinfo=None)
+    _dq_duration = round((_dq_end - NOW).total_seconds(), 2)
+    run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engine_status,int(len(results)),NOW,_dq_end,_dq_duration,PROJECT_VERSION,'free-edition',error_message)],
+        ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
+    try:
+        run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
+    except Exception as audit_error:
+        if engine_status == 'SUCCEEDED':
+            raise
+        print(f"Could not record failed quality run ({type(audit_error).__name__}).")
+    print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} | errors={errored} | engine={engine_status} | duration={_dq_duration}s")
