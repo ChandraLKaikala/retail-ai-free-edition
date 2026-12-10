@@ -1401,7 +1401,16 @@ def test_candidate_cannot_publish_with_an_unfinished_or_missing_batch(monkeypatc
     with pytest.raises(RuntimeError, match="unpublished manifest"):
         policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
     statements = [call.args[0] for call in spark.sql.call_args_list]
-    assert len(statements) == 2
+    assert len(statements) == 1
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[0]
+    assert "MERGE INTO" not in statements[0]
+    spark.reset_mock()
+    spark.sql.return_value.first.side_effect = [SimpleNamespace(n=0), SimpleNamespace(n=1)]
+    with pytest.raises(RuntimeError, match="unpublished manifest"):
+        policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
+    statements = [call.args[0] for call in spark.sql.call_args_list]
+    assert len(statements) == 3
+    assert "HAVING COUNT(m.batch_id) <> 1" in statements[-1]
     assert all("explode(candidate_batch_ids)" in statement for statement in statements)
     assert all("publication_id = :id" in statement for statement in statements)
     assert not any("SET published_version" in statement for statement in statements)

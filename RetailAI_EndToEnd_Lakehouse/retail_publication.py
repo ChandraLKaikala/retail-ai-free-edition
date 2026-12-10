@@ -92,6 +92,19 @@ def publish_quality_candidate(spark, table, manifest, candidate):
       AND candidate_version = :version
       AND sort_array(candidate_batch_ids) = CAST(array({literals}) AS ARRAY<STRING>)"""
     args = {"group": GROUP, "id": candidate.publication_id, "version": candidate.candidate_version}
+    # A duplicate manifest row must never masquerade as one completed batch.
+    invalid = spark.sql(f"""
+    SELECT COUNT(*) AS n FROM (
+      SELECT p.batch_id FROM (
+        SELECT explode(candidate_batch_ids) AS batch_id FROM {table} WHERE {fence}
+      ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
+      GROUP BY p.batch_id
+      HAVING COUNT(m.batch_id) <> 1
+         OR COUNT_IF(m.status IN ('TRANSFORMED', 'CURATED')) <> 1
+    ) invalid_batches
+    """, args=args).first().n
+    if invalid:
+        raise RuntimeError("Curation candidate has duplicate or unpublished manifest batches.")
     spark.sql(f"""
     MERGE INTO {manifest} m USING (
       SELECT explode(candidate_batch_ids) AS batch_id
@@ -103,10 +116,13 @@ def publish_quality_candidate(spark, table, manifest, candidate):
     """, args=args)
     remaining = spark.sql(f"""
     SELECT COUNT(*) AS n FROM (
-      SELECT explode(candidate_batch_ids) AS batch_id FROM {table}
-      WHERE {fence}
-    ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
-    WHERE m.status IS NULL OR m.status <> 'CURATED'
+      SELECT p.batch_id FROM (
+        SELECT explode(candidate_batch_ids) AS batch_id FROM {table}
+        WHERE {fence}
+      ) p LEFT JOIN {manifest} m ON m.batch_id = p.batch_id
+      GROUP BY p.batch_id
+      HAVING COUNT(m.batch_id) <> 1 OR COUNT_IF(m.status = 'CURATED') <> 1
+    ) invalid_batches
     """, args=args).first().n
     if remaining:
         raise RuntimeError("Curation candidate still has unpublished manifest batches.")

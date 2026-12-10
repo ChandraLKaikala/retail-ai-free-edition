@@ -422,3 +422,5 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+A candidate's manifest membership is checked at exact batch grain before any quality-driven state changes and again after the manifest merge. A missing, unfinished or duplicated batch prevents publication, even when duplicate rows all report CURATED. An empty candidate remains valid for a version-only rebuild; the existing generation fence still applies.
