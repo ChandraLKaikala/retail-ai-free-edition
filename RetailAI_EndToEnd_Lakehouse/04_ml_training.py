@@ -531,12 +531,12 @@ spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH
  datediff(current_date(),max(feature_cutoff)) AS source_age_days,avg(churn_probability) AS mean_churn_probability,
  (avg(orders_90d)-:baseline)/nullif(:sd,0) AS orders_mean_shift_sd,:f1 AS held_out_f1,:ap AS held_out_pr_auc
  FROM {ML}.churn_predictions GROUP BY model_version,model_run_id), observed AS (
- SELECT model_version,COUNT(*) AS matured_sample_size,
+ SELECT model_version,feature_cutoff,COUNT(*) AS matured_sample_size,
   2.0*COUNT_IF(actual=1 AND predicted=1)/
    nullif(SUM(actual)+SUM(predicted),0) AS matured_f1
- FROM {ML}.churn_monitor_sample WHERE actual IS NOT NULL GROUP BY model_version)
+ FROM {ML}.churn_monitor_sample WHERE actual IS NOT NULL GROUP BY model_version,feature_cutoff)
  SELECT c.*,coalesce(o.matured_sample_size,0) AS matured_sample_size,o.matured_f1
- FROM current_metrics c LEFT JOIN observed o USING(model_version)""",
+ FROM current_metrics c LEFT JOIN observed o USING(model_version,feature_cutoff)""",
  args={"baseline": release["baseline_orders_90d"],"sd":release["baseline_sd_orders_90d"],"f1":release["f1"],"ap":release["pr_auc"]})
 # Daily feature-cutoff metrics survive a model change. Delayed labels can
 # subsequently update an earlier cohort without overwriting its original scores.
