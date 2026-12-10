@@ -45,6 +45,7 @@ TABLES = [
 from datetime import datetime, timezone
 from time import perf_counter
 from zoneinfo import ZoneInfo
+from retail_stream_policy import committed_source_offset, landing_backlog, processed_landing_files
 
 dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
@@ -64,7 +65,25 @@ try:
     age_hours = (datetime.now(timezone.utc) - committed_at).total_seconds() / 3600
     print(f"AvailableNow latest committed microbatch: {latest_commit.name}, age: {age_hours:.1f} hours")
     offsets = [int(file.name) for file in dbutils.fs.ls(f"{checkpoint_path}/offsets") if file.name.isdigit()]
+    if not offsets or max(offsets) > int(latest_commit.name):
+        raise RuntimeError("Checkpoint contains unresolved offsets.")
+    read_limit = 1024 * 1024
+
+    def read_checkpoint(path):
+        content = dbutils.fs.head(path, read_limit)
+        if len(content.encode("utf-8")) >= read_limit:
+            raise ValueError("Checkpoint log exceeds the bounded maintenance inspection size.")
+        return content
+
+    committed_offset = committed_source_offset(read_checkpoint(f"{checkpoint_path}/offsets/{latest_commit.name}"))
+    source_path = f"{checkpoint_path}/sources/0"
+    source_logs = [file.name for file in dbutils.fs.ls(source_path)]
+    processed = processed_landing_files(
+        committed_offset, source_logs, lambda name: read_checkpoint(f"{source_path}/{name}")
+    )
     generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
+    if not re.fullmatch(r"[0-9a-f]{32}", generation):
+        raise ValueError("Checkpoint generation is missing or invalid.")
     unresolved = spark.sql(f"""
     SELECT COUNT(*) AS count FROM {CAT}.retail_monitoring.streaming_metrics f
     WHERE f.checkpoint_id = :generation AND f.status = 'FAILED'
@@ -83,11 +102,13 @@ try:
     WHERE status='CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
     """).collect()
     missing = sum(f"orders_{row.business_date}.json" not in landed for row in approved)
+    uncommitted_files = landing_backlog(landed, processed)
     streaming_eligible = (
         0 <= age_hours < 168 and bool(offsets) and max(offsets) <= int(latest_commit.name)
-        and unresolved == 0 and missing == 0
+        and unresolved == 0 and missing == 0 and not uncommitted_files
     )
-    print(f"Streaming maintenance eligibility={streaming_eligible}, unresolved batches={unresolved}, missing landings={missing}")
+    print(f"Streaming maintenance eligibility={streaming_eligible}, unresolved batches={unresolved}, "
+          f"missing landings={missing}, landed but uncommitted files={len(uncommitted_files)}")
 except Exception as exc:
     print(f"Streaming maintenance eligibility unavailable: {type(exc).__name__}. Other owned tables can proceed.")
 

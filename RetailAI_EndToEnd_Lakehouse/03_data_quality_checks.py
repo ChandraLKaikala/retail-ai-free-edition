@@ -8,7 +8,7 @@
 # MAGIC 
 # MAGIC **How it works:** This notebook reads all enabled rules from `retail_quality.quality_rules` and dynamically executes each rule's `check_expression` SQL against the Bronze layer. Operators can configure enabled flags, severity and thresholds. Query definitions are reviewed in the repository.
 # MAGIC 
-# MAGIC **Quality Rules:** **39 seeded rules** across all Bronze tables
+# MAGIC **Quality Rules:** **40 seeded rules** across all Bronze tables
 # MAGIC 
 # MAGIC **Rule Types:**
 # MAGIC * Uniqueness (primary keys)
