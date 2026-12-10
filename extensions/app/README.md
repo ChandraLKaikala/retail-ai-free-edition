@@ -37,3 +37,8 @@ The Data publication card shows the curation state, published version and timest
 SQL responses with truncated results, additional chunks, duplicate column names or inconsistent row widths are reported unavailable; partial data is not cached as a complete metric. The application does not request additional warehouse resources.
 
 The app validates the configured SQL warehouse ID before submitting any statement. If the setting is absent, it inspects at most two warehouse entries and accepts only exactly one with a valid identity; ambiguity or invalid metadata fails closed rather than selecting an arbitrary warehouse. This never creates a warehouse.
+
+
+### Review effective data grants
+
+Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. The command uses read-only requests and exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
