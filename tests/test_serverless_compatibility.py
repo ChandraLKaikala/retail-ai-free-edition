@@ -9,13 +9,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ['RetailAI_EndToEnd_Lakehouse']
 SPARK_ATTRIBUTES = {
-    "rdd", "sparkContext", "_jvm", "_jdf", "_jsparkSession", "_jsc",
+    "rdd", "sparkContext", "_jvm", "_jdf", "_jsparkSession", "_jsc", "_gateway",
 }
 SPARK_CALLS = {
     "cache", "persist", "unpersist", "createOrReplaceGlobalTempView", "createGlobalTempView",
 }
 CLASSIC_IMPORTS = {"pyspark.rdd", "pyspark.context", "pyspark.core.rdd", "pyspark.core.context"}
-VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;\n]*?\bRETAIN\s+(\d+)\s+HOURS?\b", re.I)
+VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;]*?\bRETAIN\s+(\d+)\s+HOURS?\b", re.I)
 RETENTION_BYPASS = re.compile(r"retentionDurationCheck\.enabled\s*(?:=|\s)\s*['\"]?false\b", re.I)
 DBFS_ROOT = re.compile(r"^(?:dbfs:/|/dbfs/)(?!Volumes(?:/|$))", re.I)
 
@@ -27,8 +27,10 @@ def strings(node):
 
 def sql_findings(source, lineno):
     findings = []
-    if any(int(hours) < 168 for hours in VACUUM_RETENTION.findall(source)):
-        findings.append((lineno, "VACUUM retention below seven days"))
+    for match in VACUUM_RETENTION.finditer(source):
+        if int(match[1]) < 168:
+            line = lineno + source.count("\n", 0, match.start())
+            findings.append((line, "VACUUM retention below seven days"))
     if RETENTION_BYPASS.search(source):
         findings.append((lineno, "Delta retention safety check disabled"))
     return findings
@@ -86,17 +88,29 @@ def notebook_findings(source):
                 isinstance(value, ast.Constant) and str(value.value).lower() == "false"
             ):
                 violations.append((node.lineno, "Delta retention safety check disabled"))
-        for keyword in node.keywords:
-            if keyword.arg == "device" and isinstance(keyword.value, ast.Constant):
-                if str(keyword.value.value).lower().startswith(("cuda", "gpu")):
-                    violations.append((node.lineno, "mandatory GPU device"))
+        devices = [keyword.value for keyword in node.keywords if keyword.arg == "device"]
+        if attr in {"device", "to"} and ast.unparse(node.func.value) == "torch":
+            devices.extend(node.args[:1])
+        if any(isinstance(device, ast.Constant) and str(device.value).lower().startswith(("cuda", "gpu"))
+               for device in devices):
+            violations.append((node.lineno, "mandatory GPU device"))
         if attr in {"collect", "toPandas", "toLocalIterator"} and not explicit_limit(node.func.value):
             review.append((node.lineno, attr))
         if attr == "crossJoin":
             review.append((node.lineno, attr))
-    for number, line in enumerate(source.splitlines(), 1):
-        if line.lstrip().startswith("# MAGIC "):
-            violations.extend(sql_findings(line, number))
+    magic_sql = []
+    in_sql_cell = False
+    for line in source.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("# MAGIC %sql"):
+            in_sql_cell = True
+            magic_sql.append(stripped.removeprefix("# MAGIC %sql"))
+        elif in_sql_cell and stripped.startswith("# MAGIC"):
+            magic_sql.append(stripped.removeprefix("# MAGIC"))
+        else:
+            in_sql_cell = False
+            magic_sql.append("")
+    violations.extend(sql_findings("\n".join(magic_sql), 1))
     return sorted(set(violations)), sorted(set(review))
 
 
@@ -118,9 +132,9 @@ class ServerlessCompatibilityTests(unittest.TestCase):
             for _, operation in review:
                 review_counts[operation] = review_counts.get(operation, 0) + 1
         for path in sorted((ROOT / "sql").rglob("*.sql")):
-            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if not line.lstrip().startswith("--"):
-                    failures.extend(f"{path.relative_to(ROOT)}:{n}: {rule}" for n, rule in sql_findings(line, number))
+            lines = path.read_text(encoding="utf-8").splitlines()
+            sql = "\n".join("" if line.lstrip().startswith("--") else line for line in lines)
+            failures.extend(f"{path.relative_to(ROOT)}:{n}: {rule}" for n, rule in sql_findings(sql, 1))
         self.assertEqual(failures, [], "\n".join(failures))
         if review_counts:
             print("Review driver/cardinality bounds:", ", ".join(
@@ -144,6 +158,8 @@ class ServerlessCompatibilityTests(unittest.TestCase):
             "spark.sql('VACUUM demo RETAIN 24 HOURS')",
             "spark.conf.set('spark.databricks.delta.retentionDurationCheck.enabled', False)",
             "pipeline(device='cuda:0')",
+            "device = torch.device('cuda')",
+            "# MAGIC %sql\n# MAGIC VACUUM demo\n# MAGIC RETAIN 24 HOURS",
             "workspace.warehouses.create(name='extra')",
         )
         for source in cases:
