@@ -1304,3 +1304,13 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_runtime_validation_checks_demand_coverage_and_support():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    for name in ("forecast_duplicate_products", "forecast_missing_products",
+                 "forecast_unexpected_products", "forecast_invalid_evaluation"):
+        assert name in source
+    assert "predicted_units IS NULL OR predicted_units < 0" in source
+    assert "backtest_days <> 21" in source
+    assert "holdout_days <> 7" in source
