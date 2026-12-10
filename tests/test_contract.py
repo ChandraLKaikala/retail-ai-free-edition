@@ -778,6 +778,26 @@ def test_monitor_history_joins_matured_labels_to_the_same_scoring_cutoff():
     assert "LEFT JOIN observed o USING(model_version,feature_cutoff)" in section
     assert "ON h.model_version=s.model_version AND h.feature_cutoff=s.feature_cutoff" in section
 
+def test_monitor_history_insert_uses_explicit_matching_columns():
+    import re
+
+    source = read_notebook("04_ml_training.py")
+    start = source.index("MERGE INTO {ML}.model_monitor_history t")
+    end = source.index("MERGE INTO {ML}.model_monitor_history h", start)
+    statement = source[start:end]
+    match = re.search(r"WHEN NOT MATCHED THEN INSERT\s*\((.*?)\)\s*VALUES\s*\((.*?)\)", statement, re.S)
+    assert match
+    columns = [column.strip() for column in match.group(1).split(",")]
+    values = [value.strip() for value in match.group(2).split(",")]
+    assert columns == [
+        "model_version", "model_run_id", "feature_cutoff", "scored_at", "scored_customers",
+        "source_age_days", "mean_churn_probability", "orders_mean_shift_sd", "held_out_f1",
+        "held_out_pr_auc", "matured_sample_size", "matured_f1", "fallback_reason",
+    ]
+    assert values == [f"s.{column}" for column in columns]
+    assert "SELECT *" not in statement
+
+
 def test_old_matured_cohort_is_excluded_from_current_metrics():
     import sqlite3
     source = read_notebook("04_ml_training.py")
