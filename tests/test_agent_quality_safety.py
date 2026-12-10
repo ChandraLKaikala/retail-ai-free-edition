@@ -94,3 +94,26 @@ def test_publication_failure_leaves_no_passing_gate_or_raw_error():
         row = spark.createDataFrame.call_args.args[0][0]
         assert row[3] == ("FAILED" if publication_error else "SUCCEEDED")
         assert "private warehouse detail" not in row[-1]
+
+
+def test_rule_execution_error_does_not_claim_records_passed():
+    from unittest.mock import Mock
+
+    source = (ROOT / "03_data_quality_checks.py").read_text()
+    tree = ast.parse(source)
+    loop = next(node for node in tree.body if isinstance(node, ast.For)
+                and isinstance(node.target, ast.Name) and node.target.id == "r")
+    spark = Mock()
+    spark.sql.side_effect = RuntimeError("private backend detail")
+    rule = SimpleNamespace(rule_id="Q1", dataset="orders", field="amount", severity="critical",
+                           rule_type="validity", description="Check amount", threshold=0)
+    scope = dict(spark=spark, rules=[rule], reviewed={}, diagnostics={}, authorized_query=lambda *_: "check",
+                 dataset_counts={"orders": 250}, results=[], errors=[], critical_failures=[], error_failures=[],
+                 Row=lambda **columns: columns, RUN_ID="fixture", NOW=None)
+    exec(compile(ast.Module(body=[loop], type_ignores=[]), "<quality-results>", "exec"), scope)
+    row = scope["results"][0]
+    assert row["total_records"] == 250 and row["status"] == "ERROR"
+    assert all(row[column] is None for column in ("passed_records", "failed_records", "failure_pct"))
+    assert "could not be evaluated" in scope["critical_failures"][0]
+    assert "private backend detail" not in str(scope["errors"])
+    assert "createDataFrame(results, schema=RESULT_SCHEMA)" in source

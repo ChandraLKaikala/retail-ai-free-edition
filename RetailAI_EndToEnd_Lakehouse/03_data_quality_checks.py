@@ -83,14 +83,16 @@ results, errors, failure_samples = [], [], []
 critical_failures, error_failures = [], []
 
 for r in rules:
+    threshold = None
     try:
+        threshold = float(r.threshold)
         check = authorized_query(r, reviewed)
         total = dataset_counts[r.dataset]
         failed = spark.sql(check).first()[0] if total else 0
         pct, status = evaluate_quality(total, failed, r.threshold)
     except Exception as e:
         errors.append(f"{r.rule_id}: {type(e).__name__}")
-        total, failed, pct, status = dataset_counts.get(r.dataset, 0), 0, 0.0, "ERROR"
+        total, failed, pct, status = dataset_counts.get(r.dataset), None, None, "ERROR"
 
     if status == "FAIL" and failed > 0 and r.rule_id in diagnostics:
         try:
@@ -107,19 +109,22 @@ for r in rules:
     results.append(Row(
         result_id=f"{r.rule_id}_{RUN_ID}", rule_id=r.rule_id, dataset=r.dataset,
         field=r.field, severity=r.severity, rule_type=r.rule_type, description=r.description,
-        total_records=int(total), passed_records=max(int(total-failed),0), failed_records=int(failed),
-        failure_pct=float(pct), threshold=float(r.threshold), status=status,
+        total_records=total, passed_records=total-failed if failed is not None else None, failed_records=failed,
+        failure_pct=pct, threshold=threshold, status=status,
         run_id=RUN_ID, evaluated_at=NOW
     ))
     
     # Track blocking failures
-    if status in ("FAIL", "ERROR") and r.severity == "critical":
-        critical_failures.append(f"{r.rule_id}: {r.description} ({failed} violations, {pct}%)")
-    elif status in ("FAIL", "ERROR") and r.severity == "error":
-        error_failures.append(f"{r.rule_id}: {r.description} ({failed} violations, {pct}%)")
+    if status in ("FAIL", "ERROR"):
+        outcome = "rule could not be evaluated" if status == "ERROR" else f"{failed} violations, {pct}%"
+        detail = f"{r.rule_id}: {r.description} ({outcome})"
+        if r.severity == "critical":
+            critical_failures.append(detail)
+        elif r.severity == "error":
+            error_failures.append(detail)
 
 # Write results
-result_df = spark.createDataFrame(results)
+result_df = spark.createDataFrame(results, schema=RESULT_SCHEMA)
 result_df.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(f"{CAT}.retail_quality.quality_results")
 result_df.write.format("delta").mode("append").saveAsTable(f"{CAT}.retail_quality.quality_results_history")
 
