@@ -33,10 +33,11 @@ def scalar(sql): return spark.sql(sql).first()[0]
 expected = [
 'retail_bronze.customers','retail_bronze.orders','retail_bronze.order_items','retail_silver.fact_orders',
 'retail_gold.customer_360','retail_gold.product_kpis','retail_quality.quality_results',
-'retail_ml.churn_predictions','retail_genai.document_chunks','retail_genai.evaluation_results']
+'retail_ml.churn_predictions','retail_monitoring.ingestion_manifest']
 for obj in expected:
     ok=spark.catalog.tableExists(f"{CAT}.{obj}"); add(f"object:{obj}","objects","PASS" if ok else "FAIL",ok,True)
 queries=[
+("uncurated_ingestion_batches",f"SELECT COUNT(*) FROM {CAT}.retail_monitoring.ingestion_manifest WHERE status <> 'CURATED'",0),
 ("orders_customer_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT ANTI JOIN {CAT}.retail_bronze.customers c ON o.customer_id=c.customer_id",0),
 ("items_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items i LEFT ANTI JOIN {CAT}.retail_bronze.orders o ON i.order_id=o.order_id",0),
 ("returns_product_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r LEFT ANTI JOIN {CAT}.retail_bronze.order_items i ON r.order_id=i.order_id AND r.product_id=i.product_id",0),
@@ -66,10 +67,16 @@ try:
     customers=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers"); scored=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions")
     add("ml_customer_coverage","ml","PASS" if customers==scored else "FAIL",scored,customers)
 except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer count",str(e))
-try:
-    wrong=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
-    add("agent_routing_eval","genai","PASS" if wrong==0 else "FAIL",wrong,0)
-except Exception as e: add("agent_routing_eval","genai","FAIL","ERROR",0,str(e))
+dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
+validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
+if validate_optional:
+    try:
+        wrong = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
+        add("agent_routing_eval", "genai", "PASS" if wrong == 0 else "FAIL", wrong, 0)
+    except Exception as exc:
+        add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, str(exc))
+else:
+    add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
 try:
     n=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_gold.live_sales_minute")
     add("realtime_rows","streaming","PASS" if n>0 else "SKIP",n,">0","Start 06_realtime_streaming" if n==0 else "")
@@ -87,16 +94,19 @@ try:
     add("available_now_successful_microbatches","streaming","PASS" if ok_metrics>0 else "FAIL",ok_metrics,">0")
 except Exception as e:
     add("available_now_streaming","streaming","FAIL","ERROR",">0",str(e))
-for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
-    fq=f"{CAT}.retail_realtime.{obj}"
-    try:
-        if spark.catalog.tableExists(fq):
-            n=scalar(f"SELECT COUNT(*) FROM {fq}")
-            add(f"lakeflow:{obj}","lakeflow","PASS" if n>0 else "FAIL",n,">0")
-        else:
-            add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
-    except Exception as e:
-        add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",str(e))
+if validate_optional:
+    for obj in ["orders_bronze_stream","orders_silver_stream","live_sales_minute_pipeline"]:
+        fq=f"{CAT}.retail_realtime.{obj}"
+        try:
+            if spark.catalog.tableExists(fq):
+                n=scalar(f"SELECT COUNT(*) FROM {fq}")
+                add(f"lakeflow:{obj}","lakeflow","PASS" if n>0 else "FAIL",n,">0")
+            else:
+                add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
+        except Exception as e:
+            add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",str(e))
+else:
+    add("managed_lakeflow", "lakeflow", "SKIP", "manual pipeline", "requested")
 
 res=spark.createDataFrame(checks)
 
@@ -120,7 +130,9 @@ run_df = spark.createDataFrame([(RUN_ID,'07_runtime_validation','validation',val
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
 display(res.orderBy('status','category','check_name'))
 # CRITICAL: Raise exception for critical failures (core referential integrity, FK violations, reconciliation)
-critical_categories = ['core', 'objects']
+critical_categories = {'core', 'objects', 'free_edition', 'ml', 'streaming'}
+if validate_optional:
+    critical_categories.update({'genai', 'lakeflow'})
 critical_failures = [r for r in checks if r.status == 'FAIL' and r.category in critical_categories]
 
 if critical_failures:

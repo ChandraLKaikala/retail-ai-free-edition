@@ -3,13 +3,9 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC # 09 · Maintenance: OPTIMIZE and VACUUM owned Delta tables
-# MAGIC **Cell 1:** OPTIMIZE then VACUUM (RETAIN 168 HOURS = 7 days) every Bronze, Silver, Gold
-# MAGIC and ML table listed in `sql/maintenance.sql`. This is the 9th and final task of the
-# MAGIC DAB job `retail_ai_e2e_job` (task key `maintenance`, after `runtime_validation`):
-# MAGIC housekeeping only — it compacts owned Delta files and removes files older than the
-# MAGIC retention window. It does not change any row, schema, or quality result, and it never
-# MAGIC touches any other project's tables.
+# MAGIC # 09 · Weekly maintenance of owned Delta tables
+# MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
+# MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
 
 # COMMAND ----------
 
@@ -46,41 +42,37 @@ TABLES = [
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC **Cell 2:** For each table that exists, run OPTIMIZE, then VACUUM RETAIN 168 HOURS
-# MAGIC (7 days), optionally reporting exact row counts. A missing table is skipped and reported, not
-# MAGIC silently treated as maintained. No .cache()/.persist() calls: Databricks
-# MAGIC serverless rejects them.
+from datetime import datetime
+from time import perf_counter
+from zoneinfo import ZoneInfo
 
-# COMMAND ----------
-
+dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
+mode = dbutils.widgets.get("maintenance_mode")
 report_row_counts = dbutils.widgets.get("report_row_counts") == "true"
+local_day = datetime.now(ZoneInfo("America/Chicago"))
+if mode == "weekly" and local_day.weekday() != 6:
+    dbutils.notebook.exit("Weekly maintenance is due on Sunday in America/Chicago.")
 
-maintained = []
-skipped = []
+checkpoint_commits = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4/commits"
+commits = dbutils.fs.ls(checkpoint_commits)
+latest_commit = max((int(file.name) for file in commits if file.name.isdigit()), default=None)
+if latest_commit is None:
+    raise RuntimeError("AvailableNow has no committed checkpoint batch.")
+print(f"AvailableNow latest committed microbatch: {latest_commit}")
+
 for table_fqn in TABLES:
-    if not spark.catalog.tableExists(table_fqn):
-        skipped.append(table_fqn)
-        print(f"SKIPPED (missing): {table_fqn}")
-        continue
-    spark.sql(f"OPTIMIZE {table_fqn}")
-    spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
-    maintained.append(table_fqn)
+    started = perf_counter()
+    detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
+    if detail is None or detail.format != "delta":
+        raise RuntimeError(f"Expected an owned Delta table: {table_fqn}")
+    print(f"{table_fqn}: files={detail.numFiles:,}, bytes={detail.sizeInBytes:,}")
+    if mode != "inspect":
+        if detail.numFiles > 1:
+            spark.sql(f"OPTIMIZE {table_fqn}")
+        spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
     if report_row_counts:
-        row_count = spark.table(table_fqn).count()
-        print(f"MAINTAINED: {table_fqn} rows={row_count:,}")
-    else:
-        print(f"MAINTAINED: {table_fqn}")
+        print(f"{table_fqn}: rows={spark.table(table_fqn).count():,}")
+    print(f"{table_fqn}: duration={perf_counter() - started:.2f}s")
 
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC **Cell 3:** Summary only. If any expected table was missing, fail loudly so
-# MAGIC the Job run is not mistaken for a complete maintenance pass.
-
-# COMMAND ----------
-
-print(f"Maintenance complete: {len(maintained)}/{len(TABLES)} tables optimized and vacuumed.")
-if skipped:
-    raise RuntimeError(f"Maintenance incomplete: missing tables: {skipped}")
-print("Maintenance complete. No rows, schemas or quality results changed.")
+print(f"Maintenance mode {mode} complete for {len(TABLES)} owned Delta tables.")

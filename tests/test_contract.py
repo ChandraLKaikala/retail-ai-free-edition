@@ -45,18 +45,16 @@ NOTEBOOKS = [
 # Short task ids for the E2E job, in run order. 00 keeps its full stem;
 # the other notebooks are identified by their leading number so the test
 # does not depend on the sibling draft's exact notebook filename suffixes.
-EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "05", "06", "07", "09"]
+EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "06", "07", "09"]
 
-# The 10 E2E task keys, in run order.
+# The daily task keys, in run order.
 EXPECTED_JOB_TASK_KEYS = [
     "setup",
     "bronze_ingestion",
     "silver_gold_pipeline",
     "data_quality_checks",
     "ml_training",
-    "genai_agent",
     "realtime_streaming",
-    "refresh_realtime_lakeflow",
     "runtime_validation",
     "maintenance",
 ]
@@ -272,9 +270,8 @@ def test_bundle_file_paths_resolve_like_the_validator():
                     f"resources/job.yml job {job_name!r} task "
                     f"{task.get('task_key')!r}",
                 )
-    # All 9 E2E notebook tasks must be covered (no silent omission).
-    assert len(notebook_paths) == 9, (
-        "resources/job.yml: expected 9 notebook_task paths (the E2E job); "
+    assert len(notebook_paths) == len(EXPECTED_JOB_TASKS), (
+        "resources/job.yml: expected all daily notebook_task paths; "
         f"found {len(notebook_paths)}: {notebook_paths}"
     )
 
@@ -566,40 +563,17 @@ def test_genai_uses_500_word_chunking():
     )
 
 
-def test_e2e_job_has_nine_sequential_tasks_ending_in_maintenance():
-    """The E2E job is 10 tasks, strictly sequential, maintenance last.
-
-    Maintenance (OPTIMIZE + VACUUM) runs as the final task of
-    retail_ai_e2e_job, not as a manual weekly step: it must depend on
-    runtime_validation, point at the 09_maintenance notebook, and the job
-    must stay paused with max_concurrent_runs 1 (Free Edition).
-    """
-    job_doc = load_yaml(ROOT / "resources" / "job.yml")
-    jobs = job_doc.get("resources", {}).get("jobs", {})
-    job = jobs["retail_ai_e2e_job"]
-    tasks = job.get("tasks", [])
-    assert len(tasks) == 10, (
-        "retail_ai_e2e_job must have 10 tasks (9 processing tasks + "
-        f"maintenance); found {len(tasks)}"
-    )
-    assert [t.get("task_key") for t in tasks] == EXPECTED_JOB_TASK_KEYS, (
-        "retail_ai_e2e_job tasks must run in order: "
-        f"{EXPECTED_JOB_TASK_KEYS}"
-    )
-    # Strictly sequential: every task after the first depends on exactly
-    # the previous task, and on nothing else.
+def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
+    job = load_yaml(ROOT / "resources" / "job.yml")["resources"]["jobs"]["retail_ai_e2e_job"]
+    tasks = job["tasks"]
+    assert [task["task_key"] for task in tasks] == EXPECTED_JOB_TASK_KEYS
+    assert not tasks[0].get("depends_on")
     for previous, task in zip(tasks, tasks[1:]):
-        assert task.get("depends_on") == [{"task_key": previous["task_key"]}], (
-            f"task {task.get('task_key')!r} must depend only on "
-            f"{previous['task_key']!r} (sequential chain); found "
-            f"{task.get('depends_on')!r}"
-        )
-    assert not tasks[0].get("depends_on"), "first task must have no depends_on"
-    refresh = next(t for t in tasks if t["task_key"] == "refresh_realtime_lakeflow")
-    assert refresh["pipeline_task"] == {
-        "pipeline_id": "${resources.pipelines.retail_ai_realtime_pipeline.id}",
-        "full_refresh": False,
-    }
+        assert task["depends_on"] == [{"task_key": previous["task_key"]}]
+    assert all("pipeline_task" not in task for task in tasks)
+    parameters = {task["task_key"]: task["notebook_task"]["base_parameters"] for task in tasks}
+    assert parameters["bronze_ingestion"]["business_date"] == "{{job.start_time.iso_date}}"
+    assert parameters["realtime_streaming"]["event_batch_id"] == "{{job.start_time.iso_date}}"
     target_job = load_yaml(ROOT / "databricks.yml")["targets"]["free"]["resources"]["jobs"]["retail_ai_e2e_job"]
     assert target_job["schedule"]["pause_status"] == "UNPAUSED"
     maintenance = tasks[-1]
@@ -643,30 +617,15 @@ def test_maintenance_notebook_matches_maintenance_sql():
         "09_maintenance.py TABLES must match sql/maintenance.sql OPTIMIZE "
         f"list exactly; notebook: {nb_tables}, sql: {sql_tables}"
     )
-    # Every VACUUM in the notebook uses RETAIN 168 HOURS (3 sites: the
-    # Cell 1 and Cell 2 markdown plus the spark.sql call); RETAIN 7 DAYS
-    # is a Databricks parse error and must not appear anywhere.
+    # Keep the executable retention at seven days, expressed in hours.
     assert "RETAIN 7 DAYS" not in source, (
         "09_maintenance.py must not contain 'RETAIN 7 DAYS' (Databricks "
         "VACUUM only accepts RETAIN <n> HOURS)"
     )
-    assert source.count("RETAIN 168 HOURS") == 3, (
-        "09_maintenance.py must mention RETAIN 168 HOURS exactly 3 times "
-        f"(2 markdown cells + 1 VACUUM call); found "
-        f"{source.count('RETAIN 168 HOURS')}"
-    )
-    # No RETAIN 7 DAYS in executable SQL either (comment-only lines
-    # excluded, so prose cannot hide a bad statement).
-    executable = [
-        line for line in sql.splitlines()
-        if line.strip() and not line.strip().startswith("--")
-    ]
-    assert not any("RETAIN 7 DAYS" in line for line in executable), (
-        "sql/maintenance.sql has a RETAIN 7 DAYS in executable SQL"
-    )
-    assert sum(
-        1 for line in executable if line.strip().startswith("VACUUM")
-    ) == 11, "sql/maintenance.sql must have 11 executable VACUUM statements"
+    assert 'spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")' in source
+    assert 'spark.sql(f"DESCRIBE DETAIL {table_fqn}")' in source
+    assert 'mode == "weekly" and local_day.weekday() != 6' in source
+    assert 'if mode != "inspect":' in source
 
 
 def test_maintenance_sql_uses_retain_168_hours():
@@ -762,3 +721,12 @@ def test_registered_model_readback_precedes_release():
                               sklearn=SimpleNamespace(load_model=missing_artifact))
     with pytest.raises(FileNotFoundError, match="model.pkl"):
         run_verified(missing)
+
+def test_retail_manifest_stages_are_ordered_for_replay():
+    bronze = read_notebook("01_bronze_ingestion.py")
+    silver = read_notebook("02_silver_gold_pipeline.py")
+    assert 'BASE = date(2026, 9, 21)' in bronze
+    assert all(step in bronze for step in ("'STARTED'", "'BRONZE_WRITTEN'", "WHEN NOT MATCHED THEN INSERT"))
+    assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
+    assert "WHERE status = 'BRONZE_WRITTEN'" in silver
+    assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'CURATED'")

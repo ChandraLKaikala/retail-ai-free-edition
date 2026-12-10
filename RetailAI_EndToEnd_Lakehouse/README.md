@@ -42,18 +42,24 @@ This folder contains 13 Databricks Python notebook source files plus this README
 | Order | File | Purpose |
 |---|---|---|
 | 1 | `00_setup.py` | Creates governed schemas, metadata-driven quality rules, monitoring objects, and the Unity Catalog volume |
-| 2 | `01_bronze_ingestion.py` | Generates deterministic synthetic retail data and writes 326,308 rows across 15 Bronze Delta tables |
-| 3 | `02_silver_gold_pipeline.py` | Builds typed Silver facts/dimensions and business-facing Gold analytics |
+| 2 | `01_bronze_ingestion.py` | Initializes or adopts the historical snapshot and loads 30 orders, 30 items, and 30 payments per UTC business date |
+| 3 | `02_silver_gold_pipeline.py` | Merges changed Silver facts and affected Gold keys, then commits the ingestion manifest |
 | 4 | `03_data_quality_checks.py` | Executes the metadata-driven data-quality framework and records results/history |
 | 5 | `04_ml_training.py` | Trains retail ML workloads and tracks model experiments with MLflow |
-| 6 | `05_genai_agent.py` | Implements a grounded retail assistant with tool routing, knowledge retrieval, SQL guardrails, safety controls, and evaluation |
-| 7 | `06_realtime_streaming.py` | Simulates incremental order events and processes them with Structured Streaming `AvailableNow` |
-| Lakeflow task | `06B_lakeflow_pipeline_source.py` | Defines the triggered Lakeflow pipeline run by the bundle job |
-| 8 | `07_runtime_validation.py` | Performs end-to-end checks across data, quality, ML, GenAI, streaming, and Unity Catalog resources |
-| 9 | `09_maintenance.py` | Optimizes and vacuums the 11 owned Delta tables after runtime validation |
+| On demand | `05_genai_agent.py` | Implements a grounded retail assistant with tool routing, knowledge retrieval, SQL guardrails, safety controls, and evaluation |
+| 6 | `06_realtime_streaming.py` | Simulates incremental order events and processes them with Structured Streaming `AvailableNow` |
+| On-demand Lakeflow | `06B_lakeflow_pipeline_source.py` | Defines the independently triggered Lakeflow alternative |
+| 7 | `07_runtime_validation.py` | Performs end-to-end checks across data, quality, ML, GenAI, streaming, and Unity Catalog resources |
+| 8 | `09_maintenance.py` | Checks the weekly maintenance window and maintains 11 owned Delta tables |
 | Reference | `08_DAB_DEPLOYMENT_GUIDE.py` | Explains deployment through a companion Databricks Declarative Automation Bundle (DAB) |
 | Interactive | `AGENT_CHAT.py` | Notebook-based interactive interface for querying the grounded retail agent |
 | Dashboard | `RESULTS_DASHBOARD.py` | Results dashboard covering executive KPIs, sales, Customer 360, ML outputs, inventory, data quality, agent evaluation, and realtime/streaming metrics |
+
+## Incremental ingestion
+
+A fresh catalog initializes deterministic history through September 21, 2026. An existing complete set of 15 Bronze tables is adopted in place, preserving its historical dates and IDs. The job uses its UTC start date to identify the daily synthetic batch. Run `01_bronze_ingestion.py` with an explicit `business_date` to replay or backfill a date. One batch generates 30 orders with matching line items and payments.
+
+`retail_monitoring.ingestion_manifest` records `STARTED`, `BRONZE_WRITTEN`, and `CURATED`, with timestamps and expected rows. An interrupted Bronze batch resumes through insert-only Delta merges. Silver and Gold apply eligible batches to affected keys, then mark those manifests curated. Age-dependent customer fields advance with the daily clock, including for customers without new orders. The scheduled stream uses one stable landing file per UTC date and retains the existing AvailableNow checkpoint.
 
 ## Recommended Manual Run Order
 
@@ -70,18 +76,14 @@ To reproduce the deployed run manually, use this sequence:
    ↓
 04_ml_training
    ↓
-05_genai_agent
-   ↓
 06_realtime_streaming
-   ↓
-retail_ai_realtime_pipeline (trigger a Lakeflow refresh)
    ↓
 07_runtime_validation
    ↓
 09_maintenance
 ```
 
-After the core pipeline is initialized, use `RESULTS_DASHBOARD.py` to review batch, ML, quality, agent, and realtime results, and use `AGENT_CHAT.py` to interact with the retail agent.
+Run `05_genai_agent.py` on demand for the grounded assistant demo. To exercise managed streaming, start `retail_ai_realtime_pipeline` from Jobs & Pipelines. After the core pipeline is initialized, use `RESULTS_DASHBOARD.py` to review batch, ML, quality, agent, and realtime results, and use `AGENT_CHAT.py` to interact with the retail agent.
 
 Do **not** execute `06B_lakeflow_pipeline_source.py` as a normal notebook. It imports `pyspark.pipelines` and is designed to run in Lakeflow pipeline context.
 
@@ -148,7 +150,7 @@ This approach provides a repeatable streaming demonstration without requiring an
 - streaming Silver transformations
 - a Gold minute-level materialized view
 
-The scheduled job runs `06_realtime_streaming.py` and then triggers the managed Lakeflow pipeline before runtime validation. The Lakeflow update stops after processing available data. Its minute-level materialized view is in `retail_realtime`; the notebook streaming path maintains `retail_gold.live_sales_minute`.
+The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress.
 
 ### Results Dashboard
 
@@ -158,7 +160,7 @@ The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/da
 
 ### Runtime Validation
 
-`07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, referential and financial consistency, data-quality execution, ML coverage, GenAI evaluation, streaming output, and the governed Unity Catalog volume. Check `retail_monitoring.validation_results_latest` and `validation_results_history` for individual outcomes. Failures in the `core` or `objects` categories fail the job task. Other failures are logged and can coexist with a successful job status.
+`07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, completed ingestion manifests, referential and financial consistency, data quality, ML coverage, AvailableNow output, and the governed Unity Catalog volume. Core failures fail the task. For manual GenAI and Lakeflow validation, set `validate_optional_paths=true` after running those paths. Results are in `retail_monitoring.validation_results_latest` and `validation_results_history`.
 
 ## Databricks Free Edition Design
 
@@ -174,9 +176,9 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 Free Edition limits respected by the bundle and the notebooks:
 
 - **Serverless only** — no custom clusters, no GPU, no job clusters in the DAB job or pipeline.
-- **Max 5 concurrent job tasks per account** — the DAB job runs its 10 tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
+- **Max 5 concurrent job tasks per account** — the DAB job runs its eight tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
 - **1 active Lakeflow pipeline per pipeline type** — exactly one pipeline is defined (`retail_ai_realtime_pipeline`).
-- **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its 10th and final task, so nothing in the bundle provisions another warehouse.
+- **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its weekly final task, so nothing in the bundle provisions another warehouse.
 - **No R / Scala, no provisioned model serving** — Python/PySpark only; ML models are logged and registered with MLflow, not served from a provisioned endpoint.
 
 ## Deploying with Databricks Asset Bundles (DAB)
@@ -213,7 +215,7 @@ What those commands create:
 
 | Resource | Name | Behaviour |
 |---|---|---|
-| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `05_genai_agent` → `06_realtime_streaming` → Lakeflow refresh → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). The `free` target runs daily at 10 p.m. Central. |
+| Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `06_realtime_streaming` → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). The `free` target runs daily at 10 p.m. Central. |
 | Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
 
 `06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, then `databricks bundle deploy -t free` and run `databricks bundle run -t free retail_ai_realtime_pipeline`.
@@ -228,7 +230,7 @@ The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaik
 
 ## Maintenance — Delta OPTIMIZE and VACUUM
 
-Maintenance runs as the **10th and final task of `retail_ai_e2e_job`** (`09_maintenance.py`, task key `maintenance`, after `07_runtime_validation`). It runs `OPTIMIZE` and then `VACUUM RETAIN 168 HOURS` (7 days) on the main Bronze, Silver, Gold, and ML tables:
+The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with multiple files and runs `VACUUM RETAIN 168 HOURS` on these 11 owned tables.
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
 - Silver: `retail_silver.fact_orders`, `dim_customers`
@@ -237,7 +239,7 @@ Maintenance runs as the **10th and final task of `retail_ai_e2e_job`** (`09_main
 
 `sql/maintenance.sql` holds the same 11 statements as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
 
-Save exact row counts for investigations with `report_row_counts=true`. Scheduled maintenance skips those additional scans.
+Use `maintenance_mode=inspect` for file and checkpoint diagnostics without table writes. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 
 **Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 

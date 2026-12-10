@@ -9,7 +9,7 @@
 #     pipeline type, inside the Free Edition limit.
 #   - 06B_lakeflow_pipeline_source.py must NOT be run as a normal notebook:
 #     it imports pyspark.pipelines, which is available only in pipeline
-#     context. The default realtime path is 06_realtime_streaming
+#     context. The scheduled realtime path is 06_realtime_streaming
 #     (Structured Streaming, Trigger.AvailableNow()), which is a task in
 #     retail_ai_e2e_job (resources/job.yml).
 
