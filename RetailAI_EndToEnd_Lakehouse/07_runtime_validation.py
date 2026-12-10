@@ -107,7 +107,7 @@ if workflow_id:
     invocation = spark.sql(f"""
     SELECT invocation_id, status FROM {CAT}.retail_monitoring.stream_executions
     WHERE workflow_run_id = :id
-    ORDER BY finished_at DESC NULLS FIRST, invocation_id DESC LIMIT 1
+    ORDER BY coalesce(started_at, finished_at) DESC NULLS LAST, invocation_id DESC LIMIT 1
     """, args={"id": workflow_id}).first()
     completed = bool(invocation and invocation.invocation_id and invocation.status == "SUCCEEDED")
     add("current_available_now_invocation", "streaming",

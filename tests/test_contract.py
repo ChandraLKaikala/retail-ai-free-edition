@@ -838,6 +838,13 @@ def test_discount_quality_compares_decimal_cents():
     assert "SUM(CAST(line_total AS DECIMAL(18,2))*CAST(discount_pct AS DECIMAL(18,6)))" in rule
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
 
+def test_current_stream_validation_cannot_select_an_older_success():
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    assert "SELECT invocation_id, status FROM" in source
+    assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
+    assert 'invocation.status == "SUCCEEDED"' in source
+
+
 def test_stream_run_log_uses_committed_rows():
     notebook = read_notebook("06_realtime_streaming.py")
     assert 'counters["inserted"] = int(merge_result["num_inserted_rows"])' in notebook
@@ -982,7 +989,9 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert bronze < silver < gold
     assert "AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id" in stream
     assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
-    assert stream.index("query.awaitTermination()") < stream.index("INSERT INTO {CAT}.retail_monitoring.stream_executions")
+    assert stream.index("INSERT INTO {executions_table}") < stream.index("query.awaitTermination()")
+    assert stream.index("query.awaitTermination()") < stream.index("SET status = 'SUCCEEDED', rows_written")
+    assert "SET status = 'FAILED', finished_at" in stream
     assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
     assert "max(offsets) <= int(latest_commit.name)" in maintenance
@@ -1304,10 +1313,3 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
-
-
-def test_current_stream_validation_cannot_select_an_older_success():
-    source = (NB_DIR / "07_runtime_validation.py").read_text()
-    assert "SELECT invocation_id, status FROM" in source
-    assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
-    assert 'invocation.status == "SUCCEEDED"' in source
