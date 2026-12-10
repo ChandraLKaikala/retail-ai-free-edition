@@ -41,7 +41,7 @@ TABLES = [
 
 # COMMAND ----------
 
-# MAGIC %md
+# DBTITLE 1,Inspect and Maintain Owned Delta Tables
 from datetime import datetime
 from time import perf_counter
 from zoneinfo import ZoneInfo

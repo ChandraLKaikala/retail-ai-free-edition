@@ -624,6 +624,8 @@ def test_maintenance_notebook_matches_maintenance_sql():
     )
     assert 'spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")' in source
     assert 'spark.sql(f"DESCRIBE DETAIL {table_fqn}")' in source
+    operation_cell = next(cell for cell in source.split("# COMMAND ----------") if 'spark.sql(f"DESCRIBE DETAIL' in cell)
+    assert all(not line.startswith("# MAGIC") for line in operation_cell.splitlines())
     assert 'mode == "weekly" and local_day.weekday() != 6' in source
     assert 'if mode != "inspect":' in source
 
