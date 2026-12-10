@@ -246,11 +246,36 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  count_if(origin<:as_of) AS backtest_days,'8_week_weekday_mean' AS forecast_method,current_timestamp() AS generated_at
  FROM daily GROUP BY product_id""",args={"as_of":as_of})
 
-spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS SELECT
+# Keep a deterministic, bounded sample per scoring date for delayed observation.
+# Do not assign a label until 30 subsequent calendar days are observable.
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.churn_monitor_sample (
+ feature_cutoff DATE, model_version STRING, customer_id STRING,
+ predicted INT, actual INT, observed_through DATE) USING DELTA""")
+spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
+ SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted
+ FROM {ML}.churn_predictions ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
+ ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
+ WHEN NOT MATCHED THEN INSERT VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
+spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
+ SELECT s.feature_cutoff,s.model_version,s.customer_id,CAST(count(o.order_id)=0 AS INT) AS actual
+ FROM {ML}.churn_monitor_sample s LEFT JOIN {CAT}.retail_silver.fact_orders o
+ ON o.customer_id=s.customer_id AND o.order_date>s.feature_cutoff AND o.order_date<=date_add(s.feature_cutoff,30)
+ WHERE s.actual IS NULL AND date_add(s.feature_cutoff,30)<=:as_of
+ GROUP BY s.feature_cutoff,s.model_version,s.customer_id) obs
+ ON t.feature_cutoff=obs.feature_cutoff AND t.model_version=obs.model_version AND t.customer_id=obs.customer_id
+ WHEN MATCHED AND t.actual IS NULL THEN UPDATE SET actual=obs.actual,observed_through=date_add(obs.feature_cutoff,30)""",
+ args={"as_of":as_of})
+spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH current_metrics AS (SELECT
  model_version,model_run_id,max(feature_cutoff) AS feature_cutoff,max(scored_at) AS scored_at,count(*) AS scored_customers,
  datediff(current_date(),max(feature_cutoff)) AS source_age_days,avg(churn_probability) AS mean_churn_probability,
  (avg(orders_90d)-:baseline)/nullif(:sd,0) AS orders_mean_shift_sd,:f1 AS held_out_f1,:ap AS held_out_pr_auc
- FROM {ML}.churn_predictions GROUP BY model_version,model_run_id""",
+ FROM {ML}.churn_predictions GROUP BY model_version,model_run_id), observed AS (
+ SELECT model_version,COUNT(*) AS matured_sample_size,
+  2.0*COUNT_IF(actual=1 AND predicted=1)/
+   nullif(SUM(actual)+SUM(predicted),0) AS matured_f1
+ FROM {ML}.churn_monitor_sample WHERE actual IS NOT NULL GROUP BY model_version)
+ SELECT c.*,coalesce(o.matured_sample_size,0) AS matured_sample_size,o.matured_f1
+ FROM current_metrics c LEFT JOIN observed o USING(model_version)""",
  args={"baseline": release["baseline_orders_90d"],"sd":release["baseline_sd_orders_90d"],"f1":release["f1"],"ap":release["pr_auc"]})
 scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
