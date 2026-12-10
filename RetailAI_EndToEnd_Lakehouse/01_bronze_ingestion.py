@@ -23,6 +23,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid, random
 from datetime import datetime, timedelta, date, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pyspark.sql import Row
 from pyspark.sql.functions import lit
 
@@ -461,6 +462,7 @@ elif BASELINE_TABLES - existing:
 
 # DBTITLE 1,Incremental Order Batch
 dbutils.widgets.text("business_date", "", "UTC date (YYYY-MM-DD)")
+dbutils.widgets.dropdown("reconcile_batch", "false", ["false", "true"], "Reconcile an existing batch")
 requested = dbutils.widgets.get("business_date").strip()
 business_date = date.fromisoformat(requested) if requested else NOW.date()
 if business_date <= BASE or business_date > NOW.date():
@@ -469,24 +471,43 @@ if business_date <= BASE or business_date > NOW.date():
 ORDERS_PER_BATCH = 30
 batch_id = f"daily_{business_date:%Y%m%d}"
 start_batch(batch_id, business_date, ORDERS_PER_BATCH * 3)
+if dbutils.widgets.get("reconcile_batch") == "true":
+    if not requested:
+        raise ValueError("Provide an explicit business_date to reconcile an existing batch.")
+    spark.sql(f"""
+    UPDATE {MANIFEST}
+    SET status = 'STARTED', bronze_completed_at = NULL, curated_completed_at = NULL
+    WHERE batch_id = :batch_id AND status IN ('BRONZE_WRITTEN', 'CURATED')
+    """, args={"batch_id": batch_id})
 remaining = spark.sql(f"""
 SELECT batch_id, business_date FROM {MANIFEST}
 WHERE status = 'STARTED' AND batch_id LIKE 'daily_%' ORDER BY business_date
 """).collect()
 
-def merge_new_rows(rows, table, key, batch):
+def merge_batch_rows(rows, table, key, batch):
     (spark.createDataFrame(rows)
         .withColumn("_batch_id", lit(batch))
         .withColumn("_run_id", lit(RUN_ID))
         .withColumn("_ingestion_ts", lit(NOW).cast("timestamp"))
         .createOrReplaceTempView("_daily_bronze"))
+    fields = [field for field in rows[0].asDict() if field != key]
+    changed = " OR ".join(f"NOT (t.{field} <=> s.{field})" for field in fields)
+    assignments = ", ".join(f"t.{field} = s.{field}" for field in fields)
     spark.sql(f"""
     MERGE INTO {BRONZE}.{table} t USING _daily_bronze s ON t.{key} = s.{key}
+    WHEN MATCHED AND t._batch_id = s._batch_id AND ({changed}) THEN UPDATE SET {assignments}
     WHEN NOT MATCHED THEN INSERT *
     """)
 
 # The demo defines one item and one completed payment per synthetic order.
 # IDs are disjoint from both the historical snapshot and other business dates.
+def charge(new_price, quantity):
+    cents = Decimal("0.01")
+    gross = Decimal(str(new_price)) * quantity
+    discount = (gross * Decimal("0.05")).quantize(cents, rounding=ROUND_HALF_UP)
+    tax = ((gross - discount) * Decimal("0.08")).quantize(cents, rounding=ROUND_HALF_UP)
+    return float(gross), float(discount), float(tax), float(gross - discount + tax)
+
 prices = {}
 if remaining:
     prices = {row.product_id: row.price for row in spark.sql(f"""
@@ -504,9 +525,7 @@ for entry in remaining:
         store_id = f"STR{random_order.randint(1, 50):04d}"
         price = float(prices[product_id])
         qty = random_order.randint(1, 4)
-        total = round(price * qty, 2)
-        discount = round(total * 0.05, 2)
-        tax = round((total - discount) * 0.08, 2)
+        total, discount, tax, payable = charge(price, qty)
         suffix = f"D{date_key}{i:03d}"
         order_id = "ORD" + suffix
         order_rows.append(Row(order_id=order_id, customer_id=customer_id, store_id=store_id,
@@ -515,11 +534,11 @@ for entry in remaining:
         item_rows.append(Row(item_id="ITM" + suffix, order_id=order_id, product_id=product_id,
             quantity=qty, unit_price=price, line_total=total, discount_pct=0.05))
         payment_rows.append(Row(payment_id="PAY" + suffix, order_id=order_id,
-            amount=round(total - discount + tax, 2), method="credit_card", status="Completed",
+            amount=payable, method="credit_card", status="Completed",
             payment_date=str(day), currency="USD", transaction_ref="TXN" + suffix))
-    merge_new_rows(order_rows, "orders", "order_id", entry.batch_id)
-    merge_new_rows(item_rows, "order_items", "item_id", entry.batch_id)
-    merge_new_rows(payment_rows, "payments", "payment_id", entry.batch_id)
+    merge_batch_rows(order_rows, "orders", "order_id", entry.batch_id)
+    merge_batch_rows(item_rows, "order_items", "item_id", entry.batch_id)
+    merge_batch_rows(payment_rows, "payments", "payment_id", entry.batch_id)
     counts = spark.sql(f"""
     SELECT COUNT(*) AS n FROM {BRONZE}.orders WHERE _batch_id = :batch
     UNION ALL SELECT COUNT(*) FROM {BRONZE}.order_items WHERE _batch_id = :batch
