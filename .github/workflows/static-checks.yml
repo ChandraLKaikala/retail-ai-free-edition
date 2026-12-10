@@ -34,7 +34,17 @@ jobs:
         run: python -m pip install pytest==9.0.3 PyYAML==6.0.3
       - name: Audit resolved test and app dependencies
         timeout-minutes: 3
-        run: bash .github/audit_test_dependencies.sh extensions/app/requirements.txt
+        run: bash .github/audit_test_dependencies.sh .github/delta_acceptance_requirements.txt extensions/app/requirements.txt
+      - name: Exercise Delta installation and rollback
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          acceptance_dir=$(mktemp -d "$RUNNER_TEMP/delta-acceptance.XXXXXX")
+          trap 'rm -rf -- "$acceptance_dir"' EXIT
+          python -m venv "$acceptance_dir"
+          "$acceptance_dir/bin/python" -m pip install --disable-pip-version-check --quiet \
+            --require-hashes -r .github/delta_acceptance_requirements.txt
+          "$acceptance_dir/bin/python" .github/test_delta_release_acceptance.py
       - name: Guard — required test dependencies must import (no silent skips)
         run: python -c "import pytest, yaml; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
@@ -58,9 +68,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: databricks/setup-cli@1bca69a5e7bb003a1e8185ee32366bf05d3acbad # v1.30.0
-        with:
-          version: 1.30.0
+      - name: Install checksum-pinned Databricks CLI 1.30.0
+        timeout-minutes: 2
+        run: bash .github/install_databricks_cli.sh
       - name: Validate, plan and apply the bundle
         shell: bash
         env:
