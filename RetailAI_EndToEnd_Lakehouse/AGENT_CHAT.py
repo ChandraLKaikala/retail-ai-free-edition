@@ -49,6 +49,8 @@ def search_knowledge(query, limit=5):
     return "\n\n".join(f"[{r.chunk_id}] {r.title}: {r.chunk_text[:300]}" for r in hits) or "No matching documents found."
 
 def get_sales_summary(days=7):
+    if type(days) is not int or not 1 <= days <= 90:
+        return "Sales lookback must be between 1 and 90 days."
     rows = spark.sql(f"""
         SELECT order_date, SUM(total_orders) as orders,
                ROUND(SUM(total_revenue),2) as revenue,
@@ -245,6 +247,8 @@ def route(query):
 import re
 
 def ask_agent(query):
+    if not isinstance(query, str) or not query.strip() or len(query) > 2000:
+        return {"tool": "input_validation", "answer": "Enter a question of 1 to 2000 characters.", "status": "REJECTED"}
     safe, blocked = is_safe(query)
     if not safe:
         return {
@@ -257,10 +261,12 @@ def ask_agent(query):
         if tool == "knowledge":     answer = search_knowledge(query)
         elif tool == "sales":
             days = 7
-            m = re.search(r'(\d+)\s*(day|week|month)', query)
+            m = re.search(r'(\d+)\s*(day|week|month)', query.lower())
             if m:
                 n, unit = int(m.group(1)), m.group(2)
                 days = n if unit=="day" else n*7 if unit=="week" else n*30
+            if not 1 <= days <= 90:
+                return {"tool": tool, "answer": "Sales lookback must be between 1 and 90 days.", "status": "REJECTED"}
             answer = get_sales_summary(days)
         elif tool == "kpi":         answer = get_executive_kpi()
         elif tool == "inventory":   answer = get_inventory_risk()
@@ -276,8 +282,8 @@ def ask_agent(query):
             answer = get_customer_360(cid) if cid else "Please provide a customer ID in the form C0000042."
         else:                       answer = search_knowledge(query)
         return {"tool": tool, "answer": answer, "status": "OK"}
-    except Exception as e:
-        return {"tool": tool, "answer": f"Error: {str(e)[:200]}", "status": "ERROR"}
+    except Exception:
+        return {"tool": tool, "answer": "Retail query unavailable. Check approved resources and permissions.", "status": "ERROR"}
 
 spark.sql(f"""
 CREATE TABLE IF NOT EXISTS {CAT}.retail_genai.chat_interactions (
