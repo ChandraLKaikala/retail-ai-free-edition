@@ -136,9 +136,10 @@ for e in errors:
     print(f"⚠ {e}")
 
 # Persist latest attempt diagnostics before any blocking exception. Publication remains gated.
-gate_status = 'FAILED' if empty_datasets or critical_failures or error_failures or errored else 'PASSED'
+gate_status = 'FAILED' if empty_datasets or critical_failures or error_failures or errored else 'PENDING'
 engine_status = 'FAILED'
 error_message = ''
+kpi_written = False
 try:
     spark.sql(f"""
     CREATE OR REPLACE TABLE {CAT}.retail_quality.quality_summary AS
@@ -160,6 +161,7 @@ try:
            '{gate_status}' AS quality_gate_status
     FROM {CAT}.retail_quality.quality_results
     """)
+    kpi_written = True
     spark.sql(f"COMMENT ON TABLE {CAT}.retail_gold.data_quality_kpi IS 'Single-row DQ KPI: total rules, passed, failed, errors, and overall pass rate'")
     # BLOCKING FAILURES: Critical and Error severity failures stop the pipeline
     if empty_datasets:
@@ -184,14 +186,33 @@ try:
         raise RuntimeError(f"Quality evaluation had {errored} rule execution error(s); coverage was not published.")
     if pending is not None:
         publish_quality_candidate(spark, publication, manifest, pending)
+    spark.sql(f"""
+    UPDATE {CAT}.retail_gold.data_quality_kpi
+    SET quality_gate_status = 'PASSED'
+    WHERE evaluation_run_id = :run_id
+    """, args={"run_id": RUN_ID})
     engine_status = 'SUCCEEDED'
 except Exception as exc:
-    error_message = f'{type(exc).__name__}: {str(exc)[:900]}'
+    error_message = f'Quality gate failed ({type(exc).__name__}). See run diagnostics.'
+    if kpi_written and gate_status == 'PENDING':
+        try:
+            spark.sql(f"""
+            UPDATE {CAT}.retail_gold.data_quality_kpi
+            SET quality_gate_status = 'FAILED'
+            WHERE evaluation_run_id = :run_id
+            """, args={"run_id": RUN_ID})
+        except Exception as status_error:
+            print(f"Could not record quality gate status ({type(status_error).__name__}).")
     raise
 finally:
     _dq_end = datetime.now(timezone.utc).replace(tzinfo=None)
     _dq_duration = round((_dq_end - NOW).total_seconds(), 2)
     run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engine_status,int(len(results)),NOW,_dq_end,_dq_duration,PROJECT_VERSION,'free-edition',error_message)],
         ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
-    run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
+    try:
+        run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
+    except Exception as audit_error:
+        if engine_status == 'SUCCEEDED':
+            raise
+        print(f"Could not record failed quality run ({type(audit_error).__name__}).")
     print(f"Quality complete | rules={len(results)} | pass={passed} | fail={failed} | errors={errored} | engine={engine_status} | duration={_dq_duration}s")

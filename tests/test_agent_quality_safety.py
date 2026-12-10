@@ -57,3 +57,40 @@ def test_blocking_quality_attempt_persists_summary_before_publication():
     assert body.index("if error_failures:") < body.index("publish_quality_candidate")
     assert body.index("if errored:") < body.index("publish_quality_candidate")
     assert "pipeline_runs" in ast.unparse(ast.Module(body=guarded.finalbody, type_ignores=[]))
+
+
+def test_publication_failure_leaves_no_passing_gate_or_raw_error():
+    from datetime import datetime, timezone
+    from unittest.mock import Mock
+
+    import pytest
+
+    tree = ast.parse((ROOT / "03_data_quality_checks.py").read_text())
+    start = next(index for index, node in enumerate(tree.body)
+                 if isinstance(node, ast.Assign) and any(
+                     isinstance(target, ast.Name) and target.id == "gate_status"
+                     for target in node.targets))
+    finalization = compile(ast.Module(body=tree.body[start:], type_ignores=[]), "<quality-finalization>", "exec")
+    for publication_error in (None, RuntimeError("private warehouse detail")):
+        spark = Mock()
+        publish = Mock(side_effect=publication_error)
+        scope = dict(spark=spark, publish_quality_candidate=publish, CAT="workspace",
+                     empty_datasets=[], critical_failures=[], error_failures=[], errored=0,
+                     pending=object(), publication="publication", manifest="manifest",
+                     datetime=datetime, timezone=timezone, NOW=datetime.now(timezone.utc).replace(tzinfo=None),
+                     RUN_ID="test-run", results=[object()], rules=[object()], passed=1, failed=0, PROJECT_VERSION="test")
+        if publication_error:
+            with pytest.raises(RuntimeError) as exc_info:
+                exec(finalization, scope)
+            assert exc_info.value is publication_error
+        else:
+            exec(finalization, scope)
+        publish.assert_called_once()
+        sql = [call.args[0] for call in spark.sql.call_args_list]
+        assert any("'PENDING' AS quality_gate_status" in query for query in sql)
+        state = "FAILED" if publication_error else "PASSED"
+        assert sum("SET quality_gate_status" in query for query in sql) == 1
+        assert f"SET quality_gate_status = '{state}'" in sql[-1]
+        row = spark.createDataFrame.call_args.args[0][0]
+        assert row[3] == ("FAILED" if publication_error else "SUCCEEDED")
+        assert "private warehouse detail" not in row[-1]
