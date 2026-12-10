@@ -164,7 +164,7 @@ The manual agent answers covered procedure questions with cited [synthetic demo 
 
 ### Realtime Processing
 
-Runtime validation checks the latest AvailableNow attempt for the workflow run.
+Runtime validation requires one unambiguous completed AvailableNow attempt for the workflow run and the current checkpoint generation. Zero event writes are valid for a successful replay.
 
 `06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
@@ -421,7 +421,7 @@ Run `python scripts/audit_churn_signal.py` to exercise this mechanism independen
 
 Each score generation using a tenure-aware model records point-in-time `tenure_days` in the canonical predictions and its 10th, 50th and 90th percentiles in `scoring_feature_profiles`. Older profile rows retain null for the added percentile array. The four-feature incumbent records null tenure and null tenure percentiles because it did not use tenure. New release payloads label the incumbent's gate and final measurements separately as `incumbent_gate_metrics` and `incumbent_final_metrics`. Older immutable payloads retain `incumbent_test_metrics`; interpret that field against its original training implementation because the evaluation split changed across releases.
 
-Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
+Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it. Streaming maintenance requires one canonical terminal commit and its matching offset. An unfinished attempt or a checkpoint that changes during inspection defers the streaming table. This check is not a cross-consumer lock.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
 

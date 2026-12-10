@@ -937,9 +937,10 @@ def test_discount_quality_compares_decimal_cents():
 
 def test_current_stream_validation_cannot_select_an_older_success():
     source = (NB_DIR / "07_runtime_validation.py").read_text()
-    assert "SELECT invocation_id, status FROM" in source
+    assert "SELECT invocation_id, status, checkpoint_id" in source
     assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
-    assert 'invocation.status == "SUCCEEDED"' in source
+    assert "verified_stream_attempt(attempts, generation)" in source
+    assert "ORDER BY attempt_at DESC NULLS LAST LIMIT 2" in source
 
 
 def test_stream_run_log_uses_committed_rows():
@@ -1127,7 +1128,8 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert "SET status = 'FAILED', finished_at" in stream
     assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
-    assert "max(offsets) <= int(latest_commit.name)" in maintenance
+    assert "latest_readback.name == latest_commit.name" in maintenance
+    assert "generation_readback == generation and active_attempts == 0" in maintenance
     assert "unresolved == 0 and missing == 0" in maintenance
     assert "table_fqn == streaming_table and not streaming_eligible" in maintenance
 

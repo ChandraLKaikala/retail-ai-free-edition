@@ -45,7 +45,7 @@ TABLES = [
 from datetime import datetime, timezone
 from time import perf_counter
 from zoneinfo import ZoneInfo
-from retail_stream_policy import committed_source_offset, landing_backlog, processed_landing_files
+from retail_stream_policy import certified_checkpoint_end, committed_source_offset, landing_backlog, processed_landing_files
 
 dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
@@ -61,14 +61,11 @@ checkpoint_path = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints
 streaming_table = f"{CAT}.retail_gold.live_sales_minute"
 streaming_eligible = False
 try:
-    commits = [file for file in dbutils.fs.ls(f"{checkpoint_path}/commits") if file.name.isdigit()]
-    latest_commit = max(commits, key=lambda file: int(file.name))
+    latest_commit = certified_checkpoint_end(dbutils.fs.ls(f"{checkpoint_path}/commits"),
+                                             dbutils.fs.ls(f"{checkpoint_path}/offsets"))
     committed_at = datetime.fromtimestamp(latest_commit.modificationTime / 1000, timezone.utc)
     age_hours = (datetime.now(timezone.utc) - committed_at).total_seconds() / 3600
     print(f"AvailableNow latest committed microbatch: {latest_commit.name}, age: {age_hours:.1f} hours")
-    offsets = [int(file.name) for file in dbutils.fs.ls(f"{checkpoint_path}/offsets") if file.name.isdigit()]
-    if not offsets or max(offsets) > int(latest_commit.name):
-        raise RuntimeError("Checkpoint contains unresolved offsets.")
     read_limit = 1024 * 1024
 
     def read_checkpoint(path):
@@ -97,6 +94,16 @@ try:
           AND s.status = 'SUCCEEDED' AND s.batch_finished_at > f.batch_finished_at
       )
     """, args={"generation": generation}).first()["count"]
+    active_attempts = spark.sql(f"""
+    SELECT COUNT(*) AS count
+    FROM {CAT}.retail_monitoring.stream_executions a
+    WHERE a.checkpoint_id = :generation AND a.status = 'RUNNING'
+      AND NOT EXISTS (
+        SELECT 1 FROM {CAT}.retail_monitoring.stream_executions b
+        WHERE b.checkpoint_id = a.checkpoint_id AND b.workflow_run_id = a.workflow_run_id
+          AND b.workflow_run_id <> '' AND b.status = 'SUCCEEDED' AND b.started_at > a.started_at
+      )
+    """, args={"generation": generation}).first()["count"]
     landed = {entry.name for entry in dbutils.fs.ls(incoming)}
     # Lakeflow reads the raw landing files independently. Maintenance keeps
     # those files and their consumer checkpoints outside directory cleanup.
@@ -106,8 +113,13 @@ try:
     """).collect()
     missing = sum(f"orders_{row.business_date}.json" not in landed for row in approved)
     uncommitted_files = landing_backlog(landed, processed)
+    latest_readback = certified_checkpoint_end(dbutils.fs.ls(f"{checkpoint_path}/commits"),
+                                               dbutils.fs.ls(f"{checkpoint_path}/offsets"))
+    generation_readback = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
     streaming_eligible = (
-        0 <= age_hours < 168 and bool(offsets) and max(offsets) <= int(latest_commit.name)
+        0 <= age_hours < 168 and latest_readback.name == latest_commit.name
+        and latest_readback.modificationTime == latest_commit.modificationTime
+        and generation_readback == generation and active_attempts == 0
         and unresolved == 0 and missing == 0 and not uncommitted_files
     )
     print(f"Streaming maintenance eligibility={streaming_eligible}, unresolved batches={unresolved}, "
