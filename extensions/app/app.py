@@ -156,7 +156,7 @@ METRIC_QUERIES = {
         "publication": f"""
             SELECT publication_id, status, published_version, candidate_version, started_at, published_at
             FROM {CATALOG}.retail_monitoring.curation_publication
-            WHERE dataset_group = 'retail_silver_gold' LIMIT 1
+            WHERE dataset_group = 'retail_silver_gold' LIMIT 2
         """,
         "pipeline_runs": f"""
             SELECT notebook, status, start_time, end_time
@@ -177,9 +177,35 @@ METRIC_QUERIES = {
     }
 
 
+CURATED_METRICS = {"revenue", "customers", "quality", "channels"}
+CURATED_CHAT = {"revenue", "customers", "quality", "products", "stores"}
+
+
+def read_publication():
+    rows = run_sql(METRIC_QUERIES["publication"])
+    if len(rows) != 1 or "error" in rows[0]:
+        return None
+    row = rows[0]
+    if (not row.get("publication_id")
+            or row.get("status") not in {"TRANSFORMING", "VERIFYING", "PUBLISHED"}):
+        return None
+    return row
+
+
+def published_generation(publication):
+    if (publication and publication["status"] == "PUBLISHED" and publication.get("published_at")
+            and publication.get("published_version")
+            and publication.get("published_version") == publication.get("candidate_version")):
+        return publication["publication_id"], publication["published_version"], publication["published_at"]
+    return None
+
+
 def collect_metrics():
-    queries = METRIC_QUERIES
-    single_row_metrics = {"revenue", "customers", "quality", "anomaly", "churn", "publication"}
+    before = read_publication()
+    generation = published_generation(before)
+    queries = {name: sql for name, sql in METRIC_QUERIES.items()
+               if name != "publication" and (generation or name not in CURATED_METRICS)}
+    single_row_metrics = {"revenue", "customers", "quality"}
     result = {}
     unavailable = []
     with ThreadPoolExecutor(max_workers=3) as executor:
@@ -205,6 +231,15 @@ def collect_metrics():
             else:
                 unavailable.append(name)
 
+    after = read_publication() if generation else before
+    if after is not None:
+        result["publication"] = after
+    else:
+        unavailable.append("publication")
+    if not generation or published_generation(after) != generation:
+        for name in CURATED_METRICS:
+            result.pop(name, None)
+        unavailable.extend(name for name in sorted(CURATED_METRICS) if name not in unavailable)
     if not result:
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
     if unavailable:
@@ -358,7 +393,15 @@ def chat():
     if not sql:
         return jsonify({"response": f"Agent '{matched}' has no query defined."})
 
-    rows = run_sql(sql)
+    if matched in CURATED_CHAT:
+        generation = published_generation(read_publication())
+        if not generation:
+            return jsonify({"response": "Published Retail data is temporarily unavailable."}), 503
+        rows = run_sql(sql)
+        if published_generation(read_publication()) != generation:
+            return jsonify({"response": "Published Retail data changed during this request. Try again shortly."}), 503
+    else:
+        rows = run_sql(sql)
     if not rows:
         return jsonify({"response": f"No data found. Make sure the E2E job has been run to populate {CATALOG}.{matched} tables."})
 
