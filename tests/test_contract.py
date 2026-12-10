@@ -993,6 +993,16 @@ def test_release_regression_gate_and_fallback():
     validate = scope["validate_candidate"]
     valid = {"pr_auc":.78,"f1":.72,"balanced_accuracy":.65,"tp":60,"tn":30}
     validate(valid,.66,{"pr_auc":.77,"f1":.71})
+    for invalid in ({}, {"pr_auc": float("nan"), "f1": .71},
+                    {"pr_auc": .77, "f1": float("inf")}, {"pr_auc": -1, "f1": .71},
+                    {"pr_auc": .77, "f1": None}):
+        with pytest.raises(ValueError, match="incumbent held-out"):
+            validate(valid, .66, invalid)
+    for prevalence in (0, 1, -0.1):
+        with pytest.raises(ValueError, match="valid probability ranges"):
+            validate(valid, prevalence)
+    with pytest.raises(ValueError, match="valid probability ranges"):
+        validate(dict(valid, pr_auc=1.1), .66)
     with pytest.raises(ValueError,match="prevalence"):
         validate(valid,.79)
     with pytest.raises(ValueError,match="regressed"):

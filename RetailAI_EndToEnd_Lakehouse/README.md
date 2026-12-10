@@ -422,3 +422,5 @@ Each score generation using a tenure-aware model records point-in-time `tenure_d
 Checkpoint maintenance inspection rejects duplicate numeric log identities, negative source batch IDs, conflicting landing basenames and histories requiring more than 10,000 individual log reads. An uncertifiable checkpoint defers streaming maintenance rather than attempting to repair or reset it.
 
 The isolated churn-signal audit checks that history and outcome counts describe the same complete synthetic cohort, and verifies the actual outcome volume matches the declared fixture design. Invalid cohorts cannot produce a misleading discrimination score.
+
+The churn release gate rejects missing, nonfinite or out-of-range incumbent comparison metrics. A malformed comparison or single-class holdout must not authorize replacing the incumbent. This complements the existing prevalence and same-cohort comparison gates; it does not establish model discrimination on future observations.

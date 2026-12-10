@@ -121,11 +121,21 @@ def validate_candidate(candidate, prevalence, incumbent=None):
     """Use the same untouched cutoff for the prevalence baseline and active model."""
     if not all(math.isfinite(x) for x in (*candidate.values(), prevalence)):
         raise ValueError("Nonfinite held-out metrics")
+    if not 0 < prevalence < 1 or any(not 0 <= candidate[k] <= 1 for k in ("pr_auc", "f1", "balanced_accuracy")):
+        raise ValueError("Held-out metrics require valid probability ranges and both classes")
+    # An incumbent comparison with NaN silently passes Python's less-than
+    # comparison. Incomplete, malformed, or unavailable evidence is not a
+    # permission to replace the verified release.
+    if incumbent is not None:
+        for key in ("pr_auc", "f1"):
+            value = incumbent.get(key)
+            if value is None or not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError("Invalid incumbent held-out evidence")
     if candidate["pr_auc"] <= prevalence or candidate["f1"] <= 0:
         raise ValueError("Candidate failed the held-out prevalence/positive detection gate")
     if candidate["balanced_accuracy"] <= .5 or min(candidate["tp"],candidate["tn"]) <= 0:
         raise ValueError("Candidate failed held-out two-class detection")
-    if incumbent and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
+    if incumbent is not None and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
 def load_release(payload):
