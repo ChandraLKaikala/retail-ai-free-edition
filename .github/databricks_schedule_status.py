@@ -68,14 +68,19 @@ def validated_history(runs, now, history_limit):
     return runs
 
 
+def terminal_success(run):
+    state = run["state"]
+    return state["life_cycle_state"] == "TERMINATED" and state.get("result_state") == "SUCCESS"
+
+
 def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
     """Classify an observed daily slot and retain prior scheduled failure evidence."""
     if validated_history(runs, now, history_limit) is None:
         return {"status": "HISTORY_NOT_EVALUATED", "latest": None,
-                "latest_success": None, "last_failure": None}
+                "latest_success": None, "latest_scheduled_success": None, "last_failure": None}
     scheduled = sorted(
         (run for run in runs if run.get("trigger") == "PERIODIC"),
-        key=start_time,
+        key=lambda run: (start_time(run), run["run_id"]),
         reverse=True,
     )
     failed = [
@@ -83,14 +88,11 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         if run.get("state", {}).get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
         and run.get("state", {}).get("result_state") != "SUCCESS"
     ]
-    successful = (
-        run for run in runs
-        if run["state"]["life_cycle_state"] == "TERMINATED"
-        and run["state"].get("result_state") == "SUCCESS"
-    )
+    by_start_and_id = lambda run: (start_time(run), run["run_id"])
     snapshot = {
         "latest": scheduled[0] if scheduled else None,
-        "latest_success": max(successful, key=start_time, default=None),
+        "latest_success": max(filter(terminal_success, runs), key=by_start_and_id, default=None),
+        "latest_scheduled_success": next(filter(terminal_success, scheduled), None),
         "last_failure": failed[0] if failed else None,
     }
     if schedule.get("pause_status") == "PAUSED":
@@ -101,6 +103,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
 
     snapshot["expected"] = tick
     if scheduled and start_time(scheduled[0]) >= tick:
+        if len(scheduled) > 1 and start_time(scheduled[0]) == start_time(scheduled[1]):
+            return {"status": "SCHEDULED_ORDER_AMBIGUOUS", **snapshot}
         result = scheduled[0]["state"]
         if result.get("life_cycle_state") in ACTIVE_STATES:
             status = "IN_PROGRESS"
@@ -159,12 +163,14 @@ def main():
             run = status[key]
             if run:
                 print(f"- {label} {run['run_id']} at {start_time(run).isoformat()}")
-        success = status["latest_success"]
-        if success:
-            duration = success.get("run_duration")
-            elapsed = f" ({duration / 1000:.1f} seconds)" if isinstance(duration, int) else ""
-            print(f"- Latest observed successful run {success['run_id']} at "
-                  f"{start_time(success).isoformat()} ({success.get('trigger', 'unknown trigger')}){elapsed}")
+        for label, key in (("Latest observed successful scheduled run", "latest_scheduled_success"),
+                           ("Latest observed successful run across all triggers", "latest_success")):
+            success = status[key]
+            if success:
+                duration = success.get("run_duration")
+                elapsed = f" ({duration / 1000:.1f} seconds)" if type(duration) is int and duration >= 0 else ""
+                print(f"- {label} {success['run_id']} at "
+                      f"{start_time(success).isoformat()} ({success['trigger']}){elapsed}")
 
 
 if __name__ == "__main__":

@@ -175,3 +175,9 @@ Weekly model release selection requires one verified receipt per week. Model pro
 
 Schedule reporting accepts only history for the requested job. A run counts as
 successful after Databricks reports both termination and success.
+
+The read-only status report shows the latest successful scheduled run separately
+from successful runs across all triggers, so a manual run cannot establish fresh
+scheduled output. If two periodic runs for the latest slot have the same start
+time, the report retains observed success and failure IDs and marks the slot's
+ordering as ambiguous. Dataset freshness is a separate check.
