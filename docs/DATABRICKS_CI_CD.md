@@ -150,3 +150,13 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+## Streaming checkpoint evidence safety
+
+Maintenance rejects malformed or duplicate-key checkpoint JSON, invalid offset
+metadata, receipts outside their numeric or compacted log boundary, foreign
+or ambiguous URIs, decoded traversal/control characters, and duplicate landing
+receipts. Receipt processing is capped at 100,000 across the required logs.
+These are fail-closed retention checks: an unsupported or oversized log requires
+inspection, not a checkpoint reset or deletion. Offline regression tests cover
+all seven cases; live AvailableNow recovery still requires a controlled run.
