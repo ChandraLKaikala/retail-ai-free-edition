@@ -36,11 +36,13 @@ EVENT_SCHEMA = T.StructType([
     name="orders_bronze_stream",
     comment="Free Edition demo order events incrementally ingested from a Unity Catalog Volume",
 )
-@dp.expect_or_drop("valid_event_id", "event_id IS NOT NULL AND length(event_id) > 0")
-@dp.expect_or_drop("valid_order_id", "order_id IS NOT NULL AND length(order_id) > 0")
+@dp.expect_or_drop("valid_event_id", "event_id IS NOT NULL AND length(trim(event_id)) > 0")
+@dp.expect_or_drop("valid_order_id", "order_id IS NOT NULL AND length(trim(order_id)) > 0")
 @dp.expect_or_drop("valid_event_time", "event_time IS NOT NULL")
 @dp.expect_or_drop("valid_channel", "channel IN ('web','mobile','store')")
-@dp.expect_or_drop("valid_amount", "order_total > 0 AND discount_amount >= 0 AND discount_amount <= order_total")
+@dp.expect_or_drop("valid_amount", "order_total > 0 AND order_total < double('Infinity') AND discount_amount BETWEEN 0 AND order_total")
+@dp.expect_or_drop("valid_tax", "tax_amount >= 0 AND tax_amount < double('Infinity')")
+@dp.expect_or_drop("valid_status_source", "length(trim(status)) > 0 AND length(trim(source)) > 0")
 def orders_bronze_stream():
     return (spark.readStream
             .format("cloudFiles")

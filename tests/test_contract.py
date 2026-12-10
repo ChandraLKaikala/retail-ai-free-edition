@@ -1304,3 +1304,12 @@ def test_checkpoint_source_log_inspection_fails_closed_on_ambiguous_history():
         read(0, ["0"], lambda _: 'v1\n{"path":"/landing/a.json","batchId":-1}')
     with pytest.raises(ValueError, match="Ambiguous landing"):
         read(0, ["0"], lambda _: 'v1\n{"path":"/a/file.json","batchId":0}\n{"path":"/b/file.json","batchId":0}')
+
+
+def test_managed_realtime_rejects_blank_keys_and_nonfinite_amounts():
+    source = (NB_DIR / "06B_lakeflow_pipeline_source.py").read_text()
+    for condition in ("length(trim(event_id)) > 0", "length(trim(order_id)) > 0",
+                      "order_total < double('Infinity')", "discount_amount BETWEEN 0 AND order_total",
+                      "tax_amount < double('Infinity')", "length(trim(status)) > 0",
+                      "length(trim(source)) > 0"):
+        assert condition in source
