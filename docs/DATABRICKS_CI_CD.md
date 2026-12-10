@@ -150,3 +150,5 @@ For a manual app deployment or post-deployment metrics check, see the
 [app README](../extensions/app/README.md). The Retail Gold Explorer is a
 separate Workspace draft. Keep its definition in GitHub and excluded from
 bundle file sync to avoid a duplicate dashboard.
+
+The saved-plan check independently rejects any mutating action on classic clusters or SQL warehouses, including updates to an existing warehouse. A compatible configuration alone is not enough to authorize an unexpected compute mutation.

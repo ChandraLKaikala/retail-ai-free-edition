@@ -69,6 +69,16 @@ class DeploymentPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Additional SQL warehouse"):
             check_plan(self.plan)
 
+    def test_compute_mutations_cannot_pass_the_saved_plan_guard(self):
+        for kind, error in (("warehouses", "SQL warehouse"), ("sql_warehouses", "SQL warehouse"),
+                            ("clusters", "Classic compute")):
+            for action in ("create", "update", "delete", "replace"):
+                with self.subTest(kind=kind, action=action):
+                    plan = copy.deepcopy(self.plan)
+                    plan["plan"][f"resources.{kind}.unexpected"] = {"action": action}
+                    with self.assertRaisesRegex(SystemExit, error):
+                        check_plan(plan)
+
     def test_invalid_plan_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
             check_plan({**self.plan, "cli_version": "1.31.0"})

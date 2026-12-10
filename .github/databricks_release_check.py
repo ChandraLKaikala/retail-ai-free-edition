@@ -94,8 +94,10 @@ def check_plan(plan):
 
     for resource, entry in sorted(entries.items()):
         action = entry.get("action")
-        if action == "create" and resource.startswith(("resources.warehouses.", "resources.sql_warehouses.")):
-            sys.exit(f"Additional SQL warehouse requires review: {resource}")
+        if action != "skip" and resource.startswith(("resources.warehouses.", "resources.sql_warehouses.")):
+            sys.exit(f"Additional SQL warehouse or warehouse mutation requires review: {resource}")
+        if action != "skip" and resource.startswith("resources.clusters."):
+            sys.exit(f"Classic compute mutation is not allowed in Free Edition: {resource}")
         if action not in {"skip", "create", "update"}:
             sys.exit(f"Review required for deployment action on {resource}.")
         if action != "skip":
