@@ -859,6 +859,7 @@ def test_curation_schema_and_publication_contract():
     assert "publication.published_version != CURATION_VERSION" in silver
     assert "sorted(source_columns) != sorted(columns)" in silver
     assert "WHEN NOT MATCHED THEN INSERT ({target_list}) VALUES ({source_list})" in silver
+    assert '"WHEN NOT MATCHED BY SOURCE THEN DELETE" if full_snapshot else ""' in silver
     assert silver.index("SET status = 'TRANSFORMED'") < silver.index("SET status = 'VERIFYING'")
     assert dq.index("if errored:") < dq.index("SET published_version = candidate_version")
     assert "p.status = 'PUBLISHED'" in bronze
