@@ -9,7 +9,7 @@ import pytest
 
 def test_production_rejection_preserves_evidence_before_opening_final_or_logging_models():
     path = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py"
-    fn = next(n for n in ast.parse(path.read_text()).body if getattr(n, "name", "") == "train_release")
+    fn = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body if getattr(n, "name", "") == "train_release")
     gate = next(n for n in fn.body if isinstance(n, ast.Try))
     final_sample = next(n for n in fn.body if isinstance(n,ast.Assign)
                         and isinstance(n.targets[0],ast.Name) and n.targets[0].id=="test")

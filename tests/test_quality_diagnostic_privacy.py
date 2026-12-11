@@ -15,7 +15,7 @@ SPEC.loader.exec_module(POLICY)
 
 @pytest.mark.parametrize("matches, expected", [(2, 2), (50, 10), (0, 0)])
 def test_notebook_persists_only_bounded_diagnostic_metadata(matches, expected):
-    tree = ast.parse((PROJECT / "03_data_quality_checks.py").read_text())
+    tree = ast.parse((PROJECT / "03_data_quality_checks.py").read_text(encoding="utf-8"))
     loop = next(
         node for node in tree.body
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and node.target.id == "r"

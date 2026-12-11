@@ -21,7 +21,7 @@ def fixture(grants, page=None):
 
 
 def test_live_acl_inventory_identifies_missing_and_stale_reads():
-    tables = audit["app_tables"]((ROOT / "extensions/app/app.py").read_text())
+    tables = audit["app_tables"]((ROOT / "extensions/app/app.py").read_text(encoding="utf-8"))
     assert len(tables) == 11 and "retail_monitoring.curation_publication" in tables
     stale = "workspace.retail_ml.anomaly_scores"
     result = audit["review"](fixture({"workspace": ["USE_CATALOG"],

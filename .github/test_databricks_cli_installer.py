@@ -121,7 +121,7 @@ sys.exit(sha256(Path(path).read_bytes()).hexdigest() != os.environ["FIXTURE_DIGE
                         self.assertEqual("fixture CLI ready" in result.stdout, success)
                         self.assertEqual(github_path.exists(), success)
                         if success:
-                            self.assertTrue((Path(github_path.read_text().strip()) / "databricks").is_file())
+                            self.assertTrue((Path(github_path.read_text(encoding="utf-8").strip()) / "databricks").is_file())
                         else:
                             self.assertEqual(list(case.glob("databricks-cli.*")), [])
 

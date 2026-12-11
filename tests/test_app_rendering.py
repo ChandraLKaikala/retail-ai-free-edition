@@ -5,7 +5,7 @@ import subprocess
 
 
 def test_frontend_renders_untrusted_values_as_text(tmp_path):
-    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
     javascript = source.split("<script>", 1)[1].split("</script>", 1)[0]
     assert "innerHTML" not in javascript
     assert "textContent = String(text ?? '')" in javascript
@@ -219,7 +219,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
 
 
 def test_display_value_keeps_null_distinct_from_zero():
-    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
     function = source.split("function displayValue(", 1)[1].split("\n}", 1)[0]
     script = "function displayValue(" + function + "\n}\n" + """
       const assert = require('node:assert/strict');
@@ -237,7 +237,7 @@ def test_display_value_keeps_null_distinct_from_zero():
 
 
 def test_score_freshness_is_explicit_and_deterministic():
-    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
     function = source.split("function scoreFreshness(", 1)[1].split("\n}", 1)[0]
     script = "function scoreFreshness(" + function + "\n}\n" + """
       const assert = require('node:assert/strict');
@@ -257,7 +257,7 @@ def test_warehouse_binding_is_validated_and_discovery_is_bounded(monkeypatch):
     from itertools import islice
     from types import SimpleNamespace
     import pytest
-    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
              and node.name in {"validated_warehouse_id", "_resolve_warehouse_id"}]

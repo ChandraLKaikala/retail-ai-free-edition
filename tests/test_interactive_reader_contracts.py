@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 NB=ROOT/"RetailAI_EndToEnd_Lakehouse"
 
 def load(name, spark):
-    tree=ast.parse((NB/"AGENT_CHAT.py").read_text())
+    tree=ast.parse((NB/"AGENT_CHAT.py").read_text(encoding="utf-8"))
     node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name)
     scope=dict(spark=spark,CAT="workspace",re=re)
     exec(compile(ast.Module(body=[node],type_ignores=[]),"<reader>","exec"),scope)
