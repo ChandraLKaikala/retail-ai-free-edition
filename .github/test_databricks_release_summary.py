@@ -17,7 +17,7 @@ class ReleaseSummaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workflow, = sorted(WORKFLOWS.glob("*static-checks.yml"))
-        data = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+        data = yaml.load(workflow.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         cls.step = next(step for step in data["jobs"]["deploy-databricks"]["steps"]
                         if step.get("name") == "Validate, plan and apply the bundle")
         cls.has_app = "DEPLOY_OPTIONAL_APP" in cls.step["env"]
@@ -67,7 +67,7 @@ class ReleaseSummaryTests(unittest.TestCase):
                 },
                 capture_output=True, text=True, timeout=15,
             )
-            body = summary.read_text()
+            body = summary.read_text(encoding="utf-8")
             expected_exit = {"": 0, "apps deploy": 1}.get(failure, 12)
             self.assertEqual(result.returncode, expected_exit, result.stderr)
             self.assertIn("Run `1234`, attempt `2`", body)
