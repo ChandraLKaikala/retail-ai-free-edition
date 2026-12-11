@@ -11,10 +11,11 @@ from review_table_growth import TABLES, growth_query, summarize
 
 def test_growth_review_counts_dates_without_mutating_source_tables():
     conn = sqlite3.connect(":memory:")
-    today = date.today()
+    today = date(2026, 12, 10)
     conn.create_function("to_date", 1, lambda stamp: stamp)
+    conn.create_function("fixture_date", 0, today.isoformat)
     conn.create_function("date_sub", 2, lambda stamp,days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
-    query = growth_query("fixture").replace("current_date()", "CURRENT_DATE").replace("count_if(", "sum(")
+    query = growth_query("fixture").replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
     offsets = (None,-366,-365,-30,-29,0,1)
     for name,(stamp,_) in TABLES.items():
         table = name.replace(".", "_")

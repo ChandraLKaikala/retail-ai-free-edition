@@ -7,7 +7,7 @@ import pytest
 
 
 def choose(current, previous):
-    source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text(encoding="utf-8")
     names = {"previous_release","verified_week_payload","get_or_train","select_release"}
     nodes = [n for n in ast.parse(source).body if getattr(n,"name","") in names]
     scope = dict(current_row=current, previous_row=previous, json=json)

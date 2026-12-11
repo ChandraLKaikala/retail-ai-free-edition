@@ -10,7 +10,7 @@ guides = runpy.run_path(str(NOTEBOOKS / "retail_knowledge_guides.py"))
 
 
 def load_knowledge():
-    tree = ast.parse((NOTEBOOKS / "05_genai_agent.py").read_text())
+    tree = ast.parse((NOTEBOOKS / "05_genai_agent.py").read_text(encoding="utf-8"))
     names = {"KnowledgeAgent", "AgentOrchestrator", "KNOWLEDGE_EXPECTATIONS", "TEST_CASES"}
     nodes = [
         node for node in tree.body

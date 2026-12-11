@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 def helper():
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts/smoke_score_publication.py").read_text())
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts/smoke_score_publication.py").read_text(encoding="utf-8"))
     nodes = [n for n in tree.body if getattr(n,"name",None) in {"UncertainStatement","execute_smoke_statement"}]
     scope = {"time":time,"re":re}
     exec(compile(ast.Module(body=nodes,type_ignores=[]),"<smoke>","exec"),scope)

@@ -11,7 +11,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_m
 
 
 def notebook_query(fragment, catalog):
-    tree = ast.parse(SOURCE.read_text())
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     strings = [n for n in ast.walk(tree) if isinstance(n, ast.JoinedStr)]
     matches = [n for n in strings if any(
         isinstance(part, ast.Constant) and isinstance(part.value, str) and fragment in part.value

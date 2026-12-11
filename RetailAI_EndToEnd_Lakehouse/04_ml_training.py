@@ -168,7 +168,7 @@ def artifact_digest(uri):
             if relative == "registered_model_meta" and uri.startswith("models:/"):
                 # MLflow 2.22 adds this local YAML after downloading the stored artifacts.
                 expected_name,expected_version = uri.removeprefix("models:/").split("/")
-                metadata = yaml.safe_load(file.read_text())
+                metadata = yaml.safe_load(file.read_text(encoding="utf-8"))
                 if metadata.get("model_name")!=expected_name or str(metadata.get("model_version"))!=expected_version:
                     raise ValueError("Downloaded registry metadata does not match requested version")
                 continue

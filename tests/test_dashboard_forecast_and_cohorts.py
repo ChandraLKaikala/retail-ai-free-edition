@@ -5,7 +5,7 @@ from pathlib import Path
 
 def dashboard_query(name, table):
     path = Path(__file__).resolve().parents[1] / "dashboards/retail_gold_explorer.lvdash.json"
-    dashboard = json.loads(path.read_text())
+    dashboard = json.loads(path.read_text(encoding="utf-8"))
     dataset = next(item for item in dashboard["datasets"] if item["name"] == name)
     return dataset["queryLines"][0].replace(f"`workspace`.`retail_ml`.`{table}`", table).replace("AS STRING", "AS TEXT")
 

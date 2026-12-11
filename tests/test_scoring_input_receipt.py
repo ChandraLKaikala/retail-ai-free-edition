@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 
-SOURCE = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
+SOURCE = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text(encoding="utf-8")
 RECEIPT = dict(model_run_id="run", model_version="15", segmentation_version="14",
                feature_cutoff="2026-12-10", scoring_publication_id="pub",
                scoring_orders_version=78, scoring_customers_version=76)

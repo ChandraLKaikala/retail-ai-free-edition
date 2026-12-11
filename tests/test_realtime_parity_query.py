@@ -8,7 +8,7 @@ SQL = Path(__file__).resolve().parents[1] / "sql/check_realtime_parity.sql"
 
 
 def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
-    statement = SQL.read_text()
+    statement = SQL.read_text(encoding="utf-8")
     assert "current_timezone() = 'UTC'" in statement
     assert "last_minute <= first_minute + INTERVAL 1 DAY" in statement
     # Substitute fixture identifiers and local timestamp handling. The
