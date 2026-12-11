@@ -15,7 +15,14 @@ def test_growth_review_counts_dates_without_mutating_source_tables():
     conn.create_function("to_date", 1, lambda stamp: stamp)
     conn.create_function("fixture_date", 0, today.isoformat)
     conn.create_function("date_sub", 2, lambda stamp,days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
-    query = growth_query("fixture").replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
+    # SQLite doesn't support TRY_CAST or proper DATE casting like Databricks.
+    # For this test, we simplify the query to work in SQLite while preserving the logic.
+    query = growth_query("fixture")
+    query = query.replace("current_date()", "fixture_date()")
+    query = query.replace("count_if(", "sum(")
+    # For SQLite: min/max on timestamp strings, comparisons work as strings, no TRY_CAST needed
+    query = query.replace("TRY_CAST(", "")
+    query = query.replace(" AS DATE)", "")
     offsets = (None,-366,-365,-30,-29,0,1)
     for name,(stamp,_) in TABLES.items():
         table = name.replace(".", "_")

@@ -568,7 +568,7 @@ def test_dashboard_datasets_are_all_referenced():
 # ------------------------------------------------------------- ML / GenAI
 
 def test_runtime_validation_checks_demand_coverage_and_support():
-    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    source = (NB_DIR / "07_runtime_validation.py").read_text(encoding="utf-8")
     for name in ("forecast_duplicate_products", "forecast_missing_products",
                  "forecast_unexpected_products", "forecast_invalid_evaluation"):
         assert name in source
@@ -936,7 +936,7 @@ def test_discount_quality_compares_decimal_cents():
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
 
 def test_current_stream_validation_cannot_select_an_older_success():
-    source = (NB_DIR / "07_runtime_validation.py").read_text()
+    source = (NB_DIR / "07_runtime_validation.py").read_text(encoding="utf-8")
     assert "SELECT invocation_id, status, checkpoint_id" in source
     assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
     assert "verified_stream_attempt(attempts, generation)" in source
