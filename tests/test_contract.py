@@ -1544,6 +1544,19 @@ def test_required_business_date_rules_do_not_ignore_missing_or_invalid_dates():
         assert "try_cast" in rules[rule] and "IS NULL" in rules[rule]
         assert previous[rule] != rules[rule]
 
+    stored_predicates = {
+        "QR004": "to_date(registration_date) > current_date()",
+        "QR007": "to_date(order_date) > current_date()",
+        "QR035": ("actual_delivery IS NOT NULL AND (to_date(actual_delivery)<to_date(ship_date)"
+                  " OR to_date(actual_delivery)>current_date())"),
+        "QR036": "to_date(r.return_date)<=to_date(o.order_date) OR to_date(r.return_date)>current_date()",
+    }
+    for rule, predicate in stored_predicates.items():
+        assert previous[rule].split(" WHERE ", 1)[1] == predicate
+    setup = read_notebook("00_setup.py")
+    assert "t.check_expression = s.previous_sql" in setup
+    assert "THEN UPDATE SET t.check_expression = s.check_expression" in setup
+
 
 def test_historical_certification_requires_one_completed_receipt():
     from datetime import date, datetime
