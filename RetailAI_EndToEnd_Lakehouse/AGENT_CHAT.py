@@ -64,7 +64,7 @@ def get_sales_summary(days=7):
                ROUND(SUM(total_revenue),2) as revenue,
                ROUND(SUM(total_revenue)/NULLIF(SUM(total_orders),0),2) as aov
         FROM {CAT}.retail_gold.daily_sales_summary
-        WHERE to_date(order_date) BETWEEN date_sub(current_date(),{days-1}) AND current_date()
+        WHERE TRY_CAST(order_date AS DATE) BETWEEN date_sub(current_date(),{days-1}) AND current_date()
         GROUP BY order_date ORDER BY order_date DESC LIMIT {days}""").collect()
     if not rows: return "No sales data found."
     lines = [f"Observed sales in the last {days} UTC calendar days (including today; missing dates are not zero-filled).",

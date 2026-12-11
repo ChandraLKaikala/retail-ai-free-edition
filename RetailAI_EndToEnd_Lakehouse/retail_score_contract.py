@@ -12,7 +12,7 @@ def output_queries(scores):
              scored_at,scoring_run_id FROM {scores}""",
         "anomaly_summary": f"""SELECT scoring_run_id,is_anomaly,count(*) AS count,
              avg(churn_probability) AS avg_churn FROM {scores} GROUP BY scoring_run_id,is_anomaly""",
-        "anomaly_kpi": f"""SELECT scoring_run_id,to_date(max(scored_at)) AS report_date,
+        "anomaly_kpi": f"""SELECT scoring_run_id,TRY_CAST(max(scored_at) AS DATE) AS report_date,
              count(*) AS total_scored,sum(is_anomaly) AS anomaly_count,avg(is_anomaly)*100 AS anomaly_rate_pct,
              avg(churn_probability) AS avg_churn_risk FROM {scores} GROUP BY scoring_run_id""",
         "anomaly_events": f"""SELECT concat('ANM-',customer_id) AS event_id,customer_id AS entity_id,

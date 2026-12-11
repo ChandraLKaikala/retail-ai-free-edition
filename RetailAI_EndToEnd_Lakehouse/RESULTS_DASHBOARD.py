@@ -55,7 +55,7 @@ display(spark.sql(f"""
 SELECT order_date, channel,
   total_orders, ROUND(total_revenue,2) as revenue, ROUND(avg_order_value,2) as aov
 FROM {CAT}.retail_gold.daily_sales_summary
-WHERE to_date(order_date) >= date_sub(current_date(), 30)
+WHERE try_cast(order_date AS DATE) >= date_sub(current_date(), 30)
 ORDER BY order_date DESC, revenue DESC
 """))
 

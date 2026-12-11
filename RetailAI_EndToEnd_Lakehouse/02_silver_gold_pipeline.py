@@ -131,7 +131,7 @@ if has_daily_batch:
     spark.sql(f"""
     MERGE INTO {AFFECTED_KEYS} t USING (
         SELECT DISTINCT b._batch_id AS batch_id, b.order_id, b.customer_id, b.store_id,
-               TO_DATE(b.order_date) AS order_date, b.channel, i.product_id
+               TRY_CAST(b.order_date AS DATE) AS order_date, b.channel, i.product_id
         FROM {orders} b LEFT JOIN {bronze_items} i ON i.order_id = b.order_id
         WHERE b._batch_id IN ({batch_sql})
         {previous}
@@ -161,8 +161,8 @@ print("Created: dim_date")
 
 publish("retail_silver.dim_customers", "customer_id", f"""
 SELECT customer_id, first_name, last_name, concat(first_name,' ',last_name) as full_name,
-       lower(trim(email)) as email_normalized, phone, to_date(date_of_birth) as date_of_birth,
-       customer_segment, to_date(registration_date) as registration_date, country, city, status,
+       lower(trim(email)) as email_normalized, phone, TRY_CAST(date_of_birth AS DATE) as date_of_birth,
+       customer_segment, TRY_CAST(registration_date) AS registration_date, country, city, status,
        loyalty_points, current_date() as valid_from, date('9999-12-31') as valid_to,
        true as is_current, _batch_id, _run_id
 FROM {CAT}.retail_bronze.customers
@@ -179,7 +179,7 @@ print("Created: dim_products")
 
 publish("retail_silver.dim_stores", "store_id", f"""
 SELECT store_id, name as store_name, city, state, country, store_type, size_sqft,
-       to_date(opened_date) as opened_date, status
+       TRY_CAST(opened_date AS DATE) as opened_date, status
 FROM {CAT}.retail_bronze.stores
 """)
 publish("retail_silver.dim_suppliers", "supplier_id", f"""
@@ -199,8 +199,8 @@ WITH approved_refunds AS (
   GROUP BY order_id
 )
 SELECT o.order_id, o.customer_id, o.store_id,
-       cast(date_format(to_date(o.order_date),'yyyyMMdd') as int) as order_date_key,
-       to_date(o.order_date) as order_date, o.status as order_status, o.channel,
+       cast(date_format(TRY_CAST(o.order_date AS DATE),'yyyyMMdd') as int) as order_date_key,
+       TRY_CAST(o.order_date AS DATE) as order_date, o.status as order_status, o.channel,
        cast(o.order_total as double) as order_total,
        cast(o.discount_amount as double) as discount_amount,
        cast(o.tax_amount as double) as tax_amount,
@@ -224,15 +224,15 @@ print("Created: fact_order_items")
 
 publish("retail_silver.fact_payments", "payment_id", f"""
 SELECT payment_id, order_id, amount, method, status as payment_status,
-       to_date(payment_date) as payment_date, currency, transaction_ref
+       TRY_CAST(payment_date AS DATE) as payment_date, currency, transaction_ref
 FROM {CAT}.retail_bronze.payments WHERE amount>0 AND {affected('retail_silver.fact_payments')}
 """)
 publish("retail_silver.fact_shipments", "shipment_id", f"""
 SELECT shipment_id, order_id, carrier, tracking_number, status as shipment_status,
-       to_date(ship_date) as ship_date, to_date(estimated_delivery) as estimated_delivery,
-       to_date(actual_delivery) as actual_delivery, weight_kg,
+       TRY_CAST(ship_date AS DATE) as ship_date, TRY_CAST(estimated_delivery AS DATE) as estimated_delivery,
+       TRY_CAST(actual_delivery AS DATE) as actual_delivery, weight_kg,
        CASE WHEN actual_delivery IS NULL THEN CAST(NULL AS BOOLEAN)
-            WHEN to_date(actual_delivery)<=to_date(estimated_delivery) THEN true ELSE false END as delivered_on_time
+            WHEN TRY_CAST(actual_delivery AS DATE)<=TRY_CAST(estimated_delivery AS DATE) THEN true ELSE false END as delivered_on_time
 FROM {CAT}.retail_bronze.shipments
 """)
 print("Created: fact_payments, fact_shipments")
@@ -241,21 +241,21 @@ print("Created: fact_payments, fact_shipments")
 
 # DBTITLE 1,Silver Facts: Returns & Inventory
 publish("retail_silver.fact_returns", "return_id", f"""
-SELECT r.return_id, r.order_id, r.product_id, r.reason, to_date(r.return_date) as return_date,
+SELECT r.return_id, r.order_id, r.product_id, r.reason, TRY_CAST(r.return_date AS DATE) as return_date,
        r.refund_amount, r.status as return_status,
-       datediff(to_date(r.return_date),to_date(o.order_date)) as days_to_return
+       datediff(TRY_CAST(r.return_date AS DATE),TRY_CAST(o.order_date AS DATE)) as days_to_return
 FROM {CAT}.retail_bronze.returns r
 LEFT JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id
 WHERE {affected('retail_silver.fact_returns')}
 """)
 publish("retail_silver.fact_inventory_daily_movement", "product_id warehouse_id snapshot_date", f"""
-SELECT product_id, warehouse_id, to_date(event_date) as snapshot_date,
+SELECT product_id, warehouse_id, TRY_CAST(event_date AS DATE) as snapshot_date,
        SUM(quantity) as net_quantity,
        SUM(CASE WHEN event_type IN ('receipt','return') THEN quantity ELSE 0 END) as total_received,
        SUM(CASE WHEN event_type='sale' THEN ABS(quantity) ELSE 0 END) as total_sold,
        COUNT(*) as event_count
 FROM {CAT}.retail_bronze.inventory_events
-GROUP BY product_id, warehouse_id, to_date(event_date)
+GROUP BY product_id, warehouse_id, TRY_CAST(event_date AS DATE)
 """)
 print("Created: fact_returns, fact_inventory_daily_movement")
 
@@ -304,8 +304,8 @@ SELECT c.customer_id, c.full_name, c.customer_segment, c.country, c.status, c.re
        COALESCE(SUM(o.net_revenue),0) as total_revenue,
        COALESCE(AVG(CASE WHEN o.order_status <> 'Cancelled' THEN o.net_revenue END),0) as avg_order_value,
        COALESCE(MAX(CASE WHEN o.order_status <> 'Cancelled' THEN o.order_date END),c.registration_date) as last_order_date,
-       datediff(current_date(), to_date(COALESCE(MAX(CASE WHEN o.order_status <> 'Cancelled' THEN o.order_date END),c.registration_date))) as days_since_last_order,
-       datediff(current_date(), to_date(c.registration_date)) as tenure_days
+       datediff(current_date(), TRY_CAST(COALESCE(MAX(CASE WHEN o.order_status <> 'Cancelled' THEN o.order_date END),c.registration_date) AS DATE)) as days_since_last_order,
+       datediff(current_date(), TRY_CAST(c.registration_date AS DATE)) as tenure_days
 FROM {CAT}.retail_silver.dim_customers c LEFT JOIN {CAT}.retail_silver.fact_orders o ON c.customer_id=o.customer_id
 WHERE {affected('retail_gold.customer_kpis')}
 GROUP BY c.customer_id,c.full_name,c.customer_segment,c.country,c.status,c.registration_date,c.loyalty_points

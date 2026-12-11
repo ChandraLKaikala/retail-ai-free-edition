@@ -85,7 +85,7 @@ if (documents.document_count > 1000 or documents.corpus_characters is None
 spark.sql(f"""
 CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents AS
 SELECT doc_id AS document_id, title, doc_type AS document_type, topic,
-       content, to_date(effective_date) AS effective_date, version, status,
+       content, TRY_CAST(effective_date AS DATE) AS effective_date, version, status,
        current_timestamp() AS indexed_at
 FROM {CAT}.retail_bronze.knowledge_documents
 WHERE status='Active'

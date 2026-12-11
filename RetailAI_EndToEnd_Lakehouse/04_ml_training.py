@@ -81,11 +81,11 @@ def features(cutoff, labelled=False):
     """ if labelled else ""
     return spark.sql(f"""
       WITH orders AS (
-        SELECT customer_id, to_date(order_date) AS d FROM ml_input_fact_orders
+        SELECT customer_id, TRY_CAST(order_date AS DATE) AS d FROM ml_input_fact_orders
         WHERE order_date BETWEEN date_sub(:cutoff,89) AND date_add(:cutoff,:lookahead)
       ), customers AS (
-        SELECT customer_id, MIN(to_date(registration_date)) AS registered FROM ml_input_dim_customers
-        WHERE to_date(registration_date) <= :cutoff GROUP BY customer_id
+        SELECT customer_id, MIN(TRY_CAST(registration_date AS DATE)) AS registered FROM ml_input_dim_customers
+        WHERE TRY_CAST(registration_date AS DATE) <= :cutoff GROUP BY customer_id
       )
       SELECT c.customer_id, COUNT_IF(d <= :cutoff) AS orders_90d,
         COUNT(DISTINCT IF(d <= :cutoff,d,NULL)) AS active_days_90d,

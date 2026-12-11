@@ -28,10 +28,10 @@ def growth_query(catalog):
     for table, (stamp, _) in TABLES.items():
         selects.append(f"""SELECT '{table}' AS asset, count(*) AS total,
             count_if({stamp} IS NULL) AS missing_date,
-            count_if(to_date({stamp}) > current_date()) AS future_date,
-            count_if(to_date({stamp}) BETWEEN date_sub(current_date(),29) AND current_date()) AS recent_30d,
-            count_if(to_date({stamp}) < date_sub(current_date(),365)) AS older_than_365d,
-            min(to_date({stamp})) AS earliest, max(to_date({stamp})) AS latest, current_date() AS measured_on
+            count_if(TRY_CAST({stamp} AS DATE) > current_date()) AS future_date,
+            count_if(TRY_CAST({stamp} AS DATE) BETWEEN date_sub(current_date(),29) AND current_date()) AS recent_30d,
+            count_if(TRY_CAST({stamp} AS DATE) < date_sub(current_date(),365)) AS older_than_365d,
+            min(TRY_CAST({stamp} AS DATE)) AS earliest, max(TRY_CAST({stamp} AS DATE)) AS latest, current_date() AS measured_on
             FROM {catalog}.{table}""")
     return " UNION ALL ".join(selects)
 

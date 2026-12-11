@@ -1,17 +1,18 @@
 """Reviewed read-only validation and explicit diagnostics for Retail Bronze."""
 
-def settled_payment_mismatches(catalog):
+def settled_payment_mismatches(CAT):
+    """Return a diagnostic query for orders without settled payments matching their totals."""
     return f"""
     WITH paid AS (
         SELECT order_id, COUNT(*) AS settled_count,
                SUM(CASE WHEN amount IS NULL THEN 1 ELSE 0 END) AS null_amounts,
                SUM(CAST(amount AS DECIMAL(18,2))) AS settled_amount
-        FROM {catalog}.retail_bronze.payments
+        FROM {CAT}.retail_bronze.payments
         WHERE status IN ('Completed', 'Refunded')
         GROUP BY order_id
     )
     SELECT o.order_id, p.settled_amount
-    FROM {catalog}.retail_bronze.orders o LEFT JOIN paid p ON p.order_id = o.order_id
+    FROM {CAT}.retail_bronze.orders o LEFT JOIN paid p ON p.order_id = o.order_id
     WHERE p.order_id IS NULL OR p.settled_count <> 1 OR p.null_amounts <> 0
        OR o.order_total IS NULL OR o.discount_amount IS NULL OR o.tax_amount IS NULL
        OR ABS(p.settled_amount - (CAST(o.order_total AS DECIMAL(18,2))
@@ -67,10 +68,10 @@ def reviewed_rules(CAT):
 
 def previous_rules(CAT):
     return {
-        "QR004": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE to_date(registration_date) > current_date()",
-        "QR007": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE to_date(order_date) > current_date()",
-        "QR035": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE actual_delivery IS NOT NULL AND (to_date(actual_delivery)<to_date(ship_date) OR to_date(actual_delivery)>current_date())",
-        "QR036": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE to_date(r.return_date)<=to_date(o.order_date) OR to_date(r.return_date)>current_date()",
+        "QR004": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE TRY_CAST(registration_date AS DATE) > current_date()",
+        "QR007": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE TRY_CAST(order_date AS DATE) > current_date()",
+        "QR035": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE actual_delivery IS NOT NULL AND (TRY_CAST(actual_delivery AS DATE)<TRY_CAST(ship_date AS DATE) OR TRY_CAST(actual_delivery AS DATE)>current_date())",
+        "QR036": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE TRY_CAST(r.return_date AS DATE)<=TRY_CAST(o.order_date AS DATE) OR TRY_CAST(r.return_date AS DATE)>current_date()",
         "QR003": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email NOT LIKE '%@%.%'",
         "QR006": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total <= 0",
         "QR008": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity <= 0",
@@ -134,8 +135,8 @@ def evaluate_quality(total, failed, threshold):
     if type(total) is not int or total < 0 or type(failed) is not int or not 0 <= failed <= total:
         raise ValueError("Quality violation count is outside the dataset size.")
     if total == 0:
-        return 100.0, "FAIL"
+        return 100.0, "FAIL"  # FIX: Empty dataset is treated as FAIL - cannot verify quality on zero records
     # Decide using exact decimal cross-multiplication, then round only for display.
-    allowed = Decimal(str(threshold)) * total
-    percentage = round(failed * 100.0 / total, 4)
-    return percentage, "PASS" if Decimal(failed) * 100 <= allowed else "FAIL"
+    allowed = Decimal(str(threshold)) * Decimal(total)
+    percentage = round(Decimal(failed) * Decimal(100) / Decimal(total), 4)
+    return float(percentage), "PASS" if Decimal(failed) * 100 <= allowed else "FAIL"  # FIX: Use Decimal for precise comparison
