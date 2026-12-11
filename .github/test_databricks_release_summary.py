@@ -22,7 +22,7 @@ class ReleaseSummaryTests(unittest.TestCase):
                         if step.get("name") == "Validate, plan and apply the bundle")
         cls.has_app = "DEPLOY_OPTIONAL_APP" in cls.step["env"]
 
-    def check_run(self, operation, failure, expected, *, deploy_app=False):
+    def check_run(self, operation, failure, expected, *, deploy_app=False, app_restart=False):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             summary = root / "summary"
@@ -35,11 +35,23 @@ class ReleaseSummaryTests(unittest.TestCase):
                     fi
                     case "$1 $2" in
                         'bundle summary') printf '{"workspace":{"file_path":"/bundle"}}' ;;
-                        'apps get') printf '{"compute_status":{"state":"ACTIVE"}}' ;;
-                        'apps deploy') printf '{"deployment_id":"snapshot-id"}' ;;
+                        'apps get') printf '{"compute_status":{"state":"%s"}}' "$APP_COMPUTE" ;;
+                        'apps start') touch "$RUNNER_TEMP/app-started"; printf '{}' ;;
+                        'apps list-deployments')
+                            if [[ "$APP_COMPUTE" == STOPPED && ! -f "$RUNNER_TEMP/app-waited" ]]; then
+                                [[ -f "$RUNNER_TEMP/app-started" ]] || exit 13
+                                printf '[{"status":{"state":"IN_PROGRESS"}}]'
+                            else
+                                printf '[{"status":{"state":"SUCCEEDED"}}]'
+                                touch "$RUNNER_TEMP/app-ready"
+                            fi ;;
+                        'apps deploy')
+                            [[ -f "$RUNNER_TEMP/app-ready" ]] || exit 14
+                            printf '{"deployment_id":"snapshot-id"}' ;;
                         *) printf '{}' ;;
                     esac
                 ''',
+                "sleep": 'touch "$RUNNER_TEMP/app-waited"',
                 "python": '''
                     if [[ "$1" == "-c" ]]; then
                         exec "$REAL_PYTHON" "$@"
@@ -64,11 +76,12 @@ class ReleaseSummaryTests(unittest.TestCase):
                     "GITHUB_RUN_ID": "1234", "GITHUB_RUN_ATTEMPT": "2",
                     "DEPLOY_OPTIONAL_APP": str(deploy_app).lower(),
                     "FAILURE": failure, "REAL_PYTHON": sys.executable,
+                    "APP_COMPUTE": "STOPPED" if app_restart else "ACTIVE",
                 },
                 capture_output=True, text=True, timeout=15,
             )
             body = summary.read_text(encoding="utf-8")
-            expected_exit = {"": 0, "apps deploy": 1}.get(failure, 12)
+            expected_exit = 0 if not failure else 12
             self.assertEqual(result.returncode, expected_exit, result.stderr)
             self.assertIn("Run `1234`, attempt `2`", body)
             self.assertIn("Commit `" + "a" * 40 + "`", body)
@@ -96,6 +109,9 @@ class ReleaseSummaryTests(unittest.TestCase):
                        deploy_app=True)
         self.check_run("deploy", "",
                        ["Core read-back passed: yes", "Optional App verified: yes"], deploy_app=True)
+        self.check_run("deploy", "",
+                       ["Core read-back passed: yes", "Optional App verified: yes"],
+                       deploy_app=True, app_restart=True)
 
 
 if __name__ == "__main__":
