@@ -202,11 +202,27 @@ jobs:
           app_compute=$(db_cli apps get retail-ai-platform -o json |
             json_read -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')
           if [[ "$app_compute" != ACTIVE ]]; then
-            db_cli apps start retail-ai-platform --timeout 5m
+            db_cli apps start retail-ai-platform --timeout 5m > "$release_dir/app-start.json"
           fi
-          app_deployment=$(db_cli apps deploy retail-ai-platform --mode SNAPSHOT \
-            --source-code-path "$app_source/extensions/app" --timeout 5m -o json |
-            json_read -c 'import json,sys; print(json.load(sys.stdin)["deployment_id"])')
+          # Starting compute can also launch the previous App snapshot.
+          # Wait for that deployment to settle before submitting this release.
+          app_ready=no
+          for attempt in $(seq 1 20); do
+            db_cli apps list-deployments retail-ai-platform --limit 5 -o json > "$release_dir/app-deployments.json"
+            if json_read -c 'import json, sys; rows=json.load(open(sys.argv[1])); sys.exit(any(row["status"]["state"] == "IN_PROGRESS" for row in rows))' "$release_dir/app-deployments.json"; then
+              app_ready=yes
+              break
+            fi
+            sleep 6
+          done
+          if [[ "$app_ready" != yes ]]; then
+            echo "An existing Retail App deployment did not settle within two minutes." >&2
+            exit 1
+          fi
+          check_main_head
+          db_cli apps deploy retail-ai-platform --mode SNAPSHOT \
+            --source-code-path "$app_source/extensions/app" --timeout 5m -o json > "$release_dir/app-deployment.json"
+          app_deployment=$(json_read -c 'import json,sys; print(json.load(open(sys.argv[1]))["deployment_id"])' "$release_dir/app-deployment.json")
           stage="Optional App read-back"
           release_check app "$summary_path" "$app_deployment"
           app_verified=yes

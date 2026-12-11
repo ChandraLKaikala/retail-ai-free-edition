@@ -180,6 +180,11 @@ Registry registration recovery now enumerates all pages before deciding whether 
 
 Optional App deployment now requires a manual workflow dispatch with deploy_app=true, after the same validated core bundle release. Automatic core deployments no longer start or deploy the App. This is an opt-in phase, not an independently authorized App-only workflow. Manual maintenance SQL is parameterized with the target catalog and is inspection-only; the existing notebook retains the explicit recovery/retention gate. A winter/summer schedule contract verifies the UTC next-day business-date convention. The optional Lakeflow pipeline should remain idle while Careflow's pipeline is active; check the existing pipeline and job inventory before a manual update. No automatic cross-project lock or live resource concurrency test is claimed. Historical logical retention requires a separately reviewed recovery and reader-pinning policy; do not delete data to reduce quota.
 
+Starting a stopped App can restart its previous snapshot. The guarded workflow
+waits up to two minutes for in-progress App deployments before submitting a new
+snapshot. The release check verifies the new snapshot's exact deployment ID.
+
+
 ### Release evidence validation
 
 Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
