@@ -40,21 +40,16 @@ NOTEBOOKS = [
     "09_maintenance.py",
     "AGENT_CHAT.py",
     "RESULTS_DASHBOARD.py",
-    "check_bronze_existing.py",  # RETAIL-002: condition task for bronze ingestion
 ]
 
 # Short task ids for the E2E job, in run order. 00 keeps its full stem;
 # the other notebooks are identified by their leading number so the test
 # does not depend on the sibling draft's exact notebook filename suffixes.
-# Note: check_bronze_existing is RETAIL-002 condition task; it follows 00_setup.
-EXPECTED_JOB_TASKS = ["00_setup", "check_bronze_existing", "01", "02", "03", "04", "06", "07", "09"]
+EXPECTED_JOB_TASKS = ["00_setup", "01", "02", "03", "04", "06", "07", "09"]
 
 # The daily task keys, in run order.
-# Note: check_bronze_existing is a condition task (RETAIL-002) that runs before
-# bronze_ingestion; it is included in task_keys validation.
 EXPECTED_JOB_TASK_KEYS = [
     "setup",
-    "check_bronze_existing",
     "bronze_ingestion",
     "silver_gold_pipeline",
     "data_quality_checks",
@@ -292,10 +287,9 @@ def test_bundle_file_paths_resolve_like_the_validator():
                     f"resources/job.yml job {job_name!r} task "
                     f"{task.get('task_key')!r}",
                 )
-    # 9 notebook paths: check_bronze_existing is RETAIL-002 condition task
     assert len(notebook_paths) == len(EXPECTED_JOB_TASKS), (
-        "resources/job.yml: expected all notebook_task paths including check_bronze_existing "
-        f"condition task; found {len(notebook_paths)}: {notebook_paths}"
+        "resources/job.yml: expected all daily notebook_task paths; "
+        f"found {len(notebook_paths)}: {notebook_paths}"
     )
 
     pipe_doc = load_yaml(resources_dir / "pipeline.yml")
@@ -437,7 +431,7 @@ def test_notebooks_use_no_dbfs_root_paths():
 
 
 def test_managed_realtime_rejects_blank_keys_and_nonfinite_amounts():
-    source = (NB_DIR / "06B_lakeflow_pipeline_source.py").read_text(encoding="utf-8")
+    source = (NB_DIR / "06B_lakeflow_pipeline_source.py").read_text()
     for condition in ("length(trim(event_id)) > 0", "length(trim(order_id)) > 0",
                       "order_total < double('Infinity')", "discount_amount BETWEEN 0 AND order_total",
                       "tax_amount < double('Infinity')", "length(trim(status)) > 0",
@@ -574,7 +568,7 @@ def test_dashboard_datasets_are_all_referenced():
 # ------------------------------------------------------------- ML / GenAI
 
 def test_runtime_validation_checks_demand_coverage_and_support():
-    source = (NB_DIR / "07_runtime_validation.py").read_text(encoding="utf-8")
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
     for name in ("forecast_duplicate_products", "forecast_missing_products",
                  "forecast_unexpected_products", "forecast_invalid_evaluation"):
         assert name in source
@@ -635,9 +629,7 @@ def test_e2e_job_runs_one_stream_and_finishes_with_maintenance():
     assert [task["task_key"] for task in tasks] == EXPECTED_JOB_TASK_KEYS
     assert not tasks[0].get("depends_on")
     for previous, task in zip(tasks, tasks[1:]):
-        # depends_on may include optional outcome field; we only check task_key
-        assert task["depends_on"] == [{"task_key": previous["task_key"], "outcome": "SUCCESS"}] or \
-               task["depends_on"] == [{"task_key": previous["task_key"]}]
+        assert task["depends_on"] == [{"task_key": previous["task_key"]}]
     assert all("pipeline_task" not in task for task in tasks)
     assert job["timeout_seconds"] == 3600
     assert all(0 < task["timeout_seconds"] < job["timeout_seconds"] for task in tasks)
@@ -713,7 +705,7 @@ def test_maintenance_sql_uses_retain_168_hours():
 
 
 def test_chat_sales_uses_exact_requested_calendar_window():
-    source = (NB_DIR / "AGENT_CHAT.py").read_text(encoding="utf-8")
+    source = (NB_DIR / "AGENT_CHAT.py").read_text()
     assert "BETWEEN date_sub(current_date(),{days-1}) AND current_date()" in source
     assert "GROUP BY order_date ORDER BY order_date DESC LIMIT {days}" in source
     assert "missing dates are not zero-filled" in source
@@ -739,7 +731,7 @@ def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
 
 
 def test_knowledge_index_validates_identity_before_replacement():
-    source = (NB_DIR / "05_genai_agent.py").read_text(encoding="utf-8")
+    source = (NB_DIR / "05_genai_agent.py").read_text()
     assert source.index("Active knowledge documents are missing or have invalid identity") < source.index("CREATE OR REPLACE TABLE {CAT}.retail_genai.knowledge_documents")
     assert "GROUP BY doc_id" in source
     assert "length(content) > 499000" in source
@@ -775,7 +767,7 @@ def test_notebook_agent_routes_evaluation_queries():
 
 
 def test_setup_preserves_pipeline_run_history():
-    setup = (ROOT / "RetailAI_EndToEnd_Lakehouse" / "00_setup.py").read_text(encoding="utf-8")
+    setup = (ROOT / "RetailAI_EndToEnd_Lakehouse" / "00_setup.py").read_text()
     assert "CREATE TABLE IF NOT EXISTS {CAT}.retail_monitoring.pipeline_runs" in setup
     assert "CREATE OR REPLACE TABLE {CAT}.retail_monitoring.pipeline_runs" not in setup
 
@@ -856,7 +848,7 @@ def test_temporal_inputs_and_model_lineage_are_bounded():
 
 def test_score_reader_seed_requires_complete_single_generation():
     source = ROOT / "scripts/prepare_score_readers.py"
-    tree = ast.parse((source).read_text(encoding="utf-8"))
+    tree = ast.parse(source.read_text())
     nodes = [n for n in tree.body if getattr(n, "name", "") in {"seed_required", "validate_seed"}]
     scope = {}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<seed>", "exec"), scope)
@@ -944,7 +936,7 @@ def test_discount_quality_compares_decimal_cents():
     assert "ABS(CAST(o.discount_amount AS DECIMAL(18,2))-i.discount_total)>0.01" in rule
 
 def test_current_stream_validation_cannot_select_an_older_success():
-    source = (NB_DIR / "07_runtime_validation.py").read_text(encoding="utf-8")
+    source = (NB_DIR / "07_runtime_validation.py").read_text()
     assert "SELECT invocation_id, status, checkpoint_id" in source
     assert "WHERE workflow_run_id = :id AND status = 'SUCCEEDED'" not in source
     assert "verified_stream_attempt(attempts, generation)" in source
@@ -959,7 +951,7 @@ def test_stream_run_log_uses_committed_rows():
     assert "'realtime','SUCCEEDED',rows_written" in notebook
 
 def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
-    source = (ROOT / "scripts/review_ml_retention.py").read_text(encoding="utf-8")
+    source = (ROOT / "scripts/review_ml_retention.py").read_text()
     assert "AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history" in source
     assert "SELECT model_run_id FROM {ml}.scoring_feature_profiles" in source
     assert "if index >= 500:" in source

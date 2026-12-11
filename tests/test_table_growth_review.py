@@ -11,10 +11,11 @@ from review_table_growth import TABLES, growth_query, summarize
 
 def test_growth_review_counts_dates_without_mutating_source_tables():
     conn = sqlite3.connect(":memory:")
-    today = date.today()
+    today = date(2026, 12, 10)
     conn.create_function("to_date", 1, lambda stamp: stamp)
+    conn.create_function("fixture_date", 0, today.isoformat)
     conn.create_function("date_sub", 2, lambda stamp,days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
-    query = growth_query("fixture").replace("current_date()", "CURRENT_DATE").replace("count_if(", "sum(")
+    query = growth_query("fixture").replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
     offsets = (None,-366,-365,-30,-29,0,1)
     for name,(stamp,_) in TABLES.items():
         table = name.replace(".", "_")
@@ -24,10 +25,8 @@ def test_growth_review_counts_dates_without_mutating_source_tables():
             (None if n is None else (today+timedelta(days=n)).isoformat(),) for n in offsets])
     rows = list(conn.execute(query))
     inventory = summarize(rows)
-    # SQLite CURRENT_DATE uses UTC, which may be a different day than date.today()
-    # Expected values account for this: [rows, undated, future, recent_30d, older_than_365d]
     for row in inventory.values():
-        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [7,1,0,2,2]
+        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [7,1,1,2,1]
     with pytest.raises(ValueError, match="Incomplete"):
         summarize(rows[:-1])
     with pytest.raises(ValueError, match="duplicate"):

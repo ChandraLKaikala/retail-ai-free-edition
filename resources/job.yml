@@ -20,12 +20,12 @@
 #     ../RetailAI_EndToEnd_Lakehouse/<notebook>.py — the same pattern as
 #     JohnSnowDatabricks resources/job.yml (../src/...). Without the
 #     ../ prefix, `databricks bundle validate` fails with
-#     "notebook resources/RetailAI_EndToEnd_Lakehouse/
-#     01_bronze_ingestion.py not found" (seen live 2026-12-09 on the free target), because the
+#     "notebook resources/RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
+#     not found" (seen live 2026-12-09 on the free target), because the
 #     validator looks for the notebook under resources/ where it does
 #     not exist. tests/test_contract.py pins this (see
 #     test_bundle_file_paths_resolve_like_the_validator).
-#
+
 resources:
   jobs:
     retail_ai_e2e_job:
@@ -57,24 +57,11 @@ resources:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/00_setup.py
             base_parameters:
               catalog: ${var.target_catalog}
-        # RETAIL-002: Condition task to skip bronze ingestion if data for the date already exists.
-        # Checks the ingestion_manifest for a CURATED batch matching the job's business date.
-        # The check_bronze_existing task is a condition task (no notebook_task) - it runs
-        # the check notebook and its results are used by bronze_ingestion's 'if' condition.
-        - task_key: check_bronze_existing
-          timeout_seconds: 120
-          depends_on:
-            - task_key: setup
-          notebook_task:
-            notebook_path: ../RetailAI_EndToEnd_Lakehouse/check_bronze_existing.py
-            base_parameters:
-              catalog: ${var.target_catalog}
-              business_date: "{{job.start_time.iso_date}}"
         - task_key: bronze_ingestion
           timeout_seconds: 900
-          if: "{{tasks.check_bronze_existing.result_state == 'SUCCESS'}}"
           depends_on:
-            - task_key: check_bronze_existing
+            - task_key: setup
+          max_retries: 1
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py
             base_parameters:
@@ -83,10 +70,8 @@ resources:
               catch_up: "true"
         - task_key: silver_gold_pipeline
           timeout_seconds: 900
-          if: "{{tasks.bronze_ingestion.result_state == 'SUCCESS'}}"
           depends_on:
             - task_key: bronze_ingestion
-              outcome: SUCCESS
           max_retries: 1
           notebook_task:
             notebook_path: ../RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py
