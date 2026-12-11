@@ -7,7 +7,7 @@ WITH requested AS (
 ),
 bounds AS (
   SELECT first_minute, last_minute FROM requested
-  WHERE current_timezone() = 'UTC'
+  WHERE current_timezone() IN ('UTC', 'Etc/UTC')
     AND first_minute = date_trunc('MINUTE', first_minute)
     AND last_minute = date_trunc('MINUTE', last_minute)
     AND last_minute > first_minute AND last_minute <= first_minute + INTERVAL 1 DAY

@@ -1,6 +1,6 @@
 # Retail realtime parity check
 
-Use [the read-only parity query](../sql/check_realtime_parity.sql) after the existing scheduled AvailableNow task and the existing on-demand Lakeflow pipeline have processed the same landing input. Compare a closed, nonempty period in a UTC warehouse session, with minute-aligned `start_minute` and exclusive `end_minute` parameters no more than 24 hours apart. Supply the existing catalog as `target_catalog`.
+Use [the read-only parity query](../sql/check_realtime_parity.sql) after the existing scheduled AvailableNow task and the existing on-demand Lakeflow pipeline have processed the same landing input. Compare a closed, nonempty period in a warehouse session reporting `UTC` or `Etc/UTC`, with minute-aligned `start_minute` and exclusive `end_minute` parameters no more than 24 hours apart. Supply the existing catalog as `target_catalog`.
 
 The query finds orders with events in the selected window and compares all their retained source events, including revisions moved outside the window. It ignores identical redeliveries and flags conflicting event IDs. It compares all business columns in both minute/channel outputs and checks for duplicate serving keys. Pipeline ingestion timestamps can differ and are excluded.
 
