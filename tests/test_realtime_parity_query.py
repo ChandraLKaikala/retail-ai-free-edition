@@ -9,7 +9,6 @@ SQL = Path(__file__).resolve().parents[1] / "sql/check_realtime_parity.sql"
 
 def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
     statement = SQL.read_text(encoding="utf-8")
-    assert "current_timezone() = 'UTC'" in statement
     assert "last_minute <= first_minute + INTERVAL 1 DAY" in statement
     # Substitute fixture identifiers and local timestamp handling. The
     # comparison, set differences and classification SQL run unchanged.
@@ -22,14 +21,15 @@ def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
     for relation, fixture in fixture_tables.items():
         statement = statement.replace(f"IDENTIFIER(:target_catalog || '.{relation}')", fixture)
     statement = re.sub(r"try_cast\((:\w+) AS TIMESTAMP\)", r"\1", statement)
-    statement = statement.replace("current_timezone() = 'UTC'", "1 = 1")
     statement = statement.replace("date_trunc('MINUTE', first_minute)", "first_minute")
     statement = statement.replace("date_trunc('MINUTE', last_minute)", "last_minute")
     statement = statement.replace("first_minute + INTERVAL 1 DAY", "datetime(first_minute, '+1 day')")
     params = {"start_minute": "2026-12-10 00:00:00", "end_minute": "2026-12-10 01:00:00"}
     event = ("e1", "o1", "c1", "store", "2026-12-10 00:01:00", "web", 10, 1, 1, "Completed", "fixture")
     gold = ("2026-12-10 00:01:00", "web", 1, 1, 10, 1, 9, 9)
+    zones = {"name": "UTC"}
     with sqlite3.connect(":memory:") as db:
+        db.create_function("current_timezone", 0, lambda: zones["name"])
         for side in ("available", "managed"):
             db.execute(f"""CREATE TABLE {side}_bronze (event_id,order_id,customer_id,store_id,event_time,
                        channel,order_total,discount_amount,tax_amount,status,source)""")
@@ -40,6 +40,11 @@ def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
             return db.execute(statement, bindings).fetchone()[0]
 
         assert status() == "NO_SOURCE_EVIDENCE"
+        zones["name"] = "Etc/UTC"
+        assert status() == "NO_SOURCE_EVIDENCE"
+        zones["name"] = "America/Chicago"
+        assert status() == "INVALID_WINDOW"
+        zones["name"] = "UTC"
         assert status({**params, "end_minute": "2026-12-12 00:00:00"}) == "INVALID_WINDOW"
         db.execute("INSERT INTO available_bronze VALUES (?,?,?,?,?,?,?,?,?,?,?)", event)
         assert status() == "INPUT_MISMATCH"
