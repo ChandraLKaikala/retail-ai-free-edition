@@ -10,7 +10,7 @@ def exercise(mode="weekly", verified=False, streaming=False, eligible=True, file
     def sql(statement):
         calls.append(statement)
         return SimpleNamespace(collect=lambda: [])
-    tree = ast.parse(SOURCE.read_text())
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == "maintain_table")
     scope = {"spark": SimpleNamespace(sql=sql)}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "<maintenance>", "exec"), scope)
@@ -40,7 +40,7 @@ def test_streaming_metadata_unavailability_does_not_block_other_tables():
 
     import pytest
 
-    tree = ast.parse(SOURCE.read_text())
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     node = next(node for node in tree.body if getattr(node, "name", "") == "describe_maintenance_table")
     streaming = "workspace.retail_gold.live_sales_minute"
     unrelated = "workspace.retail_ml.churn_predictions"

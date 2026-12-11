@@ -7,7 +7,7 @@ NOTEBOOK = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/01
 
 
 def test_daily_receipt_requires_consistent_date_id_and_status():
-    tree = ast.parse(NOTEBOOK.read_text())
+    tree = ast.parse(NOTEBOOK.read_text(encoding="utf-8"))
     node = next(node for node in tree.body if isinstance(node, ast.Assign) and any(
         isinstance(target, ast.Name) and target.id == "invalid_daily" for target in node.targets
     ))

@@ -8,7 +8,7 @@ import pytest
 
 def load_fixture(corrupt=None, mixed=False):
     path = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py"
-    definition = next(n for n in ast.parse(path.read_text()).body if getattr(n, "name", None) == "load_release")
+    definition = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body if getattr(n, "name", None) == "load_release")
     downloaded = []
     def read(name, version):
         identity = dict(name=name, version=version, status="READY",

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
 
 def load_tools(spark):
-    tree = ast.parse((ROOT / "05_genai_agent.py").read_text())
+    tree = ast.parse((ROOT / "05_genai_agent.py").read_text(encoding="utf-8"))
     nodes = [node for node in tree.body if
              isinstance(node, ast.ClassDef) and node.name in ("SQLTool", "MetricTool", "QualityAgent")
              or isinstance(node, ast.Assign) and any(
@@ -47,7 +47,7 @@ def test_missing_metric_is_not_a_zero():
     assert tool.get("quality_score") == {"status": "OK", "metric": "quality_score", "value": 0.0}
 
 def test_blocking_quality_attempt_persists_summary_before_publication():
-    source = (ROOT / "03_data_quality_checks.py").read_text()
+    source = (ROOT / "03_data_quality_checks.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     guarded = next(node for node in tree.body if isinstance(node, ast.Try)
                    and "publish_quality_candidate" in ast.unparse(node))
@@ -65,7 +65,7 @@ def test_publication_failure_leaves_no_passing_gate_or_raw_error():
 
     import pytest
 
-    tree = ast.parse((ROOT / "03_data_quality_checks.py").read_text())
+    tree = ast.parse((ROOT / "03_data_quality_checks.py").read_text(encoding="utf-8"))
     start = next(index for index, node in enumerate(tree.body)
                  if isinstance(node, ast.Assign) and any(
                      isinstance(target, ast.Name) and target.id == "gate_status"
@@ -99,7 +99,7 @@ def test_publication_failure_leaves_no_passing_gate_or_raw_error():
 def test_rule_execution_error_does_not_claim_records_passed():
     from unittest.mock import Mock
 
-    source = (ROOT / "03_data_quality_checks.py").read_text()
+    source = (ROOT / "03_data_quality_checks.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     loop = next(node for node in tree.body if isinstance(node, ast.For)
                 and isinstance(node.target, ast.Name) and node.target.id == "r")

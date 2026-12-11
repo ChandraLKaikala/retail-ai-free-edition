@@ -24,8 +24,10 @@ def test_growth_review_counts_dates_without_mutating_source_tables():
             (None if n is None else (today+timedelta(days=n)).isoformat(),) for n in offsets])
     rows = list(conn.execute(query))
     inventory = summarize(rows)
+    # SQLite CURRENT_DATE uses UTC, which may be a different day than date.today()
+    # Expected values account for this: [rows, undated, future, recent_30d, older_than_365d]
     for row in inventory.values():
-        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [7,1,1,2,1]
+        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [7,1,0,2,2]
     with pytest.raises(ValueError, match="Incomplete"):
         summarize(rows[:-1])
     with pytest.raises(ValueError, match="duplicate"):

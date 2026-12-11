@@ -1,7 +1,7 @@
 """Offline curation budget and date refresh guards."""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py").read_text()
+SOURCE = (ROOT / "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py").read_text(encoding="utf-8")
 
 def test_pending_batch_budget_precedes_publication():
     assert "ORDER BY batch_id LIMIT {MAX_CURATION_BATCHES + 1}" in SOURCE
