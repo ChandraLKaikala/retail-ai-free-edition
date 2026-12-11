@@ -120,6 +120,13 @@ check the same restrictions, apply it, and verify the live bindings.
 | Roll back source | Revert the source commit on `main`, review the preview, then deploy and verify the original bindings. Use the project’s data recovery procedures for persisted Delta state. |
 
 
+If an upgrade reports evaluation errors for QR004, QR007, QR035, and QR036,
+start from the setup task so it can migrate the exact previously reviewed SQL
+stored in the quality rules table. Setup updates the expressions while preserving
+operator thresholds and enabled flags. Confirm that the four rules evaluate and
+that the quality gate passes before accepting a new publication.
+
+
 CI checks Free Edition compute settings before applying the saved plan. It stops if an existing workspace ID changes or the
 plan contains an unexpected action. New resource keys can be created. After
 deployment, read-only smoke checks confirm the existing bundle bindings and

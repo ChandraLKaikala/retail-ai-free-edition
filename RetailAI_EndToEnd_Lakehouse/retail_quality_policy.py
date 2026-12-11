@@ -67,11 +67,12 @@ def reviewed_rules(CAT):
 
 
 def previous_rules(CAT):
+    # Match the exact SQL already stored by setup. These strings are never executed.
     return {
-        "QR004": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE TRY_CAST(registration_date AS DATE) > current_date()",
-        "QR007": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE TRY_CAST(order_date AS DATE) > current_date()",
-        "QR035": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE actual_delivery IS NOT NULL AND (TRY_CAST(actual_delivery AS DATE)<TRY_CAST(ship_date AS DATE) OR TRY_CAST(actual_delivery AS DATE)>current_date())",
-        "QR036": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE TRY_CAST(r.return_date AS DATE)<=TRY_CAST(o.order_date AS DATE) OR TRY_CAST(r.return_date AS DATE)>current_date()",
+        "QR004": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE to_date(registration_date) > current_date()",
+        "QR007": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE to_date(order_date) > current_date()",
+        "QR035": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE actual_delivery IS NOT NULL AND (to_date(actual_delivery)<to_date(ship_date) OR to_date(actual_delivery)>current_date())",
+        "QR036": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE to_date(r.return_date)<=to_date(o.order_date) OR to_date(r.return_date)>current_date()",
         "QR003": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email NOT LIKE '%@%.%'",
         "QR006": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total <= 0",
         "QR008": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity <= 0",
