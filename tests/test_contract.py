@@ -719,15 +719,16 @@ def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
     tree = ast.parse(read_notebook("AGENT_CHAT.py"))
     fn = next(node for node in tree.body if getattr(node, "name", "") == "ask_agent")
     calls = []
+    request = next(node for node in tree.body if getattr(node, "name", "") == "sales_request")
     scope = {"re": re, "is_safe": lambda q: (True, None), "route": lambda q: "sales",
-             "get_sales_summary": lambda days: calls.append(days) or "fixture"}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<chat>", "exec"), scope)
+             "get_sales_summary": lambda days, channel: calls.append((days, channel)) or "fixture"}
+    exec(compile(ast.Module(body=[request, fn], type_ignores=[]), "<chat>", "exec"), scope)
     ask = scope["ask_agent"]
     for query in (None, "", "x"*2001, "sales last 0 days", "sales last -3 days", "sales last 100 years 100 months"):
         assert ask(query)["status"] == "REJECTED"
     assert not calls
-    assert ask("Sales last 2 WEEKS")["status"] == "OK" and calls == [14]
-    def fail(days):
+    assert ask("Sales last 2 WEEKS")["status"] == "OK" and calls == [(14, None)]
+    def fail(days, channel):
         raise RuntimeError("private fixture error")
     scope["get_sales_summary"] = fail
     assert "private fixture" not in ask("sales")["answer"]
@@ -759,11 +760,11 @@ def test_notebook_agent_routes_evaluation_queries():
     ]
     import runpy
     guides = runpy.run_path(str(NB_DIR / "retail_knowledge_guides.py"))
-    scope = {"re": re, "reviewed_guide": guides["reviewed_guide"]}
+    contract = runpy.run_path(str(NB_DIR / "retail_agent_contract.py"))
+    scope = {"re": re, "reviewed_guide": guides["reviewed_guide"], **contract}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), scope)
     router = scope["AgentOrchestrator"]()
-    assert len(scope["TEST_CASES"]) == 55
-    for category, question, expected in scope["TEST_CASES"]:
+    for category, question, expected, _, _ in contract["EVALUATION_CASES"]:
         safe, _ = scope["safety_check"](question)
         actual = router.route(question) if safe else "safety_filter"
         assert actual == expected, (category, expected, actual)

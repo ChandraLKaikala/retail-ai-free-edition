@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 07 · End-to-End Runtime Validation — Free Edition E2E v4.0
-# MAGIC Run after `00`–`06`. It verifies object existence, referential/financial consistency, data-quality execution, ML coverage, agent evaluation, AvailableNow streaming output, and the governed Unity Catalog volume. If the DAB Lakeflow pipeline has also run, its three managed realtime outputs are validated as well.
+# MAGIC Run after the core tasks to verify objects, reconciliation, data quality, ML, AvailableNow, and the Unity Catalog volume. With optional validation enabled, also require the specified GenAI evaluation and all three managed Lakeflow outputs.
 
 # COMMAND ----------
 
@@ -22,6 +22,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
+from retail_agent_contract import EVALUATION_CASES, evaluation_identity, fresh, verified_evaluation_rows
 from retail_quality_policy import required_business_date_queries
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -85,11 +86,30 @@ except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer 
 dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
 validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:
+    dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
+    dbutils.widgets.text("evaluation_run_id", "", "Agent evaluation run ID")
     try:
-        wrong = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
-        add("agent_routing_eval", "genai", "PASS" if wrong == 0 else "FAIL", wrong, 0)
+        source_revision, evaluation_run_id = evaluation_identity(
+            dbutils.widgets.get("deployed_source_revision").strip(),
+            dbutils.widgets.get("evaluation_run_id").strip(),
+        )
+        evaluations = (spark.table(f"{CAT}.retail_genai.evaluation_results")
+                       .where(f"run_id = '{evaluation_run_id}'").limit(len(EVALUATION_CASES) + 1).collect())
+        receipts = spark.sql(f"""
+            SELECT status, rows_written, end_time FROM {CAT}.retail_monitoring.pipeline_runs
+            WHERE run_id = '{evaluation_run_id}' AND notebook = '05_genai_agent'
+            LIMIT 2
+        """).collect()
+        passed = (
+            len(receipts) == 1 and receipts[0]["status"] == "SUCCEEDED"
+            and receipts[0]["rows_written"] == len(EVALUATION_CASES)
+            and fresh(receipts[0]["end_time"], NOW)
+            and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id)
+        )
+        add("agent_routing_eval", "genai", "PASS" if passed else "FAIL", passed, True,
+            f"Evaluations: {len(evaluations)}; terminal receipts: {len(receipts)}")
     except Exception as exc:
-        add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, type(exc).__name__)
+        add("agent_routing_eval", "genai", "FAIL", "ERROR", True, type(exc).__name__)
 else:
     add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
 try:
@@ -136,7 +156,7 @@ if validate_optional:
                 n=scalar(f"SELECT COUNT(*) FROM {fq}")
                 add(f"lakeflow:{obj}","lakeflow","PASS" if n>0 else "FAIL",n,">0")
             else:
-                add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
+                add(f"lakeflow:{obj}","lakeflow","FAIL",False,"table exists","Requested managed output is missing.")
         except Exception as e:
             add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",type(e).__name__)
 else:

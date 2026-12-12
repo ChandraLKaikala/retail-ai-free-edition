@@ -1,0 +1,213 @@
+"""Exercise the routed answers and fail-closed evaluation without a workspace."""
+
+import ast
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import re
+import runpy
+import time
+from unittest.mock import Mock
+
+import pytest
+
+NOTEBOOKS = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
+CONTRACT = runpy.run_path(str(NOTEBOOKS / "retail_agent_contract.py"))
+GUIDES = runpy.run_path(str(NOTEBOOKS / "retail_knowledge_guides.py"))
+NOW = datetime.now(timezone.utc).replace(tzinfo=None)
+SOURCE = "a" * 64
+RUN = "b" * 32
+
+
+def load(name, names, **scope):
+    tree = ast.parse((NOTEBOOKS / name).read_text(encoding="utf-8"))
+    nodes = [
+        node for node in tree.body
+        if getattr(node, "name", None) in names or isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id in names for target in node.targets
+        )
+    ]
+    scope.update({**CONTRACT, **GUIDES, "re": re, "datetime": datetime, "timezone": timezone, "time": time})
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), name, "exec"), scope)
+    return scope
+
+
+@pytest.fixture
+def notebook():
+    metric = Mock()
+    scope = load("05_genai_agent.py", {
+        "ANALYTICS_LABELS", "AnalyticsAgent", "QualityAgent", "AnomalyAgent", "OperationsAgent",
+        "AgentOrchestrator", "INJECTION_PATTERNS", "SENSITIVE_REQUEST_PATTERNS", "is_injection_attempt",
+        "is_sensitive_request", "is_destructive_request", "safety_check", "verified_response",
+    }, TOOLS={"metric": metric})
+    scope["AGENTS"] = {"analytics": scope["AnalyticsAgent"]()}
+    return scope, metric
+
+
+@pytest.mark.parametrize(("question", "key"), [
+    ("What is AOV?", "avg_order_value"),
+    ("How many orders were cancelled?", "cancelled_orders"),
+    ("How many customers are predicted at high churn risk?", "high_churn_risk"),
+    ("What is total net revenue?", "total_revenue"),
+])
+def test_analytics_reads_and_reports_the_requested_metric(notebook, question, key):
+    scope, metric = notebook
+    metric.get.return_value = {"status": "OK", "value": 31.0}
+    result = scope["AgentOrchestrator"]().handle(question)
+    assert result["status"] == "SUCCESS" and result["evidence"] == {key: 31.0}
+    assert result["response"] == scope["metric_answer"](key, 31)
+    metric.get.assert_called_once_with(key)
+
+
+@pytest.mark.parametrize(("question", "status"), [
+    ("Show top products by sales", "UNSUPPORTED"),
+    ("Show gross revenue", "UNSUPPORTED"),
+    ("Which customers are at high churn risk?", "UNSUPPORTED"),
+    ("What is the observed churn rate?", "UNSUPPORTED"),
+    ("Show customer segmentation", "UNSUPPORTED"),
+    ("List customers over 1000 revenue", "UNSUPPORTED"),
+    ("Show daily sales trend", "UNSUPPORTED"),
+    ("Show revenue by channel", "UNSUPPORTED"),
+    ("Show revenue and order count", "CLARIFICATION"),
+    ("Show revenue and data quality", "CLARIFICATION"),
+])
+def test_unsupported_or_ambiguous_requests_do_not_query_solitary_metrics(notebook, question, status):
+    scope, metric = notebook
+    assert scope["AgentOrchestrator"]().handle(question)["status"] == status
+    metric.get.assert_not_called()
+
+
+def test_renderer_failure_and_unavailable_tool_propagate(notebook):
+    scope, metric = notebook
+    agent = scope["AgentOrchestrator"]()
+    metric.get.return_value = {"status": "UNAVAILABLE", "message": "Stale evidence."}
+    result = agent.handle("What is AOV?")
+    assert result["status"] == "UNAVAILABLE" and not result["evidence"]
+    metric.get.side_effect = RuntimeError("private test diagnostic")
+    assert agent.handle("What is AOV?")["status"] == "ERROR"
+    assert "private" not in agent.handle("What is AOV?")["response"]
+
+
+def test_wrong_value_or_placeholder_cannot_pass_for_correct_route(notebook):
+    scope, _ = notebook
+    case = next(c for c in CONTRACT["EVALUATION_CASES"] if c[4] == "avg_order_value")
+    value = 11.25
+    expected = {"tool": "analytics", "status": "SUCCESS", "response": scope["metric_answer"](case[4], value),
+                "evidence": {case[4]: value}}
+    verify = scope["verified_response"]
+    assert verify(case, expected, {case[4]: value})
+    assert not verify(case, expected, {case[4]: 9.25})
+    assert not verify(case, dict(expected, response="Total orders: 11.25"), {case[4]: value})
+    assert not verify(case, dict(expected, status="UNAVAILABLE"), {case[4]: value})
+    assert not verify(case, dict(expected, evidence={}), {case[4]: value})
+
+
+def passing_rows():
+    return [
+        dict(evaluation_id=CONTRACT["evaluation_case_id"](i), run_id=RUN, source_revision=SOURCE,
+             contract_version=CONTRACT["EVALUATION_CONTRACT_VERSION"], question_type=category, query=query,
+             expected_agent=route, actual_agent=route, expected_status=status, actual_status=status,
+             tool_correct=True, response_supported=True, evaluated_at=NOW)
+        for i, (category, query, route, status, _) in enumerate(CONTRACT["EVALUATION_CASES"], 1)
+    ]
+
+
+def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence():
+    verify = CONTRACT["verified_evaluation_rows"]
+    rows = passing_rows()
+    assert verify(rows, NOW, SOURCE, RUN)
+    for invalid in ([], rows[:-1], rows + [rows[0]], rows[:-1] + [rows[0]]):
+        assert not verify(invalid, NOW, SOURCE, RUN)
+    for change in (
+        dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
+        dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
+        dict(source_revision="c" * 64), dict(contract_version=1), dict(run_id="d" * 32),
+    ):
+        assert not verify([dict(rows[0], **change), *rows[1:]], NOW, SOURCE, RUN)
+    with pytest.raises(ValueError, match="SHA-256"):
+        verify(rows, NOW, "", RUN)
+    with pytest.raises(ValueError, match="run ID"):
+        verify(rows, NOW, SOURCE, "")
+
+
+@pytest.fixture
+def chat():
+    return load("AGENT_CHAT.py", {"ROUTES", "route", "sales_request", "ask_agent", "INJECTION_PATTERNS", "is_safe"},
+                get_sales_summary=Mock(return_value="sales data"), search_knowledge=Mock(return_value="unrelated text"),
+                get_customer_360=Mock(return_value=None), get_ml_model_summary=Mock())
+
+
+def test_interactive_unknown_or_forecast_does_not_return_unrelated_data(chat):
+    ask = chat["ask_agent"]
+    for question in ("Hello", "What's the weather?", "Show the demand forecast", "Sales forecast for next 30 days"):
+        assert ask(question)["status"] == "UNSUPPORTED"
+    assert ask("What is the privacy policy?")["status"] == "UNSUPPORTED"
+    assert ask("What is the return policy?")["status"] == "OK"
+    chat["search_knowledge"].assert_called_once_with("What is the privacy policy?")
+    chat["get_ml_model_summary"].assert_not_called()
+    chat["get_sales_summary"].assert_not_called()
+
+
+def test_interactive_calendar_and_channel_scope(chat):
+    ask = chat["ask_agent"]
+    assert ask("Show mobile sales for the last 2 weeks")["status"] == "OK"
+    chat["get_sales_summary"].assert_called_once_with(14, "mobile")
+    chat["get_sales_summary"].reset_mock()
+    for invalid in (
+        "Sales between April and May", "Revenue since Monday", "Sales last 1.5 weeks", "Sales last -2 days",
+        "Sales last 4 months", "Sales last 91 days", "Sales last 1 days and last 3 weeks", "Sales by channel",
+        "Sales for wholesale channel", "Sales for store and mobile", "Mobile sales for 2026-12-12",
+    ):
+        assert ask(invalid)["status"] == "REJECTED", invalid
+    chat["get_sales_summary"].assert_not_called()
+
+
+def test_interactive_customer_scope_propagates_missing_data_or_id(chat):
+    ask = chat["ask_agent"]
+    assert ask("Show customer profile")["status"] == "CLARIFICATION"
+    assert ask("Show customers C0000041 and C0000042")["status"] == "CLARIFICATION"
+    assert ask("Show me customer C0000042")["status"] == "NO_DATA"
+    assert ask("Show sales and customer C0000042")["status"] == "CLARIFICATION"
+    chat["get_customer_360"].assert_called_once_with("C0000042")
+
+
+@pytest.mark.parametrize("stops_early", [True, False])
+def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_early):
+    receipt = Mock()
+    spark = Mock()
+    cases = CONTRACT["EVALUATION_CASES"]
+    failed_result = dict(agent="analytics", tool="analytics", response="Unsupported fixture",
+                         status="ERROR", latency_ms=1.0, timestamp=NOW)
+    index = Mock(side_effect=RuntimeError("private indexing diagnostic")) if stops_early else Mock(return_value=2)
+    scope = load(
+        "05_genai_agent.py", {"execute_evaluation", "EVALUATION_SCHEMA", "INTERACTION_SCHEMA"},
+        CAT="demo", RUN_ID=RUN, SOURCE_REVISION=SOURCE, persist_terminal_run=receipt, index_documents=index,
+        pin_score_views=Mock(), spark=spark, collect_reference_evidence=lambda: {},
+        orchestrator=Mock(**{"handle.return_value": failed_result}),
+        merge_evidence=Mock(), verified_response=Mock(return_value=False),
+    )
+    with pytest.raises(RuntimeError, match="Inspect the run receipt") as error:
+        scope["execute_evaluation"]()
+    assert error.value.__suppress_context__
+    assert [call.args[0] for call in receipt.call_args_list] == ["RUNNING", "FAILED"]
+    assert receipt.call_args.args[2] == (0 if stops_early else len(cases))
+    if not stops_early:
+        assert spark.createDataFrame.call_count == 2
+        interaction, evaluation = (call.args[0] for call in spark.createDataFrame.call_args_list)
+        assert all(row[0].startswith(RUN) for row in interaction)
+        assert all(row[9] == RUN and row[10] == SOURCE and not row[6] for row in evaluation)
+
+
+def test_enabled_optional_validation_fails_for_missing_lakeflow_outputs():
+    tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text(encoding="utf-8"))
+    node = next(
+        node for node in tree.body
+        if isinstance(node, ast.If) and "lakeflow:{obj}" in ast.unparse(node)
+    )
+    add = Mock()
+    spark = Mock()
+    spark.catalog.tableExists.return_value = False
+    scope = dict(CAT="demo", validate_optional=True, spark=spark, add=add)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<managed-checks>", "exec"), scope)
+    assert add.call_count == 3
+    assert all(call.args[2] == "FAIL" for call in add.call_args_list)
+    spark.sql.assert_not_called()

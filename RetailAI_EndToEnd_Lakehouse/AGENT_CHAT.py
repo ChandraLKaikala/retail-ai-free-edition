@@ -28,7 +28,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
-score_snapshot_version = pin_score_views(spark,CAT)
+from retail_knowledge_guides import render_guide, reviewed_guide
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
@@ -39,7 +39,7 @@ def search_knowledge(query, limit=5):
     stop = {"with","that","what","which","show","have","about","please","does","from","process","customer"}
     terms = sorted({t for t in re.findall(r"[a-z0-9]+", str(query).lower()) if len(t)>2 and t not in stop})[:12]
     if not terms:
-        return "No matching documents found."
+        return None
     df = spark.table(f"{CAT}.retail_genai.document_chunks")
     score = F.lit(0)
     for column, weight in [("title",4),("topic",3),("chunk_text",1)]:
@@ -54,20 +54,25 @@ def search_knowledge(query, limit=5):
         raise RuntimeError("Incomplete knowledge search evidence")
     if len({r.chunk_id for r in hits}) != len(hits):
         raise RuntimeError("Duplicate knowledge chunk identity")
-    return "\n\n".join(f"[{r.chunk_id}] {r.title[:300]}: {r.chunk_text[:300]}" for r in hits) or "No matching documents found."
+    return "\n\n".join(f"[{r.chunk_id}] {r.title[:300]}: {r.chunk_text[:300]}" for r in hits) or None
 
-def get_sales_summary(days=7):
+def get_sales_summary(days=7, channel=None):
     if type(days) is not int or not 1 <= days <= 90:
-        return "Sales lookback must be between 1 and 90 days."
+        raise ValueError("Sales lookback must be between 1 and 90 days.")
+    if channel is not None and channel not in {"web", "mobile", "store"}:
+        raise ValueError("Unsupported Retail channel.")
     rows = spark.sql(f"""
         SELECT order_date, SUM(total_orders) as orders,
                ROUND(SUM(total_revenue),2) as revenue,
                ROUND(SUM(total_revenue)/NULLIF(SUM(total_orders),0),2) as aov
         FROM {CAT}.retail_gold.daily_sales_summary
         WHERE TRY_CAST(order_date AS DATE) BETWEEN date_sub(current_date(),{days-1}) AND current_date()
-        GROUP BY order_date ORDER BY order_date DESC LIMIT {days}""").collect()
-    if not rows: return "No sales data found."
-    lines = [f"Observed sales in the last {days} UTC calendar days (including today; missing dates are not zero-filled).",
+          AND (:channel IS NULL OR channel = :channel)
+        GROUP BY order_date ORDER BY order_date DESC LIMIT {days}""", args={"channel": channel}).collect()
+    if not rows:
+        return None
+    scope = f" for the {channel} channel" if channel else " across all channels"
+    lines = [f"Observed sales{scope} in the last {days} UTC calendar days (including today; missing dates are not zero-filled).",
              "", "| Date | Orders | Revenue | AOV |", "|------|--------|---------|-----|"]
     for r in rows:
         orders = "unavailable" if r.orders is None else f"{r.orders:,}"
@@ -84,7 +89,7 @@ def get_customer_360(customer_id):
             .select("customer_id","full_name","customer_segment","country","status","total_orders",
                     F.round("total_revenue",2).alias("revenue"),"days_since_last_order","recency_risk","clv_tier")
             .limit(2).collect())
-    if not rows: return f"Customer {customer_id} not found."
+    if not rows: return None
     if len(rows) != 1 or rows[0].customer_id != customer_id:
         raise RuntimeError("Ambiguous customer profile")
     r = rows[0]
@@ -94,15 +99,19 @@ def get_customer_360(customer_id):
             f"- Days since last order: {r.days_since_last_order}\n"
             f"- Recency Risk: **{r.recency_risk}** | CLV Tier: **{r.clv_tier}**")
 
-def get_inventory_risk(limit=15):
+def get_inventory_risk(limit=15, out_of_stock=False):
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("Reader limit must be 1 to 100")
+    if type(out_of_stock) is not bool:
+        raise ValueError("Invalid inventory filter")
     rows = spark.sql(f"""
         SELECT product_name, warehouse_id, current_stock, stock_status
         FROM {CAT}.retail_gold.inventory_health
         WHERE stock_status IN ('Out of Stock','Critical','Low')
-        ORDER BY current_stock ASC NULLS LAST, product_id, warehouse_id LIMIT {limit}""").collect()
-    if not rows: return "No inventory risk found."
+          AND (NOT :out_of_stock OR stock_status = 'Out of Stock')
+        ORDER BY current_stock ASC NULLS LAST, product_id, warehouse_id LIMIT {limit}""",
+        args={"out_of_stock": out_of_stock}).collect()
+    if not rows: return None
     lines = ["| Product | Warehouse | Stock | Status |", "|---------|-----------|-------|--------|"]
     for r in rows:
         lines.append(f"| {r.product_name[:30]} | {r.warehouse_id} | {r.current_stock} | **{r.stock_status}** |")
@@ -116,10 +125,11 @@ def get_high_churn_customers(limit=10):
                m.churn_probability, c.total_revenue, c.days_since_last_order
         FROM pinned_churn_predictions m
         JOIN {CAT}.retail_gold.customer_360 c ON m.customer_id = c.customer_id
-        WHERE m.churn_probability >= 0.6
+        WHERE m.churn_predicted = 1
         ORDER BY m.churn_probability DESC, c.customer_id LIMIT {limit}""").collect()
-    if not rows: return "No high-risk customers found."
-    lines = ["| Customer | Segment | Churn Prob | Revenue | Days Inactive |",
+    if not rows: return None
+    lines = ["Predicted churn risk of at least 50% among scored customers.", "",
+             "| Customer | Segment | Churn Prob | Revenue | Days Inactive |",
              "|----------|---------|------------|---------|---------------|"]
     for r in rows:
         lines.append(f"| {r.full_name} | {r.customer_segment} | {r.churn_probability:.2%} | ${r.total_revenue:,.0f} | {r.days_since_last_order} |")
@@ -133,7 +143,7 @@ def get_anomaly_details(limit=10):
                ROUND(churn_probability,4) as churn_prob
         FROM pinned_anomaly_events
         ORDER BY anomaly_score DESC, entity_id LIMIT {limit}""").collect()
-    if not rows: return "No anomaly events found."
+    if not rows: return None
     lines = ["| Customer ID | Anomaly Score | Churn Prob |", "|-------------|---------------|------------|"]
     for r in rows:
         lines.append(f"| {r.entity_id} | {r.score} | {r.churn_prob:.2%} |")
@@ -144,7 +154,7 @@ def get_data_quality_results():
         SELECT severity, rule_count, passed, failed, errors, pass_rate_pct
         FROM {CAT}.retail_quality.quality_summary
         ORDER BY severity LIMIT 21""").collect()
-    if not rows: return "No quality results found."
+    if not rows: return None
     if len(rows) > 20 or len({r.severity for r in rows}) != len(rows) or any(not r.severity for r in rows):
         raise RuntimeError("Ambiguous or oversized quality summary")
     lines = ["| Severity | Rules | Passed | Failed | Errors | Pass Rate |",
@@ -155,21 +165,22 @@ def get_data_quality_results():
 
 def get_pipeline_status():
     rows = spark.sql(f"""
-        SELECT notebook, layer, status, rows_written
+        SELECT notebook, layer, status, rows_written, end_time
         FROM {CAT}.retail_monitoring.pipeline_runs
-        ORDER BY end_time DESC LIMIT 10""").collect()
-    if not rows: return "No pipeline runs found."
-    lines = ["| Notebook | Layer | Status | Rows |", "|----------|-------|--------|------|"]
+        WHERE end_time IS NOT NULL
+        ORDER BY end_time DESC, notebook, run_id LIMIT 10""").collect()
+    if not rows: return None
+    lines = ["Recent recorded notebook runs (UTC).", "",
+             "| Notebook | Layer | Status | Rows | Ended |", "|----------|-------|--------|------|-------|"]
     for r in rows:
-        icon = "OK" if r.status == "SUCCEEDED" else "FAIL"
-        lines.append(f"| {r.notebook} | {r.layer} | [{icon}] {r.status} | {r.rows_written:,} |")
+        lines.append(f"| {r.notebook} | {r.layer} | {r.status} | {r.rows_written:,} | {r.end_time} |")
     return "\n".join(lines)
 
 def get_executive_kpi():
     rows = spark.sql(f"""SELECT total_customers,active_customers,total_orders,order_attempts,total_revenue,
         avg_order_value,total_returns,active_products,open_tickets
         FROM {CAT}.retail_gold.executive_kpi LIMIT 2""").collect()
-    if not rows: return "No KPI data."
+    if not rows: return None
     if len(rows) != 1:
         raise RuntimeError("Ambiguous executive KPI snapshot")
     r = rows[0]
@@ -187,7 +198,7 @@ def get_executive_kpi():
 
 def get_ml_model_summary():
     churn = spark.sql(f"""SELECT COUNT(*) as total,
-        SUM(CASE WHEN churn_probability>=0.7 THEN 1 ELSE 0 END) as high_risk,
+        SUM(churn_predicted) as high_risk,
         ROUND(AVG(churn_probability)*100,1) as avg_prob
         FROM pinned_churn_predictions""").collect()[0]
     if type(churn.total) is not int or churn.total <= 0 or churn.high_risk is None or churn.avg_prob is None:
@@ -197,18 +208,13 @@ def get_ml_model_summary():
     if len(segs) > 4 or any(not isinstance(row.segment_label, str) or not row.segment_label.strip()
                             or type(row.n) is not int or row.n < 1 for row in segs) or sum(row.n for row in segs) != churn.total:
         raise RuntimeError("Segmentation does not reconcile with pinned scores")
-    demand_top = spark.sql(f"""SELECT product_id, predicted_units
-        FROM {CAT}.retail_ml.demand_forecast ORDER BY predicted_units DESC LIMIT 5""").collect()
     out = (f"**Churn Model** (Random Forest)\n"
            f"- Scored: {int(churn.total):,} customers\n"
-           f"- High Risk (>=70%): {int(churn.high_risk):,}\n"
+           f"- High Risk (>=50%): {int(churn.high_risk):,}\n"
            f"- Avg Churn Probability: {churn.avg_prob}%\n\n"
            f"**Segmentation** (KMeans k=4)\n")
-    for s in segs:
-        out += f"- {s.segment_label}: {s.n:,} customers\n"
-    out += f"\n**Demand Baseline** (Top 5 products by estimated units)\n"
-    for d in demand_top:
-        out += f"- {d.product_id}: {d.predicted_units:,} units\n"
+    for segment in segs:
+        out += f"- {segment.segment_label}: {segment.n:,} customers\n"
     return out
 
 
@@ -235,7 +241,7 @@ def get_realtime_status(limit=10):
                 return "\n".join(lines)
         except Exception as exc:
             raise RuntimeError(f"Cannot establish realtime output from {mode}") from exc
-    return "No realtime output yet. Run 06_realtime_streaming, or deploy/run the DAB Lakeflow pipeline."
+    return None
 
 # ── SAFETY FILTER ──────────────────────────────────────────────────────────
 INJECTION_PATTERNS = [
@@ -253,80 +259,126 @@ def is_safe(query):
     return True, None
 
 # ── ROUTING ────────────────────────────────────────────────────────────────
-ROUTES = [
-    (["realtime","real-time","live","stream"], "realtime"),
-    (["return","refund","policy","shipping","loyalty","warranty","privacy","billing","security","sustainability","international","b2b"], "knowledge"),
-    (["sales","revenue","daily","trend","channel","orders last"], "sales"),
-    (["executive","kpi","summary","platform","overview","dashboard"], "kpi"),
-    (["inventory","stock","reorder","out of stock","warehouse","critical"], "inventory"),
-    (["churn","at risk","high risk","losing","retention"], "churn"),
-    (["anomaly","anomalies","fraud","suspicious","outlier","unusual"], "anomaly"),
-    (["quality","dq","rules","pass rate","validation"], "quality"),
-    (["pipeline","job","status","monitoring","run","notebook"], "pipeline"),
-    (["model","ml","machine learning","prediction","forecast","segment"], "ml"),
-    (["customer","profile","c0","who is"], "customer"),
-]
+ROUTES = (
+    ("realtime", r"\b(?:realtime|real-time|live sales|(?:sales )?stream(?:ing)?)\b"),
+    ("knowledge", r"\b(?:policy|policies|procedure|runbook|loyalty program)\b"),
+    ("sales", r"\b(?:sales|revenue|orders? (?:for the )?last)\b"),
+    ("kpi", r"\b(?:executive (?:dashboard|summary|kpis?)|(?:platform )?kpis?|platform overview)\b"),
+    ("inventory", r"\b(?:inventory|(?:low|critical|out of) stock|stock levels?)\b"),
+    ("churn", r"\b(?:churn risk|(?:high|at) risk customers|customers at (?:high )?churn risk)\b"),
+    ("anomaly", r"\b(?:anomal(?:y|ies)|suspicious customer activity|outliers?)\b"),
+    ("quality", r"\b(?:data quality|quality (?:results|rules|checks)|dq)\b"),
+    ("pipeline", r"\b(?:pipeline status|(?:recent )?(?:job|notebook) runs)\b"),
+    ("ml", r"\b(?:ml models?|machine learning models?|model summaries|model summary)\b"),
+    ("customer", r"\b(?:customer (?:profile|360)|show (?:me )?customer|c[0-9]{7})\b"),
+)
+
 
 def route(query):
-    q = query.lower()
-    def matches(keyword):
-        return keyword in q if (" " in keyword or "-" in keyword) else re.search(rf"\b{re.escape(keyword)}\b", q) is not None
-    for keywords, tool in ROUTES:
-        if any(matches(k) for k in keywords):
-            return tool
-    if re.search(r"\bc\d{7}\b", q):
-        return "customer"
-    return "knowledge"
+    q = query.casefold()
+    if re.search(r"\b(?:forecast(?:s|ing)?|projected|prediction for|next \d+ (?:days?|weeks?))\b", q):
+        return "unsupported"
+    if re.search(r"\b(?:churn rate|observed churn|actual churn|gross revenue|profit|top products)\b", q):
+        return "unsupported"
+    candidates = [tool for tool, pattern in ROUTES if re.search(pattern, q)]
+    candidates = [tool for tool in candidates if tool != "sales" or "realtime" not in candidates]
+    guide = reviewed_guide(query)
+    if guide and not candidates:
+        return "knowledge"
+    if len(candidates) > 1:
+        return "clarification"
+    return candidates[0] if candidates else "unsupported"
 
-# ── AGENT ─────────────────────────────────────────────────────────────────
-import re
+
+def sales_request(query):
+    q = " ".join(query.casefold().split())
+    window = list(re.finditer(r"\blast\s+([0-9]{1,3})\s+(days?|weeks?)\b", q))
+    date_cues = r"\b(?:last|since|until|between|from|today|yesterday|tomorrow|through|previous|month|months|year|years|week|weeks|day|days)\b"
+    remainder = q
+    if window:
+        match = window[0]
+        days = int(match[1]) * (7 if match[2].startswith("week") else 1)
+        remainder = q[:match.start()] + q[match.end():]
+    else:
+        days = 7
+    if len(window) > 1 or re.search(date_cues, remainder) or re.search(r"\d", remainder):
+        raise ValueError("Use a single rolling interval such as ‘last 14 days’ or ‘last 2 weeks’.")
+    if days < 1 or days > 90:
+        raise ValueError("Sales lookback must be between 1 and 90 days.")
+    matches = set(re.findall(r"\b(?:web|mobile|store)\b", q))
+    if len(matches) > 1 or re.search(r"\b(?:by|per|across) channels?\b", q):
+        raise ValueError("Specify one channel, web, mobile or store, or leave it out for the combined total.")
+    if re.search(r"\bchannels?\b", q) and not matches:
+        raise ValueError("Supported sales channels are web, mobile and store.")
+    if re.search(r"\b(?:on|for|via|through) (?!the last|last|the (?:web|mobile|store)|(?:web|mobile|store))\w+", q):
+        raise ValueError("Use a supported rolling interval and channel.")
+    return days, next(iter(matches), None)
+
 
 def ask_agent(query):
     if not isinstance(query, str) or not query.strip() or len(query) > 2000:
         return {"tool": "input_validation", "answer": "Enter a question of 1 to 2000 characters.", "status": "REJECTED"}
-    safe, blocked = is_safe(query)
+    safe, _ = is_safe(query)
     if not safe:
-        return {
-            "tool": "safety_filter",
-            "answer": f"Request blocked. Contains restricted pattern: '{blocked}'.",
-            "status": "REJECTED"
-        }
+        return {"tool": "safety_filter", "answer": "Request blocked by the Retail safety filter.", "status": "REJECTED"}
+
     tool = route(query)
+    if tool == "unsupported":
+        return {"tool": tool, "answer": "This question has no reviewed Retail operation.", "status": "UNSUPPORTED"}
+    if tool == "clarification":
+        return {"tool": tool, "answer": "Ask about one Retail topic at a time.", "status": "CLARIFICATION"}
+    if tool == "sales":
+        try:
+            days, channel = sales_request(query)
+        except ValueError as error:
+            return {"tool": tool, "answer": str(error), "status": "REJECTED"}
     try:
-        if tool == "knowledge":     answer = search_knowledge(query)
+        if tool in {"churn", "anomaly", "ml"}:
+            pin_score_views(spark, CAT)
+        if tool == "knowledge":
+            guide = reviewed_guide(query)
+            if guide:
+                answer = render_guide(guide)
+            else:
+                excerpts = search_knowledge(query)
+                answer = "Related excerpts only. No reviewed procedure matched."
+                if excerpts:
+                    answer += "\n\n" + excerpts
+                return {"tool": tool, "answer": answer, "status": "UNSUPPORTED"}
         elif tool == "sales":
-            days = 7
-            m = re.search(r'(?<![\d.])([+-]?[0-9]+)\s*(day|week|month)', query.lower())
-            if m:
-                n, unit = int(m.group(1)), m.group(2)
-                days = n if unit=="day" else n*7 if unit=="week" else n*30
-            if not 1 <= days <= 90:
-                return {"tool": tool, "answer": "Sales lookback must be between 1 and 90 days.", "status": "REJECTED"}
-            answer = get_sales_summary(days)
-        elif tool == "kpi":         answer = get_executive_kpi()
-        elif tool == "inventory":   answer = get_inventory_risk()
-        elif tool == "churn":       answer = get_high_churn_customers()
-        elif tool == "anomaly":     answer = get_anomaly_details()
-        elif tool == "quality":     answer = get_data_quality_results()
-        elif tool == "pipeline":    answer = get_pipeline_status()
-        elif tool == "ml":          answer = get_ml_model_summary()
-        elif tool == "realtime":    answer = get_realtime_status()
+            answer = get_sales_summary(days, channel)
+        elif tool == "kpi":
+            answer = get_executive_kpi()
+        elif tool == "inventory":
+            answer = get_inventory_risk(out_of_stock="out of stock" in query.casefold())
+        elif tool == "churn":
+            answer = get_high_churn_customers()
+        elif tool == "anomaly":
+            answer = get_anomaly_details()
+        elif tool == "quality":
+            answer = get_data_quality_results()
+        elif tool == "pipeline":
+            answer = get_pipeline_status()
+        elif tool == "ml":
+            answer = get_ml_model_summary()
+        elif tool == "realtime":
+            if re.search(r"\b(?:channel|web|mobile|store|day|days|week|weeks|yesterday|today)\b", query.casefold()):
+                return {"tool": tool, "answer": "Live sales offers only the latest combined view.", "status": "UNSUPPORTED"}
+            answer = get_realtime_status()
         elif tool == "customer":
-            m = re.search(r'C\d{7}', query, re.IGNORECASE)
-            cid = m.group().upper() if m else None
-            answer = get_customer_360(cid) if cid else "Please provide a customer ID in the form C0000042."
-        else:                       answer = search_knowledge(query)
+            ids = set(re.findall(r"\bC[0-9]{7}\b", query.upper()))
+            if len(ids) != 1:
+                return {"tool": tool, "answer": "Provide one customer ID in the form C0000042.", "status": "CLARIFICATION"}
+            answer = get_customer_360(ids.pop())
+        else:
+            return {"tool": tool, "answer": "This question has no reviewed Retail operation.", "status": "UNSUPPORTED"}
+        if answer is None:
+            return {"tool": tool, "answer": "No Retail records matched this request.", "status": "NO_DATA"}
         return {"tool": tool, "answer": answer, "status": "OK"}
     except Exception:
         return {"tool": tool, "answer": "Retail query unavailable. Check approved resources and permissions.", "status": "ERROR"}
 
-spark.sql(f"""
-CREATE TABLE IF NOT EXISTS {CAT}.retail_genai.chat_interactions (
-  interaction_id STRING, session_id STRING, question STRING, tool_used STRING,
-  answer_preview STRING, status STRING, latency_ms DOUBLE, created_at TIMESTAMP
-) USING DELTA
-""")
-spark.sql(f"COMMENT ON TABLE {CAT}.retail_genai.chat_interactions IS 'Real user interactions from AGENT_CHAT notebook with question, routed tool, answer preview, status, and latency'")
+# Interactive questions and responses are displayed in this notebook only.
 
 print("Agent ready. Scroll down and enter your question.")
 
