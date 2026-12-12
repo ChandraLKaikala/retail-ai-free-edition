@@ -30,6 +30,9 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
 from retail_publication import read_publication
+from retail_demand_forecast import (
+    FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
+)
 
 dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0])
 CAT = dbutils.widgets.get("catalog")
@@ -390,6 +393,11 @@ bounds = spark.sql(f"""
 as_of = bounds.score_through
 if as_of is None:
     raise ValueError("No uninterrupted 90-day interval for scoring")
+if not evaluation_only:
+    require_forecast_coverage(spark, OPS, as_of)
+    forecast_versions = pinned_forecast_versions(
+        spark, CAT, source_versions["fact_orders"], (curation_version, publication_id), published_input
+    )
 week = started.date() - timedelta(days=started.weekday())
 def verified_week_payload(row):
     """A release week must identify exactly one immutable receipt."""
@@ -584,12 +592,14 @@ spark.sql(f"""CREATE VIEW IF NOT EXISTS {CAT}.retail_gold.active_model_monitorin
 
 # Seasonal demand_forecast baseline, not a calibrated forecast. Explicit zero-sale
 # days participate in each weekday mean and each of three 7-day backtest windows.
-spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
- WITH dates AS (SELECT explode(sequence(date_sub(:as_of,83),date_add(:as_of,30))) AS d),
- sales AS (SELECT i.product_id,o.order_date AS d,sum(i.quantity) AS units FROM {CAT}.retail_silver.fact_order_items i
- JOIN {CAT}.retail_silver.fact_orders o USING(order_id) WHERE o.order_date BETWEEN date_sub(:as_of,83) AND :as_of
+forecast_sql = f"""
+ WITH dates AS (SELECT explode(sequence(date_sub(:as_of,{FORECAST_HISTORY_DAYS - 1}),
+                                      date_add(:as_of,{FORECAST_TARGET_DAYS}))) AS d),
+ sales AS (SELECT i.product_id,o.order_date AS d,sum(i.quantity) AS units FROM ml_input_fact_order_items i
+ JOIN ml_input_fact_orders o USING(order_id)
+ WHERE o.order_date BETWEEN date_sub(:as_of,{FORECAST_HISTORY_DAYS - 1}) AND :as_of
  AND o.order_status <> 'Cancelled' GROUP BY i.product_id,o.order_date),
- panel AS (SELECT p.product_id,d.d,coalesce(s.units,0) AS units FROM {CAT}.retail_silver.dim_products p
+ panel AS (SELECT p.product_id,d.d,IF(d.d<=:as_of,coalesce(s.units,0),NULL) AS units FROM ml_input_dim_products p
  CROSS JOIN dates d LEFT JOIN sales s ON s.product_id=p.product_id AND s.d=d.d),
  origins AS (SELECT explode(array(:as_of,date_sub(:as_of,7),date_sub(:as_of,14),date_sub(:as_of,21),date_sub(:as_of,28))) AS origin),
  weekday_mean AS (SELECT product_id,origin,dayofweek(d) AS weekday,avg(units) AS seasonal,
@@ -597,12 +607,15 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  FROM panel CROSS JOIN origins WHERE d BETWEEN date_sub(origin,55) AND origin GROUP BY product_id,origin,dayofweek(d)),
  daily AS (SELECT p.*,w.origin,w.seasonal,w.last_week,w.flat FROM panel p JOIN weekday_mean w
  ON w.product_id=p.product_id AND w.weekday=dayofweek(p.d) AND p.d>w.origin
- AND p.d<=date_add(w.origin,IF(w.origin=:as_of,30,7))),
+ AND p.d<=date_add(w.origin,IF(w.origin=:as_of,{FORECAST_TARGET_DAYS},7))),
  errors AS (SELECT product_id,
  avg(IF(origin<date_sub(:as_of,7),abs(seasonal-units),NULL)) AS seasonal_mae,
  avg(IF(origin<date_sub(:as_of,7),abs(flat-units),NULL)) AS flat_mae,
  avg(IF(origin<date_sub(:as_of,7),abs(last_week-units),NULL)) AS last_week_mae,
- count_if(origin<date_sub(:as_of,7)) AS backtest_days,sum(IF(origin=:as_of,seasonal,0)) AS seasonal_units,
+ count(DISTINCT IF(origin<date_sub(:as_of,7) AND units IS NOT NULL,d,NULL)) AS backtest_days,
+ count(DISTINCT IF(origin=date_sub(:as_of,7) AND units IS NOT NULL,d,NULL)) AS holdout_days,
+ count(DISTINCT IF(origin=:as_of,d,NULL)) AS forecast_days,
+ sum(IF(origin=:as_of,seasonal,0)) AS seasonal_units,
  sum(IF(origin=date_sub(:as_of,7),units,0)) AS holdout_units,
  sum(IF(origin=date_sub(:as_of,7),abs(flat-units),0)) AS flat_abs,
  sum(IF(origin=date_sub(:as_of,7),abs(seasonal-units),0)) AS seasonal_abs,
@@ -618,10 +631,20 @@ spark.sql(f"""CREATE OR REPLACE TABLE {ML}.demand_forecast AS
  least(seasonal_mae,flat_mae,last_week_mae) AS backtest_mae,backtest_days,
  CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN '8_week_mean'
  WHEN seasonal_mae<=last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END AS forecast_method,
- seasonal_mae,flat_mae,last_week_mae,holdout_units,7 AS holdout_days,
+ seasonal_mae,flat_mae,last_week_mae,holdout_units,holdout_days,
  CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN flat_abs WHEN seasonal_mae<=last_week_mae THEN seasonal_abs ELSE last_abs END / nullif(holdout_units,0) AS holdout_wape,
  CASE WHEN flat_mae<=least(seasonal_mae,last_week_mae) THEN flat_bias WHEN seasonal_mae<=last_week_mae THEN seasonal_bias ELSE last_bias END AS holdout_mean_signed_error,
- current_timestamp() AS generated_at FROM errors""",args={"as_of":as_of})
+ current_timestamp() AS generated_at, forecast_days,
+ :as_of AS forecast_origin, date_add(:as_of,1) AS forecast_start, date_add(:as_of,{FORECAST_TARGET_DAYS}) AS forecast_end,
+ date_sub(:as_of,{FORECAST_HISTORY_DAYS - 1}) AS source_start, :curation_version AS curation_version,
+ :publication_id AS curation_publication_id, CAST(:orders_version AS BIGINT) AS orders_delta_version,
+ CAST(:order_items_version AS BIGINT) AS order_items_delta_version,
+ CAST(:products_version AS BIGINT) AS products_delta_version
+ FROM errors"""
+publish_forecast(
+    spark, f"{ML}.demand_forecast", forecast_sql, as_of, forecast_versions,
+    (curation_version, publication_id), published_input,
+)
 
 # Keep a deterministic, bounded sample per scoring date for delayed observation.
 # Do not assign a label until 30 subsequent calendar days are observable.
