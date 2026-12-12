@@ -168,7 +168,7 @@ The routing, evaluation evidence checks, and chat input handling have offline re
 
 ### Realtime Processing
 
-Runtime validation requires one unambiguous completed AvailableNow attempt for the workflow run and the current checkpoint generation. Zero event writes are valid for a successful replay.
+Runtime validation requires one unambiguous completed AvailableNow attempt for the workflow run and the current checkpoint generation. The receipt starts after target setup and landing, so check the Databricks task failure when no receipt was created. Zero event writes are valid for a successful replay.
 
 `06_realtime_streaming.py` is the **default realtime path**. It uses a Unity Catalog Volume as the landing location for finite incremental event batches. Structured Streaming consumes newly available files with `Trigger.AvailableNow()`, updates Bronze/Silver realtime data, and maintains minute-level Gold sales metrics (`retail_gold.live_sales_minute`).
 
