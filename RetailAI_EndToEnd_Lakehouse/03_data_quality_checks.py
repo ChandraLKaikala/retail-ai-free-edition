@@ -41,7 +41,7 @@ from pyspark.sql import Row
 from retail_publication import publish_quality_candidate, quality_candidate
 from retail_quality_policy import (
     authorized_query, diagnostic_queries, evaluate_quality,
-    redacted_diagnostic_summary, reviewed_rules,
+    quality_rule_revision, redacted_diagnostic_summary, reviewed_rules,
 )
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -56,20 +56,22 @@ RESULT_SCHEMA = """
   result_id STRING, rule_id STRING, dataset STRING, field STRING, severity STRING,
   rule_type STRING, description STRING, total_records LONG, passed_records LONG,
   failed_records LONG, failure_pct DOUBLE, threshold DOUBLE, status STRING,
-  run_id STRING, evaluated_at TIMESTAMP
+  run_id STRING, evaluated_at TIMESTAMP, rule_revision STRING
 """
 spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results ({RESULT_SCHEMA}) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')")
 spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results_history ({RESULT_SCHEMA}) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true', 'delta.logRetentionDuration' = 'interval 30 days')")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results IS 'Latest data quality evaluation results: one row per rule per run with pass/fail status and violation counts'")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results_history IS 'Historical data quality results retained for trend analysis across multiple runs'")
 
+reviewed = {rule[0]: rule for rule in reviewed_rules(CAT)}
 rules = spark.sql(f"""
   SELECT rule_id, dataset, field, rule_type, description, severity, threshold, check_expression
   FROM {CAT}.retail_quality.quality_rules
   WHERE enabled = true ORDER BY rule_id
-""").collect()
+""").limit(len(reviewed) + 1).collect()
+if len(rules) > len(reviewed):
+    raise RuntimeError("Enabled quality manifest exceeds the approved rule count.")
 
-reviewed = {rule[0]: rule for rule in reviewed_rules(CAT)}
 diagnostics = diagnostic_queries(CAT)
 if not rules or len({rule.rule_id for rule in rules}) != len(rules):
     raise RuntimeError("Quality manifest requires enabled, uniquely identified rules.")
@@ -111,7 +113,7 @@ for r in rules:
         field=r.field, severity=r.severity, rule_type=r.rule_type, description=r.description,
         total_records=total, passed_records=total-failed if failed is not None else None, failed_records=failed,
         failure_pct=pct, threshold=threshold, status=status,
-        run_id=RUN_ID, evaluated_at=NOW
+        run_id=RUN_ID, evaluated_at=NOW, rule_revision=quality_rule_revision(r)
     ))
     
     # Track blocking failures
@@ -126,7 +128,7 @@ for r in rules:
 # Write results
 result_df = spark.createDataFrame(results, schema=RESULT_SCHEMA)
 result_df.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(f"{CAT}.retail_quality.quality_results")
-result_df.write.format("delta").mode("append").saveAsTable(f"{CAT}.retail_quality.quality_results_history")
+result_df.write.format("delta").mode("append").option("mergeSchema", "true").saveAsTable(f"{CAT}.retail_quality.quality_results_history")
 
 # Write failure samples
 if failure_samples:

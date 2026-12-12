@@ -10,6 +10,8 @@ Deploying job and pipeline definitions does not trigger either resource.
 
 The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48472554122) validated and deployed the bundle and app using the `databricks-free` environment.
 
+The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle, saved plan, and live pipeline readback. A missing channel uses the Databricks CURRENT default.
+
 ## One-time setup
 
 1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
@@ -59,7 +61,17 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+The static driver-read check treats a literal DataFrame limit as a row bound
+when it follows the last operation that could add rows. A join, union,
+generator expression, or unknown transform after a limit needs review before
+collecting its results. Plain column-name projections and filters preserve the
+limit for this check.
+
 ## App dependency updates
+
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
 
 Edit the [app dependency inputs](../extensions/app/requirements.in) and rebuild the
 [app lock](../extensions/app/requirements.txt) for Databricks Apps on Linux and Python 3.11.
@@ -71,6 +83,8 @@ uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
   --only-binary=:all: --generate-hashes --no-header --no-annotate \
   extensions/app/requirements.in --output-file extensions/app/requirements.txt
 ```
+
+The scheduled quality gate bounds enabled metadata to the repository-reviewed rule count. Oversized configurations fail before evaluating rule queries.
 
 ## Delta migration acceptance
 
@@ -88,7 +102,15 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+The protected task check verifies notebook base parameters in the saved plan and
+the live Jobs response. The protected schedule, execution dependencies,
+queue, concurrency, retries and timeouts are compared before applying the
+plan and after deployment. Differences stop validation without logging parameter
+values. Databricks may omit an empty parameter map.
+
 ## Read the scheduled run status
+
+The status report uses the two-hour observation window after the expected daily tick. A periodic run that starts later remains visible in history without certifying the expected slot.
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
 job history with read-only Jobs API requests and skips the release test suite. The workflow
@@ -99,11 +121,22 @@ allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
 retains the last observed periodic failure after later successes. A paused
 schedule reports its configured state.
+A full history window whose oldest run starts at or after the expected slot
+reports `HISTORY_LIMIT_REACHED` when a periodic run was not observed. Other runs
+at that same timestamp could be outside the window. Malformed cron or timezone
+metadata reports `SCHEDULE_NOT_EVALUATED`.
 
 This check reports scheduling activity. The project’s data quality checks
 verify whether the published data is current.
 
 ## Plan and recovery
+
+Retail quality results record the evaluated rule revision as a SHA-256 digest
+of the rule identity, dataset and field, rule type, severity, configured
+threshold, and exact query. Both latest and append-only history retain the
+digest. The history schema adds one nullable column and older entries remain
+unversioned. The SQL allowlist and quality rule migrations retain their
+existing signatures.
 
 Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
@@ -151,6 +184,8 @@ changes into those folders.
 
 ## Verify the existing Retail deployment
 
+Runtime validation stores exception types in the latest and historical check rows. Use the check name, run ID and task outcome for diagnosis before reviewing restricted provider diagnostics. Raw provider messages are excluded from these result tables.
+
 CI reuses target `free` and its existing workspace root. Run
 `databricks bundle summary -t free` and check these mappings.
 
@@ -174,6 +209,8 @@ bundle file sync to avoid a duplicate dashboard.
 
 ### Screenshot runtime safeguards
 
+Retail Silver casts both customer date fields to DATE explicitly. Malformed inputs become null and remain available to the appropriate data quality rules.
+
 The experimental dev target defaults to the separate pre-provisioned retail_demo_dev catalog; the adopted free target stays unchanged. Required UTC configuration is verified before schema writes and optional setting failures are reported. Initial financial collection is bounded and reconciled; one payable map replaces three maps. Historical catch-up returns only the bounded next dates via SQL. Agent evaluations cache only when an explicit reviewed deployed SHA-256 is supplied; absent identity disables caching. Active corpus bounds are 1,000 documents and 10 million characters. The scheduled business date uses UTC job start date in both ingestion and streaming. Live acceptance and stronger override protection remain necessary; no new catalog was created by this change.
 
 Registry registration recovery now enumerates all pages before deciding whether to register, with 100 pages of 100 versions, duplicate identity and token checks. Missing streaming dates are filtered against Spark-side landing metadata before collecting seven dates. Manual landing checks one file, rather than collecting the entire directory on the driver. Recovery still scans directory metadata in Spark; replacing that scan with an authoritative durable landing index is open. Live behavior for empty landing directories, file-not-found errors, and the deployed MLflow client requires isolated acceptance.
@@ -187,7 +224,7 @@ snapshot. The release check verifies the new snapshot's exact deployment ID.
 
 ### Release evidence validation
 
-Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
+Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values, including numeric literals that overflow to infinity. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
 
 The CI compatibility check rejects SQL `CACHE TABLE`, `UNCACHE TABLE`, and `CLEAR CACHE`, including notebook SQL cells. It also rejects the corresponding Spark Catalog cache methods. Keep intermediates in supported execution paths such as bounded DataFrame transformations or a managed Delta table when reuse requires materialization.
 

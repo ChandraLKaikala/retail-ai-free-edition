@@ -25,6 +25,18 @@ DYNAMIC_VACUUM_RETENTION = re.compile(r"\bVACUUM\b[^;]*?\bRETAIN\s+\{dynamic\}",
 RETENTION_BYPASS = re.compile(r"retentionDurationCheck\.enabled\s*(?:=|\s)\s*['\"]?false\b", re.I)
 DBFS_ROOT = re.compile(r"^(?:dbfs:/|/dbfs/)(?!Volumes(?:/|$))", re.I)
 
+SQL_NON_CODE = re.compile(
+    r"""/\*.*?\*/|--[^\n]*|'(?:''|\\.|[^'])*'|"(?:""|\\.|[^"])*"|`(?:``|[^`])*`""",
+    re.S,
+)
+SQL_CROSS_JOIN = re.compile(r"\bCROSS\s+JOIN\b", re.I)
+
+
+def sql_cardinality(source, lineno):
+    code = SQL_NON_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), source)
+    return [(lineno + code.count("\n", 0, match.start()), "SQL CROSS JOIN")
+            for match in SQL_CROSS_JOIN.finditer(code)]
+
 
 def classic_module(module):
     return isinstance(module, str) and any(
@@ -65,11 +77,21 @@ def sql_template(node):
 
 
 def explicit_limit(receiver):
-    """Recognize a direct positive literal limit; other bounds need domain review."""
+    """Recognize a positive literal limit that still caps the collected rows."""
     while isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute):
-        if receiver.func.attr == "limit" and len(receiver.args) == 1:
-            bound = receiver.args[0]
-            return isinstance(bound, ast.Constant) and type(bound.value) is int and bound.value > 0
+        operation = receiver.func.attr
+        if operation == "limit":
+            return (len(receiver.args) == 1 and not receiver.keywords
+                    and isinstance(receiver.args[0], ast.Constant)
+                    and type(receiver.args[0].value) is int and receiver.args[0].value > 0)
+        if operation == "select":
+            # String column names do not expand rows. Spark expressions might.
+            if receiver.keywords or any(not isinstance(arg, ast.Constant) or not isinstance(arg.value, str)
+                                        for arg in receiver.args):
+                return False
+        elif operation not in {"alias", "distinct", "drop", "dropDuplicates", "filter", "orderBy",
+                              "sort", "where", "withColumnRenamed"}:
+            return False
         receiver = receiver.func.value
     return False
 
@@ -99,8 +121,12 @@ def notebook_findings(source):
                 and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
                 and isinstance(node.args[1].value, str) and node.args[1].value in SPARK_ATTRIBUTES):
             violations.append((node.lineno, "unsupported dynamic Spark access"))
-        if attr == "sql" and node.args and isinstance(node.args[0], (ast.JoinedStr, ast.BinOp)):
-            violations.extend(sql_findings(sql_template(node.args[0]), node.lineno))
+        if attr == "sql" and node.args:
+            expression = node.args[0]
+            sql = sql_template(expression)
+            review.extend(sql_cardinality(sql, expression.lineno))
+            if isinstance(expression, (ast.JoinedStr, ast.BinOp)):
+                violations.extend(sql_findings(sql, expression.lineno))
         if attr == "create" and isinstance(node.func.value, ast.Attribute):
             if node.func.value.attr in {"warehouses", "sql_warehouses"}:
                 violations.append((node.lineno, "additional SQL warehouse creation"))
@@ -150,7 +176,9 @@ def notebook_findings(source):
         else:
             in_sql_cell = False
             magic_sql.append("")
-    violations.extend(sql_findings("\n".join(magic_sql), 1))
+    sql = "\n".join(magic_sql)
+    violations.extend(sql_findings(sql, 1))
+    review.extend(sql_cardinality(sql, 1))
     return sorted(set(violations)), sorted(set(review))
 
 
@@ -169,12 +197,17 @@ class ServerlessCompatibilityTests(unittest.TestCase):
                         failures.append(f"{path.relative_to(ROOT)} cell {number}: malformed Markdown cell")
             violations, review = notebook_findings(source)
             failures.extend(f"{path.relative_to(ROOT)}:{line}: {rule}" for line, rule in violations)
-            for _, operation in review:
+            for line, operation in review:
+                if operation == "SQL CROSS JOIN":
+                    print(f"Review {path.relative_to(ROOT)}:{line}: {operation}")
                 review_counts[operation] = review_counts.get(operation, 0) + 1
         for path in sorted((ROOT / "sql").rglob("*.sql")):
             lines = path.read_text(encoding="utf-8").splitlines()
             sql = "\n".join("" if line.lstrip().startswith("--") else line for line in lines)
             failures.extend(f"{path.relative_to(ROOT)}:{n}: {rule}" for n, rule in sql_findings(sql, 1))
+            for line, operation in sql_cardinality(sql, 1):
+                print(f"Review {path.relative_to(ROOT)}:{line}: {operation}")
+                review_counts[operation] = review_counts.get(operation, 0) + 1
         self.assertEqual(failures, [], "\n".join(failures))
         if review_counts:
             print("Review driver/cardinality bounds:", ", ".join(
@@ -244,11 +277,40 @@ frame.write.mode('append').saveAsTable('demo')
         sql = "SELECT 'CACHE TABLE' AS label;\n\nuncache TABLE IF EXISTS demo"
         self.assertEqual(sql_findings(sql, 10), [(12, "unsupported Spark SQL cache command")])
 
+    def test_sql_cross_joins_in_notebook_queries_and_cells_are_reported(self):
+        source = (
+            "spark.sql('SELECT * FROM left_table CROSS JOIN right_table')\n"
+            'spark.sql(f"SELECT * FROM {target} CROSS /* deliberate */ JOIN sample")\n'
+            "# MAGIC %sql\n"
+            "# MAGIC SELECT 'CROSS JOIN' AS label FROM fixtures\n"
+            "# MAGIC CROSS\n"
+            "# MAGIC JOIN offsets -- CROSS JOIN in a comment\n"
+        )
+        self.assertEqual(notebook_findings(source),
+                         ([], [(1, "SQL CROSS JOIN"), (2, "SQL CROSS JOIN"), (5, "SQL CROSS JOIN")]))
+
     def test_driver_and_join_candidates_are_reported(self):
         source = "left.crossJoin(right).collect()\nframe.limit(10).collect()\nframe.toPandas()"
         violations, review = notebook_findings(source)
         self.assertEqual(violations, [])
         self.assertEqual(review, [(1, "collect"), (1, "crossJoin"), (3, "toPandas")])
+
+    def test_only_limits_that_survive_later_operations_bound_driver_reads(self):
+        source = (
+            'a.limit(1).join(b, "key").toPandas()\n'
+            "a.limit(1).union(b).collect()\n"
+            "a.limit(1).selectExpr('explode(items)').toLocalIterator()\n"
+            "a.limit(1).select(F.explode('items')).collect()\n"
+            "a.limit(1).withColumn('item', F.explode('items')).collect()\n"
+            "a.limit(1).transform(expand).collect()\n"
+            "a.join(b).limit(2).collect()\n"
+            "a.limit(1).select('key', 'value').collect()\n"
+            "a.limit(1).filter(pred).orderBy('key').alias('ordered').collect()\n"
+        )
+        self.assertEqual(notebook_findings(source), ([], [
+            (1, "toPandas"), (2, "collect"), (3, "toLocalIterator"),
+            (4, "collect"), (5, "collect"), (6, "collect"),
+        ]))
 
 
 if __name__ == "__main__":

@@ -872,18 +872,18 @@ def test_registered_model_readback_precedes_release():
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "re": re, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(name="demo.retail_ml.churn_model",status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace
     import pytest
-    pending = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="PENDING_REGISTRATION", version="3"))
+    pending = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(name="demo.retail_ml.churn_model",status="PENDING_REGISTRATION", version="3"))
     with pytest.raises(RuntimeError, match="PENDING_REGISTRATION"):
         run_verified(pending)
     def missing_artifact(uri):
         assert uri == "models:/demo.retail_ml.churn_model/4"
         raise FileNotFoundError("model.pkl")
-    missing = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="READY",version="4",run_id="abc"),
+    missing = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(name="demo.retail_ml.churn_model",status="READY",version="4",run_id="abc"),
                               sklearn=SimpleNamespace(load_model=missing_artifact))
     with pytest.raises(FileNotFoundError, match="model.pkl"):
         run_verified(missing)
@@ -893,7 +893,7 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     silver = read_notebook("02_silver_gold_pipeline.py")
     assert 'BASE = date(2026, 9, 21)' in bronze
     assert all(step in bronze for step in ("'STARTED'", "'BRONZE_WRITTEN'", "WHEN NOT MATCHED THEN INSERT"))
-    assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
+    assert bronze.index("if [(row.n, row.distinct_keys, row.invalid) for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
     assert "WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')" in silver
     quality = read_notebook("03_data_quality_checks.py")
     assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'TRANSFORMED'")
@@ -1604,3 +1604,31 @@ def test_weekly_release_receipt_requires_unique_valid_payload():
             check(row)
     assert "GROUP BY release_week ORDER BY release_week DESC LIMIT 2" in source
     assert source.count("verified_week_payload(row)") >= 2
+
+
+def test_customer_projection_uses_a_target_type_for_both_date_casts():
+    import sqlite3
+    import re
+
+    tree = ast.parse(read_notebook("02_silver_gold_pipeline.py"))
+    query_call = next(stmt.value for stmt in tree.body
+                      if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
+                      and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id == "publish"
+                      and isinstance(stmt.value.args[0], ast.Constant)
+                      and stmt.value.args[0].value == "retail_silver.dim_customers")
+    sql = eval(compile(ast.Expression(query_call.args[2]), "<customer projection>", "eval"),
+               {"CAT": "fixture", "affected": lambda _: "1=1"})
+    sql = re.sub(r"TRY_CAST\((\w+) AS DATE\)", r"date(\1)", sql)
+    sql = sql.replace("fixture.retail_bronze.customers", "customers").replace("current_date()", "current_date")
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("concat", -1, lambda *parts: "".join(parts))
+        db.execute("""CREATE TABLE customers AS SELECT
+            'sample' AS customer_id, 'Given' AS first_name, 'Family' AS last_name,
+            'fixture@example.com' AS email, '0000000' AS phone, 'bad' AS date_of_birth,
+            'VIP' AS customer_segment, '2026-02-01' AS registration_date,
+            'US' AS country, 'City' AS city, 'active' AS status,
+            1 AS loyalty_points, 'snapshot_v1' AS _batch_id, 'fixture' AS _run_id""")
+        db.row_factory = sqlite3.Row
+        result = db.execute(sql).fetchone()
+        assert result["date_of_birth"] is None
+        assert result["registration_date"] == "2026-02-01"

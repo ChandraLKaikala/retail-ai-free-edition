@@ -15,6 +15,7 @@ operating and verification steps.
 | [Project guide](RetailAI_EndToEnd_Lakehouse/README.md) | Notebook execution order, synthetic inputs, incremental recovery, and ML behavior |
 | [Databricks CI/CD](docs/DATABRICKS_CI_CD.md) | GitHub checks, the protected `databricks-free` environment, the `free` bundle target, and rollout verification |
 | [Demo walkthrough](docs/DEMO_WALKTHROUGH.md) | Core outputs, dashboard, Genie, and optional App entry points |
+| [Data dictionary](docs/DATA_DICTIONARY.md) | Dataset grains, keys, refresh, and model lineage |
 | [Streaming parity](docs/RETAIL_REALTIME_PARITY.md) | Compare AvailableNow and Lakeflow on the same closed interval |
 | [Release bundle](databricks.yml) | Target settings and the existing resource definitions |
 

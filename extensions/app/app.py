@@ -5,6 +5,7 @@ import time
 from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from functools import lru_cache
 from itertools import islice
 from flask import Flask, request, jsonify
@@ -61,6 +62,8 @@ def run_sql(sql):
             warehouse_id=warehouse_id(),
             statement=sql,
             catalog=CATALOG,
+            row_limit=MAX_RESULT_ROWS,
+            byte_limit=MAX_RESULT_BYTES,
             wait_timeout="50s",
             on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CANCEL,
         )
@@ -68,14 +71,20 @@ def run_sql(sql):
         if state != "SUCCEEDED":
             app.logger.warning("Retail SQL ended in state %s", state)
             return [{"error": "The Retail data query did not complete."}]
-        if (response.manifest is None or response.result is None
-                or getattr(response.manifest, "truncated", False)
-                or getattr(response.result, "next_chunk_index", None) is not None):
+        manifest, result = response.manifest, response.result
+        if (manifest is None or result is None or getattr(manifest, "truncated", False)
+                or getattr(manifest, "total_chunk_count", None) not in (None, 0, 1)
+                or getattr(result, "next_chunk_index", None) is not None
+                or getattr(result, "next_chunk_internal_link", None) is not None
+                or getattr(result, "row_offset", None) not in (None, 0)
+                or getattr(result, "chunk_index", None) not in (None, 0)
+                or getattr(result, "external_links", None)):
             return [{"error": "Retail query result is incomplete."}]
-        columns = [column.name for column in response.manifest.schema.columns]
-        rows = response.result.data_array or []
-        total_rows = getattr(response.manifest, "total_row_count", None)
-        if total_rows is not None and total_rows != len(rows):
+        columns = [column.name for column in manifest.schema.columns]
+        rows = result.data_array or []
+        if (getattr(manifest, "total_row_count", None) not in (None, len(rows))
+                or getattr(result, "row_count", None) not in (None, len(rows))
+                or (rows and getattr(manifest, "total_chunk_count", None) == 0)):
             return [{"error": "Retail query result is incomplete."}]
         if (any(not isinstance(column, str) or not column.strip() for column in columns)
                 or len({column.casefold() for column in columns}) != len(columns)
@@ -193,11 +202,22 @@ def read_publication():
 
 
 def published_generation(publication):
-    if (publication and publication["status"] == "PUBLISHED" and publication.get("published_at")
-            and publication.get("published_version")
-            and publication.get("published_version") == publication.get("candidate_version")):
-        return publication["publication_id"], publication["published_version"], publication["published_at"]
-    return None
+    if not publication or publication.get("status") != "PUBLISHED":
+        return None
+    identity = publication.get("publication_id")
+    version = publication.get("published_version")
+    stamp = publication.get("published_at")
+    if (not isinstance(identity, str) or not identity.strip()
+            or not isinstance(version, str) or not version.strip()
+            or publication.get("candidate_version") != version
+            or not isinstance(stamp, str)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?", stamp)):
+        return None
+    try:
+        datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+    except ValueError:
+        return None
+    return identity, version, stamp
 
 
 def collect_metrics():

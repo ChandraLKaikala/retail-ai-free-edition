@@ -71,7 +71,7 @@ queries=[
 for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)
-    except Exception as e: add(name,"core","FAIL","ERROR",exp,str(e))
+    except Exception as e: add(name,"core","FAIL","ERROR",exp,type(e).__name__)
 
 # COMMAND ----------
 
@@ -79,7 +79,7 @@ for name,sql,exp in queries:
 try:
     customers=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers"); scored=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions")
     add("ml_customer_coverage","ml","PASS" if customers>0 and customers==scored else "FAIL",scored,customers)
-except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer count",str(e))
+except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer count",type(e).__name__)
 dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
 validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:
@@ -87,7 +87,7 @@ if validate_optional:
         wrong = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_genai.evaluation_results WHERE tool_correct=false")
         add("agent_routing_eval", "genai", "PASS" if wrong == 0 else "FAIL", wrong, 0)
     except Exception as exc:
-        add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, str(exc))
+        add("agent_routing_eval", "genai", "FAIL", "ERROR", 0, type(exc).__name__)
 else:
     add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
 try:
@@ -99,14 +99,14 @@ try:
     has_vol = any((r.get("volume_name") or r.get("name")) == "retail_ai_files" for r in vols)
     add("uc_volume_retail_ai_files","free_edition","PASS" if has_vol else "FAIL",has_vol,True)
 except Exception as e:
-    add("uc_volume_retail_ai_files","free_edition","FAIL","ERROR",True,str(e))
+    add("uc_volume_retail_ai_files","free_edition","FAIL","ERROR",True,type(e).__name__)
 try:
     rt = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_bronze.realtime_order_events")
     ok_metrics = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='retail_orders_available_now' AND status='SUCCEEDED'")
     add("available_now_realtime_rows","streaming","PASS" if rt>0 else "FAIL",rt,">0")
     add("available_now_successful_microbatches","streaming","PASS" if ok_metrics>0 else "FAIL",ok_metrics,">0")
 except Exception as e:
-    add("available_now_streaming","streaming","FAIL","ERROR",">0",str(e))
+    add("available_now_streaming","streaming","FAIL","ERROR",">0",type(e).__name__)
 dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
 workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
@@ -136,7 +136,7 @@ if validate_optional:
             else:
                 add(f"lakeflow:{obj}","lakeflow","SKIP",False,"table exists","Run the DAB Lakeflow pipeline to validate this optional managed path.")
         except Exception as e:
-            add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",str(e))
+            add(f"lakeflow:{obj}","lakeflow","FAIL","ERROR",">0",type(e).__name__)
 else:
     add("managed_lakeflow", "lakeflow", "SKIP", "manual pipeline", "requested")
 

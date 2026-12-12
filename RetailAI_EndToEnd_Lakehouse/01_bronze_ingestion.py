@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 01 · Bronze Ingestion — Free Edition E2E v4.0
-# MAGIC Initializes a fixed historical snapshot on a clean catalog, adopts a complete existing snapshot, and incrementally loads one deterministic order batch per UTC business date.
+# MAGIC Initializes a fixed historical snapshot on a clean catalog, adopts a complete existing snapshot, and incrementally loads one deterministic order batch per UTC business date. Bootstrap recovery requires an unambiguous receipt and no evidence of later ingestion.
 # MAGIC 
 # MAGIC The generator enforces stronger realism: age-aware order states, coherent payment state, cancelled orders are never shipped, every `Returned` order has an approved purchased-product return, inventory begins with opening stock and cannot become physically negative, refunds are capped to purchased net value, and verified reviews are tied to completed/returned purchases.
 
@@ -450,8 +450,35 @@ def initialize_snapshot():
 
 # DBTITLE 1,Historical Snapshot and Existing Catalog Adoption
 BASELINE_ROWS = 326_308
-snapshot = spark.sql(f"SELECT status FROM {MANIFEST} WHERE batch_id = :batch_id",
-                     args={"batch_id": SNAPSHOT}).first()
+snapshot_rows = spark.sql(f"""
+    SELECT business_date, status, expected_rows, bronze_completed_at, curated_completed_at
+    FROM {MANIFEST} WHERE batch_id = :batch_id LIMIT 2
+""", args={"batch_id": SNAPSHOT}).collect()
+if len(snapshot_rows) > 1:
+    raise RuntimeError("Ambiguous historical Bronze bootstrap receipt")
+snapshot = snapshot_rows[0] if snapshot_rows else None
+if snapshot is not None and (
+    snapshot.business_date != BASE
+    or snapshot.status not in ("STARTED", "BRONZE_WRITTEN", "TRANSFORMED", "CURATED")
+    or (snapshot.status == "STARTED" and (
+        snapshot.expected_rows != BASELINE_ROWS or snapshot.bronze_completed_at is not None
+        or snapshot.curated_completed_at is not None
+    ))
+):
+    raise RuntimeError("Invalid historical Bronze bootstrap receipt")
+
+# A missing or restarted bootstrap receipt cannot authorize overwriting data
+# after another ingestion has been admitted or history has been certified.
+if snapshot is None or snapshot.status == "STARTED":
+    later_receipt = spark.sql(f"""
+        SELECT 1 FROM {MANIFEST}
+        WHERE batch_id RLIKE '^(daily_|expanded_v1_)'
+            OR batch_id = 'history_certified_v2'
+        LIMIT 1
+    """).first()
+    if later_receipt is not None:
+        raise RuntimeError("The historical Bronze bootstrap conflicts with later ingestion receipts")
+
 existing = {row.tableName for row in spark.sql(f"SHOW TABLES IN {BRONZE}").collect()}
 if snapshot is None:
     present = BASELINE_TABLES & existing
@@ -728,13 +755,30 @@ for entry in remaining:
     merge_batch_rows(order_rows, "orders", "order_id", entry.batch_id)
     merge_batch_rows(item_rows, "order_items", "item_id", entry.batch_id)
     merge_batch_rows(payment_rows, "payments", "payment_id", entry.batch_id)
+    # Counts alone do not certify the deterministic key range or its links.
+    suffix = f"D{date_key}[0-9]{{3}}$"
     counts = spark.sql(f"""
-    SELECT COUNT(*) AS n FROM {BRONZE}.orders WHERE _batch_id = :batch
-    UNION ALL SELECT COUNT(*) FROM {BRONZE}.order_items WHERE _batch_id = :batch
-    UNION ALL SELECT COUNT(*) FROM {BRONZE}.payments WHERE _batch_id = :batch
-    """, args={"batch": entry.batch_id}).collect()
-    if [row.n for row in counts] != [ORDERS_PER_BATCH] * 3:
-        raise RuntimeError(f"Unexpected Bronze row counts for {entry.batch_id}")
+    SELECT COUNT(*) AS n, COUNT(DISTINCT order_id) AS distinct_keys,
+           COUNT_IF(NOT COALESCE(order_id RLIKE :order_pattern AND
+             TRY_CAST(substr(order_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (TRY_CAST(order_date AS DATE) <=> :business_date)) AS invalid
+    FROM {BRONZE}.orders WHERE _batch_id = :batch
+    UNION ALL SELECT COUNT(*), COUNT(DISTINCT item_id),
+           COUNT_IF(NOT COALESCE(item_id RLIKE :item_pattern AND
+             TRY_CAST(substr(item_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (order_id <=> concat('ORD', substr(item_id, 4))))
+    FROM {BRONZE}.order_items WHERE _batch_id = :batch
+    UNION ALL SELECT COUNT(*), COUNT(DISTINCT payment_id),
+           COUNT_IF(NOT COALESCE(payment_id RLIKE :payment_pattern AND
+             TRY_CAST(substr(payment_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (order_id <=> concat('ORD', substr(payment_id, 4)))
+             OR NOT (TRY_CAST(payment_date AS DATE) <=> :business_date))
+    FROM {BRONZE}.payments WHERE _batch_id = :batch
+    """, args={"batch": entry.batch_id, "business_date": day, "expected": ORDERS_PER_BATCH,
+               "order_pattern": f"^ORD{suffix}", "item_pattern": f"^ITM{suffix}",
+               "payment_pattern": f"^PAY{suffix}"}).collect()
+    if [(row.n, row.distinct_keys, row.invalid) for row in counts] != [(ORDERS_PER_BATCH, ORDERS_PER_BATCH, 0)] * 3:
+        raise RuntimeError(f"Unexpected Bronze count or business key for {entry.batch_id}")
     finish_bronze(entry.batch_id)
 
 # COMMAND ----------

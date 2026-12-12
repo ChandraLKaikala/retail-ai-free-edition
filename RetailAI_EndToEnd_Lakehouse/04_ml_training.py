@@ -29,6 +29,7 @@ from sklearn.metrics import average_precision_score, balanced_accuracy_score, br
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
+from retail_publication import read_publication
 
 dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0])
 CAT = dbutils.widgets.get("catalog")
@@ -55,12 +56,13 @@ TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":samp
                 "transformation_version":"curated-coverage-v2","features":CHURN_FEAT,"split":"signed-hash-cohorts-v1",
                 "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
                 "anomaly_contamination":.05}
+
+
 def published_input():
-    row = spark.sql(f"""SELECT status,published_version,publication_id
-      FROM {OPS}.curation_publication WHERE dataset_group='retail_silver_gold'""").first()
-    if row is None or row.status!="PUBLISHED":
+    publication = read_publication(spark, f"{OPS}.curation_publication")
+    if publication is None or publication.status != "PUBLISHED":
         raise RuntimeError("Feature inputs have no completed curation publication")
-    return row.published_version,row.publication_id
+    return publication.published_version, publication.publication_id
 
 curation_version,publication_id = published_input()
 TRAIN_CONFIG["transformation_version"] = curation_version
@@ -220,11 +222,16 @@ def verified_version(name, uri, example):
     if len(matches)>=2 and not usable:
         raise RuntimeError(f"{name} exceeded the two registration attempts for this run")
     version = usable[-1] if usable else mlflow.register_model(uri,full_name,await_registration_for=0)
+    registry_version = str(version.version)
+    if version.name != full_name or not re.fullmatch(r"[1-9][0-9]*", registry_version):
+        raise RuntimeError("Registry returned an unexpected registration identity")
     for _ in range(12):
         if version.status!="PENDING_REGISTRATION":
             break
         time.sleep(5)
-        version = registry.get_model_version(full_name,version.version)
+        version = registry.get_model_version(full_name, registry_version)
+        if version.name != full_name or str(version.version) != registry_version:
+            raise RuntimeError("Registry polling returned an unexpected version identity")
     if version.status != "READY" or version.run_id != run_id:
         raise RuntimeError(f"{name} v{version.version} status {version.status}: verified run required")
     model_uri = f"models:/{full_name}/{version.version}"
@@ -388,8 +395,16 @@ def verified_week_payload(row):
     """A release week must identify exactly one immutable receipt."""
     if row is None or row.copies != 1 or not isinstance(row.payload, str):
         raise RuntimeError("Missing or ambiguous weekly release receipt")
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate weekly release JSON key")
+            result[key] = value
+        return result
+
     try:
-        payload = json.loads(row.payload)
+        payload = json.loads(row.payload, object_pairs_hook=unique_keys)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("Malformed weekly release receipt") from exc
     if not isinstance(payload, dict) or not payload:
@@ -494,7 +509,11 @@ def reconcile_stage():
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
-      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR NOT (model_run_id <=> :modelrun)
+      NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END) OR
+      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw)
+      OR abs(anomaly_score_raw) = CAST('Infinity' AS DOUBLE)
+      OR NOT (is_anomaly <=> CASE WHEN anomaly_score_raw > 0 THEN 1 ELSE 0 END)
+      OR NOT (model_run_id <=> :modelrun)
       OR NOT (model_version <=> :churn_version) OR NOT (segmentation_version <=> :segment_version)
       OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
       OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
