@@ -24,6 +24,7 @@ from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
 from retail_agent_contract import EVALUATION_CASES, evaluation_identity, fresh, verified_evaluation_rows
 from retail_quality_policy import required_business_date_queries
+from retail_demand_forecast import verified_forecast_product_version
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW=datetime.now(timezone.utc).replace(tzinfo=None); checks=[]
@@ -68,13 +69,27 @@ queries=[
 ("forecast_negative_units",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE predicted_units IS NULL OR predicted_units < 0",0),
 ("forecast_empty",f"SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM {CAT}.retail_ml.demand_forecast",0),
 ("forecast_duplicate_products",f"SELECT COUNT(*)-COUNT(DISTINCT product_id) FROM {CAT}.retail_ml.demand_forecast",0),
-("forecast_missing_products",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_products p LEFT ANTI JOIN {CAT}.retail_ml.demand_forecast f ON p.product_id=f.product_id",0),
-("forecast_unexpected_products",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast f LEFT ANTI JOIN {CAT}.retail_silver.dim_products p ON p.product_id=f.product_id",0),
-("forecast_invalid_evaluation",f"SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE forecast_period IS NULL OR forecast_period <> 'next_30d' OR backtest_days IS NULL OR backtest_days <> 21 OR holdout_days IS NULL OR holdout_days <> 7 OR backtest_mae IS NULL OR isnan(backtest_mae) OR backtest_mae < 0 OR backtest_mae >= double('Infinity') OR forecast_method IS NULL OR forecast_method NOT IN ('8_week_mean','8_week_weekday_mean','last_week_repeat')",0)]
+("forecast_invalid_evaluation",f"""SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE forecast_period IS NULL OR forecast_period <> 'next_30d' OR backtest_days IS NULL OR backtest_days <> 21 OR holdout_days IS NULL OR holdout_days <> 7 OR NOT (forecast_days <=> 30)
+ OR forecast_origin IS NULL OR forecast_origin > current_date() OR NOT (forecast_start <=> date_add(forecast_origin,1))
+ OR NOT (forecast_end <=> date_add(forecast_origin,30)) OR NOT (source_start <=> date_sub(forecast_origin,83))
+ OR backtest_mae IS NULL OR isnan(backtest_mae) OR backtest_mae < 0 OR backtest_mae >= double('Infinity') OR forecast_method IS NULL OR forecast_method NOT IN ('8_week_mean','8_week_weekday_mean','last_week_repeat')""",0)]
 for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)
     except Exception as e: add(name,"core","FAIL","ERROR",exp,type(e).__name__)
+
+try:
+    products_version = verified_forecast_product_version(spark, CAT)
+    forecast_products = f"(SELECT product_id FROM {CAT}.retail_silver.dim_products VERSION AS OF {products_version})"
+    product_checks = (
+        ("forecast_missing_products", f"{forecast_products} p", f"{CAT}.retail_ml.demand_forecast f"),
+        ("forecast_unexpected_products", f"{CAT}.retail_ml.demand_forecast f", f"{forecast_products} p"),
+    )
+    for name, left, right in product_checks:
+        unmatched = scalar(f"SELECT COUNT(*) FROM {left} LEFT ANTI JOIN {right} ON p.product_id=f.product_id")
+        add(name, "core", "PASS" if unmatched == 0 else "FAIL", unmatched, 0)
+except Exception as error:
+    add("forecast_curation_lineage", "core", "FAIL", "ERROR", "verified committed forecast inputs", type(error).__name__)
 
 # COMMAND ----------
 
