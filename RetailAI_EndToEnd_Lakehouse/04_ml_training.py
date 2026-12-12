@@ -388,8 +388,16 @@ def verified_week_payload(row):
     """A release week must identify exactly one immutable receipt."""
     if row is None or row.copies != 1 or not isinstance(row.payload, str):
         raise RuntimeError("Missing or ambiguous weekly release receipt")
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate weekly release JSON key")
+            result[key] = value
+        return result
+
     try:
-        payload = json.loads(row.payload)
+        payload = json.loads(row.payload, object_pairs_hook=unique_keys)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("Malformed weekly release receipt") from exc
     if not isinstance(payload, dict) or not payload:

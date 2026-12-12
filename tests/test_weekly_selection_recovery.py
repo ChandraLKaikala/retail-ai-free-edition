@@ -29,3 +29,15 @@ def test_invalid_current_receipt_uses_only_a_validated_prior_release():
         choose(current,None)
     with pytest.raises(RuntimeError,match="Malformed"):
         choose(current,SimpleNamespace(copies=1,payload='{}'))
+
+
+@pytest.mark.parametrize("payload", [
+    '{"id":"original","id":"replaced"}',
+    '{"model":{"run_id":"original","run_id":"replaced"}}',
+])
+def test_duplicate_keys_cannot_select_a_weekly_model_release(payload):
+    current = SimpleNamespace(copies=1, payload=payload)
+    prior = SimpleNamespace(copies=1, payload='{"id":"prior"}')
+    assert choose(current, prior) == ({"id": "prior"}, {"id": "prior"}, "RuntimeError")
+    with pytest.raises(RuntimeError, match="Malformed"):
+        choose(current, None)
