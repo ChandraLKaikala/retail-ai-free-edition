@@ -6,3 +6,11 @@
 4. Explain the release paths. [Bundle deployment](DATABRICKS_CI_CD.md) updates the existing job and pipeline without running either. The App is an explicit opt-in. Use the existing dashboard definition for a separate import/publish flow with the approved warehouse and viewer grants. A suggested Genie definition needs independent space setup and validation.
 
 The project uses synthetic transactions and model outcomes. Deployment, execution, App activation, dashboard publishing, and matured model outcomes have separate evidence.
+
+### Curated dashboard availability
+
+The customer and quality datasets in Retail Gold Explorer require one unique,
+complete `PUBLISHED` curation marker. They show no curated rows during an
+uncommitted refresh or when the marker is ambiguous. The streaming and model
+datasets have independent refresh paths. This applies within each dashboard
+query. Separate dashboard queries can run on opposite sides of a release.
