@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 01 · Bronze Ingestion — Free Edition E2E v4.0
-# MAGIC Initializes a fixed historical snapshot on a clean catalog, adopts a complete existing snapshot, and incrementally loads one deterministic order batch per UTC business date.
+# MAGIC Initializes a fixed historical snapshot on a clean catalog, adopts a complete existing snapshot, and incrementally loads one deterministic order batch per UTC business date. Bootstrap recovery requires an unambiguous receipt and no evidence of later ingestion.
 # MAGIC 
 # MAGIC The generator enforces stronger realism: age-aware order states, coherent payment state, cancelled orders are never shipped, every `Returned` order has an approved purchased-product return, inventory begins with opening stock and cannot become physically negative, refunds are capped to purchased net value, and verified reviews are tied to completed/returned purchases.
 
@@ -450,8 +450,35 @@ def initialize_snapshot():
 
 # DBTITLE 1,Historical Snapshot and Existing Catalog Adoption
 BASELINE_ROWS = 326_308
-snapshot = spark.sql(f"SELECT status FROM {MANIFEST} WHERE batch_id = :batch_id",
-                     args={"batch_id": SNAPSHOT}).first()
+snapshot_rows = spark.sql(f"""
+    SELECT business_date, status, expected_rows, bronze_completed_at, curated_completed_at
+    FROM {MANIFEST} WHERE batch_id = :batch_id LIMIT 2
+""", args={"batch_id": SNAPSHOT}).collect()
+if len(snapshot_rows) > 1:
+    raise RuntimeError("Ambiguous historical Bronze bootstrap receipt")
+snapshot = snapshot_rows[0] if snapshot_rows else None
+if snapshot is not None and (
+    snapshot.business_date != BASE
+    or snapshot.status not in ("STARTED", "BRONZE_WRITTEN", "TRANSFORMED", "CURATED")
+    or (snapshot.status == "STARTED" and (
+        snapshot.expected_rows != BASELINE_ROWS or snapshot.bronze_completed_at is not None
+        or snapshot.curated_completed_at is not None
+    ))
+):
+    raise RuntimeError("Invalid historical Bronze bootstrap receipt")
+
+# A missing or restarted bootstrap receipt cannot authorize overwriting data
+# after another ingestion has been admitted or history has been certified.
+if snapshot is None or snapshot.status == "STARTED":
+    later_receipt = spark.sql(f"""
+        SELECT 1 FROM {MANIFEST}
+        WHERE batch_id RLIKE '^(daily_|expanded_v1_)'
+            OR batch_id = 'history_certified_v2'
+        LIMIT 1
+    """).first()
+    if later_receipt is not None:
+        raise RuntimeError("The historical Bronze bootstrap conflicts with later ingestion receipts")
+
 existing = {row.tableName for row in spark.sql(f"SHOW TABLES IN {BRONZE}").collect()}
 if snapshot is None:
     present = BASELINE_TABLES & existing
