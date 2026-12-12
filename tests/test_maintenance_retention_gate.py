@@ -1,63 +1,94 @@
-"""Offline exercise of Retail maintenance decisions."""
+"""Exercise Retail maintenance as a read-only decision fixture."""
 import ast
 from pathlib import Path
+import re
 from types import SimpleNamespace
 
+import pytest
+
+
 SOURCE = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/09_maintenance.py"
+STREAM = "workspace.retail_gold.live_sales_minute"
+CORE = "workspace.retail_ml.churn_predictions"
+ORIGINAL = "01234567-89ab-cdef-0123-456789abcdef"
+REPLACEMENT = "11234567-89ab-cdef-0123-456789abcdef"
 
-def exercise(mode="weekly", verified=False, streaming=False, eligible=True, files=8, size=1024):
+
+def detail(**changes):
+    return SimpleNamespace(**({"format": "delta", "id": ORIGINAL, "numFiles": 8,
+                               "sizeInBytes": 1024} | changes))
+
+
+def fixture(details=(), stream_checks=()):
     calls = []
-    def sql(statement):
-        calls.append(statement)
-        return SimpleNamespace(collect=lambda: [])
-    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == "maintain_table")
-    scope = {"spark": SimpleNamespace(sql=sql)}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "<maintenance>", "exec"), scope)
-    table = "workspace.retail_gold.live_sales_minute" if streaming else "workspace.retail_ml.churn_predictions"
-    actions = scope["maintain_table"](table, SimpleNamespace(numFiles=files, sizeInBytes=size),
-                                      mode, "workspace.retail_gold.live_sales_minute", eligible, verified)
-    return actions, calls
-
-def test_default_does_not_delete_old_versions():
-    actions, calls = exercise()
-    assert actions == ["OPTIMIZE"]
-    assert all("VACUUM" not in statement for statement in calls)
-
-def test_explicit_retention_and_stream_recovery_both_required():
-    assert exercise(verified=True, streaming=True, eligible=False) == ([], [])
-    actions, calls = exercise(verified=True, streaming=True, eligible=True)
-    assert actions == ["OPTIMIZE", "VACUUM"]
-    assert calls[-1].endswith("RETAIN 168 HOURS")
-
-def test_inspection_has_no_mutations_and_zero_files_does_not_divide():
-    assert exercise(mode="inspect", verified=True) == ([], [])
-    assert exercise(files=0) == ([], [])
-
-
-def test_streaming_metadata_unavailability_does_not_block_other_tables():
-    from types import SimpleNamespace
-
-    import pytest
-
-    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    node = next(node for node in tree.body if getattr(node, "name", "") == "describe_maintenance_table")
-    streaming = "workspace.retail_gold.live_sales_minute"
-    unrelated = "workspace.retail_ml.churn_predictions"
-    calls = []
+    descriptions = iter(details)
+    health = iter(stream_checks)
 
     def sql(query):
         calls.append(query)
-        if query.endswith(streaming):
-            raise RuntimeError("Missing streaming table")
-        return SimpleNamespace(first=lambda: SimpleNamespace(format="delta"))
+        if query.startswith("DESCRIBE DETAIL"):
+            item = next(descriptions)
+            if isinstance(item, Exception):
+                raise item
+            return SimpleNamespace(first=lambda: item)
+        return SimpleNamespace(collect=lambda: [])
 
-    scope = {"spark": SimpleNamespace(sql=sql)}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "<maintenance-detail>", "exec"), scope)
-    describe = scope["describe_maintenance_table"]
-    assert describe(streaming, "weekly", streaming, False) is None
-    assert not calls
-    assert describe(streaming, "inspect", streaming, False) is None
-    assert describe(unrelated, "weekly", streaming, False).format == "delta"
-    with pytest.raises(RuntimeError, match="Missing streaming table"):
-        describe(streaming, "weekly", unrelated, True)
+    nodes = [node for node in ast.parse(SOURCE.read_text()).body
+             if isinstance(node, ast.FunctionDef) and node.name != "streaming_recovery_eligible"]
+    scope = {"spark": SimpleNamespace(sql=sql), "re": re,
+             "streaming_recovery_eligible": lambda: next(health)}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), scope)
+    return SimpleNamespace(**scope, calls=calls)
+
+
+def test_default_does_not_delete_old_versions():
+    test = fixture([detail()])
+    assert test.maintain_table(CORE, detail(), "weekly", STREAM, True, False) == ["OPTIMIZE"]
+    assert test.calls == [f"DESCRIBE DETAIL {CORE}", f"OPTIMIZE {CORE}"]
+
+
+def test_explicit_retention_and_fresh_stream_recovery_both_required():
+    test = fixture()
+    assert test.maintain_table(STREAM, detail(), "weekly", STREAM, False, True) == []
+    assert test.calls == []
+    test = fixture([detail(), detail()], [True, True])
+    assert test.maintain_table(STREAM, detail(), "weekly", STREAM, True, True) == ["OPTIMIZE", "VACUUM"]
+    assert test.calls[-1] == f"VACUUM {STREAM} RETAIN 168 HOURS"
+    test = fixture([detail()], [True, False])
+    assert test.maintain_table(STREAM, detail(), "weekly", STREAM, True, True) == ["OPTIMIZE"]
+    assert test.calls[-1] == f"OPTIMIZE {STREAM}"
+
+
+def test_inspection_has_no_mutations_and_zero_files_does_not_divide():
+    test = fixture()
+    assert test.maintain_table(CORE, detail(), "inspect", STREAM, True, True) == []
+    assert test.maintain_table(CORE, detail(numFiles=0, sizeInBytes=0), "weekly", STREAM, True, False) == []
+    assert test.calls == []
+
+
+def test_streaming_metadata_unavailability_does_not_block_other_tables():
+    test = fixture([RuntimeError("Missing streaming table"), detail(), RuntimeError("Missing core table")])
+    assert test.describe_maintenance_table(STREAM, "weekly", STREAM, False) is None
+    assert not test.calls
+    assert test.describe_maintenance_table(STREAM, "inspect", STREAM, False) is None
+    assert test.describe_maintenance_table(CORE, "weekly", STREAM, False).format == "delta"
+    with pytest.raises(RuntimeError, match="Missing core table"):
+        test.describe_maintenance_table(CORE, "inspect", STREAM, False)
+
+
+@pytest.mark.parametrize("change", [
+    {"id": None}, {"id": "other"}, {"numFiles": True}, {"sizeInBytes": -5},
+    {"numFiles": -1}, {"numFiles": 0}, {"sizeInBytes": 0},
+])
+def test_inconsistent_delta_details_fail_before_mutation(change):
+    test = fixture([detail(), detail(**change)])
+    with pytest.raises(RuntimeError):
+        test.preflight_tables([CORE, "workspace.retail_bronze.orders"], "weekly", STREAM, True)
+    assert all(query.startswith("DESCRIBE DETAIL") for query in test.calls)
+
+
+def test_physical_replacement_before_vacuum_does_not_touch_replacement():
+    test = fixture([detail(), detail(id=REPLACEMENT)])
+    with pytest.raises(RuntimeError, match="Physical Delta table changed"):
+        test.maintain_table(CORE, detail(), "weekly", STREAM, True, True)
+    assert test.calls == [f"DESCRIBE DETAIL {CORE}", f"OPTIMIZE {CORE}", f"DESCRIBE DETAIL {CORE}"]
