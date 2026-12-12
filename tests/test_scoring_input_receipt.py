@@ -32,3 +32,48 @@ def test_nullable_additions_and_projection_use_the_pinned_scoring_inputs():
                              ("scoring_customers_version",'source_versions["dim_customers"]')]:
         assert f'.withColumn("{name}", F.lit({expression})' in SOURCE
         assert re.search(fr'"{name}":"(?:BIGINT|STRING)"',SOURCE)
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        ({}, 0),
+        ({"anomaly_score_raw": 100.0}, 0),
+        ({"anomaly_score_raw": float("inf")}, 1),
+        ({"anomaly_score_raw": float("-inf")}, 1),
+        ({"anomaly_score_raw": None}, 1),
+        ({"churn_predicted": 2}, 1),
+        ({"churn_predicted": None}, 1),
+        ({"churn_probability": .49, "churn_predicted": 1}, 1),
+        ({"churn_probability": .5, "churn_predicted": 1}, 0),
+        ({"anomaly_score_raw": -0.1, "is_anomaly": 0}, 0),
+        ({"anomaly_score_raw": 0, "is_anomaly": 0}, 0),
+        ({"anomaly_score_raw": 0.1, "is_anomaly": 0}, 1),
+        ({"is_anomaly": None}, 1),
+        ({"is_anomaly": 2}, 1),
+    ],
+)
+def test_staged_predictions_require_valid_model_outputs(change, expected):
+    import math
+
+    checks = SOURCE.split("count(DISTINCT customer_id) unique_ids,", 1)[1].split(") bad", 1)[0]
+    checks = checks.split("count_if(", 1)[1]
+    checks = checks.replace("<=>", "IS").replace("CAST('Infinity' AS DOUBLE)", "float_infinity()")
+    fields = {
+        **RECEIPT,
+        "tenure_days": None,
+        "scoring_run_id": "score",
+        "segment_label": "Group",
+        "churn_probability": .75,
+        "churn_predicted": 1,
+        "anomaly_score_raw": .1,
+        "is_anomaly": 1,
+        **change,
+    }
+    values = ", ".join(f":row_{name} AS {name}" for name in fields)
+    args = {**PARAMS, "uses_tenure": False, "run": "score",
+            **{"row_" + k: v for k, v in fields.items()}}
+    with sqlite3.connect(":memory:") as conn:
+        conn.create_function("isnan", 1, lambda value: value is not None and math.isnan(value))
+        conn.create_function("float_infinity", 0, lambda: float("inf"))
+        assert conn.execute(f"SELECT {checks} FROM (SELECT {values})", args).fetchone() == (expected,)
