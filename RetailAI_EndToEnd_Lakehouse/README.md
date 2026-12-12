@@ -370,6 +370,8 @@ interface. Bundle file sync copies the JSON without updating the Genie space.
 
 ### Atomic scoring publication and recovery
 
+Training and scoring verify one consistent committed curation marker before and after pinning feature inputs. A duplicate or incomplete marker stops scoring before it can publish a generation.
+
 Pinned score readers validate the catalog identifier and require a nonnegative integer Delta version before creating temporary views. Invalid history fails closed; workspace validation is pending.
 
 The ML task materializes bounded prediction batches in `retail_ml.score_staging`. It checks unique customer keys, exact eligible population, probabilities, segment labels and model lineage. A single Delta overwrite of the existing `retail_ml.churn_predictions` is the publish operation. The table retains its UC identifier and grants. Segment, anomaly and summary projections read this table and expose the same `scoring_run_id`. The app groups churn, segments and anomalies in one statement. Notebook reports pin a Delta version before executing multiple queries.
