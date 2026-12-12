@@ -6,7 +6,7 @@ The metrics cards format numeric warehouse results as readable values, including
 
 ## Deploy and verify
 
-The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free` and deploys a snapshot to the existing app after an explicit dispatch on `main` or an automatic deployment on an opted-in push to `main`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
+The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free`. It deploys a snapshot to the existing app only when manually dispatched on `main` with `deploy_app=true`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
 
 Open the app and verify that its authenticated `/api/metrics` response includes populated metrics. The endpoint returns HTTP 503 when none of its queries returns usable data. If some queries fail, it returns the available data with an `unavailable` list, and the page names the affected metrics. Check the app logs and warehouse permissions if the response is unavailable. The dashboard’s churn metric classifies the current synthetic snapshot.
 
@@ -34,7 +34,7 @@ The score timestamp card flags data older than 48 hours. Invalid or future times
 
 The Data publication card shows the curation state, published version and timestamp. A transforming or verifying state means fresh curated metrics and answers are withheld. The App compares one complete published generation before and after the separate SQL reads. An overlapping publication cannot be presented as one set of current curated figures. Previously complete dashboard responses can be cached for 15 seconds with their original publication marker. This guard depends on writers using the publication protocol.
 
-SQL responses with truncated results, additional chunks, duplicate column names or inconsistent row widths are reported unavailable; partial data is not cached as a complete metric. The application does not request additional warehouse resources.
+SQL requests apply server-side limits of 1,000 rows and 2,000,000 bytes, with an independent local check on the encoded response. The app reports unavailable data when responses are truncated, paginated, or have inconsistent chunk counts, duplicate column names, or invalid row widths. It only caches complete metrics. The application does not request additional warehouse resources.
 
 The app validates the configured SQL warehouse ID before submitting any statement. If the setting is absent, it inspects at most two warehouse entries and accepts only exactly one with a valid identity; ambiguity or invalid metadata fails closed rather than selecting an arbitrary warehouse. This never creates a warehouse.
 
