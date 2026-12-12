@@ -150,6 +150,17 @@ class FreeEditionTests(unittest.TestCase):
         job["environments"][0]["spec"]["dependencies"] = ["scikit-learn==1.7.2"]
         check_compatibility({"resources": self.resources})
 
+    def test_only_current_pipeline_channel_is_accepted(self):
+        pipeline = self.resources["pipelines"]["gold"]
+        check_compatibility({"resources": self.resources})
+        pipeline["channel"] = "CURRENT"
+        check_compatibility({"resources": self.resources})
+        for channel in ("PREVIEW", "unknown", "", None, True):
+            with self.subTest(channel=channel):
+                pipeline["channel"] = channel
+                with self.assertRaisesRegex(SystemExit, "CURRENT runtime channel"):
+                    check_compatibility({"resources": self.resources})
+
     def test_continuous_pipeline_is_rejected(self):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
