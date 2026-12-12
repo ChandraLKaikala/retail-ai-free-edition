@@ -72,6 +72,8 @@ uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
   extensions/app/requirements.in --output-file extensions/app/requirements.txt
 ```
 
+Retail Silver casts both customer date fields to DATE explicitly. Malformed inputs become null and remain available to the appropriate data quality rules.
+
 ## Delta migration acceptance
 
 CI uses temporary generated Delta tables to verify a clean install, repeat

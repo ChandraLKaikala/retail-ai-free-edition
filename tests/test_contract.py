@@ -1604,3 +1604,31 @@ def test_weekly_release_receipt_requires_unique_valid_payload():
             check(row)
     assert "GROUP BY release_week ORDER BY release_week DESC LIMIT 2" in source
     assert source.count("verified_week_payload(row)") >= 2
+
+
+def test_customer_projection_uses_a_target_type_for_both_date_casts():
+    import sqlite3
+    import re
+
+    tree = ast.parse(read_notebook("02_silver_gold_pipeline.py"))
+    query_call = next(stmt.value for stmt in tree.body
+                      if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
+                      and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id == "publish"
+                      and isinstance(stmt.value.args[0], ast.Constant)
+                      and stmt.value.args[0].value == "retail_silver.dim_customers")
+    sql = eval(compile(ast.Expression(query_call.args[2]), "<customer projection>", "eval"),
+               {"CAT": "fixture", "affected": lambda _: "1=1"})
+    sql = re.sub(r"TRY_CAST\((\w+) AS DATE\)", r"date(\1)", sql)
+    sql = sql.replace("fixture.retail_bronze.customers", "customers").replace("current_date()", "current_date")
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("concat", -1, lambda *parts: "".join(parts))
+        db.execute("""CREATE TABLE customers AS SELECT
+            'sample' AS customer_id, 'Given' AS first_name, 'Family' AS last_name,
+            'fixture@example.com' AS email, '0000000' AS phone, 'bad' AS date_of_birth,
+            'VIP' AS customer_segment, '2026-02-01' AS registration_date,
+            'US' AS country, 'City' AS city, 'active' AS status,
+            1 AS loyalty_points, 'snapshot_v1' AS _batch_id, 'fixture' AS _run_id""")
+        db.row_factory = sqlite3.Row
+        result = db.execute(sql).fetchone()
+        assert result["date_of_birth"] is None
+        assert result["registration_date"] == "2026-02-01"
