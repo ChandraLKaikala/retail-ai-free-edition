@@ -116,6 +116,18 @@ class ScheduleStatusTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "requested job"):
                     recent_runs("42", self.now)
 
+    def test_full_history_at_the_tick_cannot_prove_the_trigger_was_missing(self):
+        manual = [fake_run(101, self.tick, trigger="ONE_TIME")]
+        self.assertEqual(summarize(self.schedule, manual, self.now, history_limit=1)["status"],
+                         "HISTORY_LIMIT_REACHED")
+
+    def test_nontyped_schedule_metadata_does_not_abort_the_status_report(self):
+        for change in ({"quartz_cron_expression": None}, {"timezone_id": None},
+                       {"timezone_id": "/invalid"}):
+            with self.subTest(change=change):
+                snapshot = summarize({**self.schedule, **change}, [], self.now)
+                self.assertEqual(snapshot["status"], "SCHEDULE_NOT_EVALUATED")
+
     def test_date_rollover_and_dst_in_schedule_timezone(self):
         schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}
         self.assertEqual(latest_daily_tick(schedule, datetime(2026, 3, 9, 5, 1, tzinfo=UTC)),

@@ -17,13 +17,17 @@ GRACE = timedelta(hours=2)
 
 
 def latest_daily_tick(schedule, now):
-    match = DAILY_CRON.fullmatch(schedule.get("quartz_cron_expression", ""))
+    expression = schedule.get("quartz_cron_expression")
+    timezone_id = schedule.get("timezone_id")
+    if not isinstance(expression, str) or not isinstance(timezone_id, str):
+        return None
+    match = DAILY_CRON.fullmatch(expression)
     if not match:
         return None
     try:
         clock = time(int(match[2]), int(match[1]))
-        zone = ZoneInfo(schedule["timezone_id"])
-    except (ValueError, KeyError, ZoneInfoNotFoundError):
+        zone = ZoneInfo(timezone_id)
+    except (ValueError, ZoneInfoNotFoundError):
         return None
 
     day = now.astimezone(zone).date()
@@ -120,7 +124,7 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
             status = "RUN_STATE_NOT_EVALUATED"
         return {"status": status, **snapshot}
 
-    if len(runs) >= history_limit and min(map(start_time, runs)) > tick:
+    if len(runs) >= history_limit and min(map(start_time, runs)) >= tick:
         return {"status": "HISTORY_LIMIT_REACHED", **snapshot}
     status = "AWAITING_SCHEDULED_RUN" if now - tick <= GRACE else "NO_SCHEDULED_RUN_OBSERVED"
     return {"status": status, **snapshot}
