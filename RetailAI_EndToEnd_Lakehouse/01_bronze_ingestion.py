@@ -728,13 +728,30 @@ for entry in remaining:
     merge_batch_rows(order_rows, "orders", "order_id", entry.batch_id)
     merge_batch_rows(item_rows, "order_items", "item_id", entry.batch_id)
     merge_batch_rows(payment_rows, "payments", "payment_id", entry.batch_id)
+    # Counts alone do not certify the deterministic key range or its links.
+    suffix = f"D{date_key}[0-9]{{3}}$"
     counts = spark.sql(f"""
-    SELECT COUNT(*) AS n FROM {BRONZE}.orders WHERE _batch_id = :batch
-    UNION ALL SELECT COUNT(*) FROM {BRONZE}.order_items WHERE _batch_id = :batch
-    UNION ALL SELECT COUNT(*) FROM {BRONZE}.payments WHERE _batch_id = :batch
-    """, args={"batch": entry.batch_id}).collect()
-    if [row.n for row in counts] != [ORDERS_PER_BATCH] * 3:
-        raise RuntimeError(f"Unexpected Bronze row counts for {entry.batch_id}")
+    SELECT COUNT(*) AS n, COUNT(DISTINCT order_id) AS distinct_keys,
+           COUNT_IF(NOT COALESCE(order_id RLIKE :order_pattern AND
+             TRY_CAST(substr(order_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (TRY_CAST(order_date AS DATE) <=> :business_date)) AS invalid
+    FROM {BRONZE}.orders WHERE _batch_id = :batch
+    UNION ALL SELECT COUNT(*), COUNT(DISTINCT item_id),
+           COUNT_IF(NOT COALESCE(item_id RLIKE :item_pattern AND
+             TRY_CAST(substr(item_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (order_id <=> concat('ORD', substr(item_id, 4))))
+    FROM {BRONZE}.order_items WHERE _batch_id = :batch
+    UNION ALL SELECT COUNT(*), COUNT(DISTINCT payment_id),
+           COUNT_IF(NOT COALESCE(payment_id RLIKE :payment_pattern AND
+             TRY_CAST(substr(payment_id, -3) AS INT) BETWEEN 1 AND :expected, FALSE)
+             OR NOT (order_id <=> concat('ORD', substr(payment_id, 4)))
+             OR NOT (TRY_CAST(payment_date AS DATE) <=> :business_date))
+    FROM {BRONZE}.payments WHERE _batch_id = :batch
+    """, args={"batch": entry.batch_id, "business_date": day, "expected": ORDERS_PER_BATCH,
+               "order_pattern": f"^ORD{suffix}", "item_pattern": f"^ITM{suffix}",
+               "payment_pattern": f"^PAY{suffix}"}).collect()
+    if [(row.n, row.distinct_keys, row.invalid) for row in counts] != [(ORDERS_PER_BATCH, ORDERS_PER_BATCH, 0)] * 3:
+        raise RuntimeError(f"Unexpected Bronze count or business key for {entry.batch_id}")
     finish_bronze(entry.batch_id)
 
 # COMMAND ----------

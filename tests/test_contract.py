@@ -893,7 +893,7 @@ def test_retail_manifest_stages_are_ordered_for_replay():
     silver = read_notebook("02_silver_gold_pipeline.py")
     assert 'BASE = date(2026, 9, 21)' in bronze
     assert all(step in bronze for step in ("'STARTED'", "'BRONZE_WRITTEN'", "WHEN NOT MATCHED THEN INSERT"))
-    assert bronze.index("if [row.n for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
+    assert bronze.index("if [(row.n, row.distinct_keys, row.invalid) for row in counts]") < bronze.index("finish_bronze(entry.batch_id)")
     assert "WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')" in silver
     quality = read_notebook("03_data_quality_checks.py")
     assert silver.index('publish("retail_gold.executive_kpi"') < silver.index("SET status = 'TRANSFORMED'")
