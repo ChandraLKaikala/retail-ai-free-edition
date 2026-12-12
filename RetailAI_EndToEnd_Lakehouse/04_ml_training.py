@@ -494,7 +494,11 @@ def reconcile_stage():
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
-      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw) OR NOT (model_run_id <=> :modelrun)
+      NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END) OR
+      anomaly_score_raw IS NULL OR isnan(anomaly_score_raw)
+      OR abs(anomaly_score_raw) = CAST('Infinity' AS DOUBLE)
+      OR NOT (is_anomaly <=> CASE WHEN anomaly_score_raw > 0 THEN 1 ELSE 0 END)
+      OR NOT (model_run_id <=> :modelrun)
       OR NOT (model_version <=> :churn_version) OR NOT (segmentation_version <=> :segment_version)
       OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
       OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
