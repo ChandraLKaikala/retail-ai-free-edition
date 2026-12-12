@@ -72,6 +72,8 @@ uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
   extensions/app/requirements.in --output-file extensions/app/requirements.txt
 ```
 
+Runtime validation stores exception types in the latest and historical check rows. Use the check name, run ID and task outcome for diagnosis before reviewing restricted provider diagnostics. Raw provider messages are excluded from these result tables.
+
 ## Delta migration acceptance
 
 CI uses temporary generated Delta tables to verify a clean install, repeat
