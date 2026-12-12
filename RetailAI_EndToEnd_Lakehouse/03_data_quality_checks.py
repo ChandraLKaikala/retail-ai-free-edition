@@ -41,7 +41,7 @@ from pyspark.sql import Row
 from retail_publication import publish_quality_candidate, quality_candidate
 from retail_quality_policy import (
     authorized_query, diagnostic_queries, evaluate_quality,
-    redacted_diagnostic_summary, reviewed_rules,
+    quality_rule_revision, redacted_diagnostic_summary, reviewed_rules,
 )
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -56,7 +56,7 @@ RESULT_SCHEMA = """
   result_id STRING, rule_id STRING, dataset STRING, field STRING, severity STRING,
   rule_type STRING, description STRING, total_records LONG, passed_records LONG,
   failed_records LONG, failure_pct DOUBLE, threshold DOUBLE, status STRING,
-  run_id STRING, evaluated_at TIMESTAMP
+  run_id STRING, evaluated_at TIMESTAMP, rule_revision STRING
 """
 spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results ({RESULT_SCHEMA}) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')")
 spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results_history ({RESULT_SCHEMA}) USING DELTA TBLPROPERTIES ('delta.enableDeletionVectors' = 'true', 'delta.logRetentionDuration' = 'interval 30 days')")
@@ -111,7 +111,7 @@ for r in rules:
         field=r.field, severity=r.severity, rule_type=r.rule_type, description=r.description,
         total_records=total, passed_records=total-failed if failed is not None else None, failed_records=failed,
         failure_pct=pct, threshold=threshold, status=status,
-        run_id=RUN_ID, evaluated_at=NOW
+        run_id=RUN_ID, evaluated_at=NOW, rule_revision=quality_rule_revision(r)
     ))
     
     # Track blocking failures
@@ -126,7 +126,7 @@ for r in rules:
 # Write results
 result_df = spark.createDataFrame(results, schema=RESULT_SCHEMA)
 result_df.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(f"{CAT}.retail_quality.quality_results")
-result_df.write.format("delta").mode("append").saveAsTable(f"{CAT}.retail_quality.quality_results_history")
+result_df.write.format("delta").mode("append").option("mergeSchema", "true").saveAsTable(f"{CAT}.retail_quality.quality_results_history")
 
 # Write failure samples
 if failure_samples:
