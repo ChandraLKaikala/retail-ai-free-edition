@@ -1,7 +1,10 @@
 """Offline execution of selected notebook contracts without a workspace."""
 import ast
-from pathlib import Path
+from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import Mock
+import runpy
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
 
@@ -11,7 +14,8 @@ def load_tools(spark):
              isinstance(node, ast.ClassDef) and node.name in ("SQLTool", "MetricTool", "QualityAgent")
              or isinstance(node, ast.Assign) and any(
                  isinstance(target, ast.Name) and target.id == "QUALITY_SUMMARY_QUERY" for target in node.targets)]
-    scope = {"CAT": "workspace", "spark": spark}
+    scope = {**runpy.run_path(str(ROOT / "retail_agent_contract.py")),
+             "CAT": "workspace", "spark": spark, "datetime": datetime, "timezone": timezone}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<agent-tools>", "exec"), scope)
     return scope
 
@@ -19,10 +23,11 @@ def test_sql_tool_executes_only_exact_reviewed_query():
     calls = []
     class Query:
         def limit(self, value):
-            assert value == 100
+            assert value == 101
             return self
         def collect(self):
-            return []
+            return [SimpleNamespace(asDict=lambda: dict(table_name="orders", result_status="PASS",
+                                                       rules=1, evaluation_run_id="run-A"))]
     def sql(query):
         calls.append(query)
         return Query()
@@ -37,14 +42,20 @@ def test_sql_tool_executes_only_exact_reviewed_query():
     assert calls == [approved]
 
 def test_missing_metric_is_not_a_zero():
-    spark = SimpleNamespace(sql=lambda _: SimpleNamespace(first=lambda: {"val": None}))
+    spark = Mock()
     scope = load_tools(spark)
     tool = scope["MetricTool"]()
-    assert tool.get("quality_score")["status"] == "ERROR"
-    spark.sql = lambda _: SimpleNamespace(first=lambda: None)
-    assert tool.get("quality_score")["status"] == "ERROR"
-    spark.sql = lambda _: SimpleNamespace(first=lambda: {"val": 0})
-    assert tool.get("quality_score") == {"status": "OK", "metric": "quality_score", "value": 0.0}
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    row = dict(val=0, total_rules=1, evaluated_at=now, evaluation_run_id="run-A", quality_gate_status="FAILED")
+    result = spark.sql.return_value.limit.return_value
+    for readings in ([], [row, row], [dict(row, val=None)], [dict(row, val=float("nan"))],
+                     [dict(row, val=float("inf"))], [dict(row, val=-1)], [dict(row, val=101)]):
+        result.collect.return_value = readings
+        assert tool.get("quality_score")["status"] == "UNAVAILABLE"
+    result.collect.return_value = [row]
+    assert tool.get("quality_score") == {"status": "OK", "metric": "quality_score", "value": 0.0,
+                                         "total_rules": 1, "gate": "FAILED", "run_id": "run-A"}
+
 
 def test_blocking_quality_attempt_persists_summary_before_publication():
     source = (ROOT / "03_data_quality_checks.py").read_text(encoding="utf-8")

@@ -7,6 +7,7 @@ import runpy
 
 NOTEBOOKS = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
 guides = runpy.run_path(str(NOTEBOOKS / "retail_knowledge_guides.py"))
+contract = runpy.run_path(str(NOTEBOOKS / "retail_agent_contract.py"))
 
 
 def load_knowledge():
@@ -19,15 +20,15 @@ def load_knowledge():
             isinstance(target, ast.Name) and target.id in names for target in node.targets
         ))
     ]
-    scope = {**guides, "re": re}
+    scope = {**guides, **contract, "re": re}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<retail-knowledge>", "exec"), scope)
     return scope
 
 
 def test_all_existing_knowledge_cases_return_the_reviewed_cited_source():
     scope = load_knowledge()
-    questions = [query for kind, query, expected in scope["TEST_CASES"] if kind == "knowledge"]
-    expectations = scope["KNOWLEDGE_EXPECTATIONS"]
+    expectations = {query: source for kind, query, _, _, source in contract["EVALUATION_CASES"] if kind == "knowledge"}
+    questions = list(expectations)
     route = scope["AgentOrchestrator"]().route
     answer = scope["KnowledgeAgent"]().handle
     verify = scope["verified_guide_response"]
