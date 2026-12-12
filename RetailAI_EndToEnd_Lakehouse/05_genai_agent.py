@@ -46,7 +46,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
     EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity, fresh,
-    fresh_report_date, metric_answer, numeric_metric,
+    fresh_report_date, metric_answer, numeric_metric, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
 from retail_knowledge_guides import render_guide, reviewed_guide, verified_guide_response
 dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
@@ -193,6 +193,18 @@ class RetrievalTool:
         return hits
 
 
+def grouped_sales_statements(table, date_column, amount_column):
+    return {
+        metric: f"""SELECT {date_column if column == 'order_date' else 'channel'} AS dimension,
+                    ROUND(SUM({amount_column}),2) AS val, MAX(MAX({date_column})) OVER () AS report_date
+            FROM {table}
+            WHERE {date_column} BETWEEN date_sub(current_date(),29) AND current_date()
+            GROUP BY {date_column if column == 'order_date' else 'channel'}
+            LIMIT {31 if column == 'order_date' else 21}"""
+        for metric, column in GROUPED_SALES.items()
+    }
+
+
 class MetricTool:
     METRICS = {
         "total_revenue": f"SELECT total_revenue AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
@@ -217,10 +229,27 @@ class MetricTool:
     }
 
     def get(self, metric):
-        if not isinstance(metric, str) or metric not in self.METRICS:
+        if isinstance(metric, str) and metric in GROUPED_SALES:
+            table = f"{CAT}.retail_gold.daily_sales_summary"
+            statement = grouped_sales_statements(table, "order_date", "total_revenue")[metric]
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            try:
+                observed = grouped_sales_evidence(spark.sql(statement).collect(), metric, now)
+            except Exception:
+                return {"status":"ERROR","message":"Retail grouped sales query failed."}
+            if observed is None:
+                return {"status":"UNAVAILABLE","message":"Grouped sales evidence is missing, stale or invalid."}
+            return {"status":"OK","value":observed}
+        if metric == "predicted_churn_rate":
+            metric_query = self.METRICS["high_churn_risk"].replace(
+                "sum(churn_predicted) AS val", "100.0 * try_divide(sum(churn_predicted), count(*)) AS val"
+            )
+        elif isinstance(metric, str) and metric in self.METRICS:
+            metric_query = self.METRICS[metric]
+        else:
             return {"status":"UNSUPPORTED","message":"Unknown Retail metric."}
         try:
-            rows = spark.sql(self.METRICS[metric]).limit(2).collect()
+            rows = spark.sql(metric_query).limit(2).collect()
             if len(rows) != 1:
                 return {"status":"UNAVAILABLE","message":"Metric evidence must contain one result."}
             row = rows[0]
@@ -232,7 +261,7 @@ class MetricTool:
                 not fresh_report_date(row["report_date"], now)
             ):
                 return {"status":"UNAVAILABLE","message":"Sales or customer evidence is stale."}
-            if metric in {"high_churn_risk", "anomaly_count"} and (
+            if metric in {"high_churn_risk", "predicted_churn_rate", "anomaly_count"} and (
                 row["rows"] < 1 or row["rows"] != row["entities"] or row["runs"] != 1 or row["invalid"]
                 or not fresh(row["oldest"], now) or not fresh(row["newest"], now)
             ):
@@ -336,7 +365,9 @@ class AnalyticsAgent:
         result = TOOLS["metric"].get(metric)
         if result["status"] != "OK":
             return result["status"], result["message"], {}
-        return "SUCCESS", metric_answer(metric, result["value"]), {metric: result["value"]}
+        value = result["value"]
+        response = grouped_sales_answer(metric, value) if metric in GROUPED_SALES else metric_answer(metric, value)
+        return "SUCCESS", response, {metric: value}
 
 
 class KnowledgeAgent:
@@ -490,6 +521,8 @@ def collect_reference_evidence():
         "cancelled_orders": f"SELECT COUNT_IF(order_status = 'Cancelled') FROM {CAT}.retail_silver.fact_orders",
         "active_customers": f"SELECT COUNT_IF(status='Active' AND is_current=true) FROM {CAT}.retail_silver.dim_customers",
         "high_churn_risk": "SELECT COUNT_IF(churn_probability >= .5) FROM pinned_churn_predictions",
+        "predicted_churn_rate": """SELECT 100.0 * try_divide(COUNT_IF(churn_probability >= .5), COUNT(*))
+            FROM pinned_churn_predictions""",
         "quality_score": f"""SELECT ROUND(try_divide(COUNT_IF(status='PASS') * 100.0, COUNT(*)),1)
             FROM {CAT}.retail_quality.quality_results""",
         "anomaly_count": "SELECT COUNT_IF(anomaly_score_raw > 0) FROM pinned_anomaly_scores",
@@ -497,6 +530,11 @@ def collect_reference_evidence():
             WHERE notebook <> '05_genai_agent'""",
     }
     reference = {name: numeric_metric(name, spark.sql(statement).first()[0]) for name, statement in queries.items()}
+    for metric, statement in grouped_sales_statements(
+            f"{CAT}.retail_silver.fact_orders", "order_date", "net_revenue").items():
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        rows = spark.sql(statement).collect()
+        reference[metric] = grouped_sales_evidence(rows, metric, now)
     totals = spark.sql(f"""SELECT COUNT_IF(status='PASS') AS passed, COUNT_IF(status='FAIL') AS failed,
         COUNT_IF(status='ERROR') AS errors
         FROM {CAT}.retail_quality.quality_results""").first()
@@ -518,7 +556,8 @@ def verified_response(case, result, reference):
         return False
     response = result["response"]
     if category == "analytics":
-        return response == metric_answer(subject, value)
+        expected = grouped_sales_answer(subject, value) if subject in GROUPED_SALES else metric_answer(subject, value)
+        return response == expected
     if category == "quality":
         counts = reference["rule_counts"]
         return (evidence.get("rule_counts") == counts and f"Pass rate: {value:.1f}%" in response

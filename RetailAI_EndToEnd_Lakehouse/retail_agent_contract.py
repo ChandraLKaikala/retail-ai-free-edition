@@ -12,16 +12,26 @@ ANALYTICS_LABELS = {
     "total_orders": "Recognized, non-cancelled orders",
     "cancelled_orders": "Cancelled orders",
     "active_customers": "Active customers",
+    "predicted_churn_rate": "Share of scored customers flagged at predicted churn risk (probability ≥50%)",
     "high_churn_risk": "Customers predicted at high churn risk (probability ≥50%)",
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 2
+EVALUATION_CONTRACT_VERSION = 3
 
 
 def analytics_intent(query):
     """Select a metric only when its scope matches the question."""
     q = " ".join(query.casefold().split())
+    grouped = {
+        "revenue_by_channel": r"(?:show |give me )?(?:net )?(?:revenue|sales) by channel",
+        "daily_sales_trend": r"(?:show |give me )?(?:the )?daily (?:net )?sales trends?",
+    }
+    for metric, pattern in grouped.items():
+        if re.fullmatch(pattern + r"[?.!]?", q):
+            return metric
+    if re.fullmatch(r"(?:what is |show )?(?:the )?predicted churn (?:rate|prevalence)[?.!]?", q):
+        return "predicted_churn_rate"
     if re.search(
         r"\b(?:by|per|top|rank(?:ed)?|best[- ]selling|trends?|daily|weekly|monthly|"
         r"today|yesterday|last|previous|this month|this year|between|from|since|"
@@ -77,16 +87,51 @@ def numeric_metric(metric, value):
         return None
     if not math.isfinite(number) or number < 0:
         return None
-    if metric == "quality_score" and number > 100:
+    if metric in {"quality_score", "predicted_churn_rate"} and number > 100:
         return None
-    if metric not in MONEY | {"quality_score"} and number != int(number):
+    if metric not in MONEY | {"quality_score", "predicted_churn_rate"} and number != int(number):
         return None
     return round(number, 2)
 
 
 def metric_answer(metric, value):
+    if metric == "predicted_churn_rate":
+        return f"{ANALYTICS_LABELS[metric]}: {value:.2f}%"
     rendered = f"${value:,.2f}" if metric in MONEY else f"{value:,.0f}"
     return f"{ANALYTICS_LABELS[metric]}: {rendered}"
+
+
+GROUPED_SALES = {"revenue_by_channel": "channel", "daily_sales_trend": "order_date"}
+
+
+def grouped_sales_evidence(rows, metric, now):
+    by_day = metric == "daily_sales_trend"
+    if not 1 <= len(rows) <= (30 if by_day else 20):
+        return None
+    observed = {}
+    for row in rows:
+        name, value, report_date = row["dimension"], row["val"], row["report_date"]
+        if not fresh_report_date(report_date, now):
+            return None
+        if by_day:
+            if type(name) is not date or not now.date() - timedelta(days=29) <= name <= now.date():
+                return None
+            name = name.isoformat()
+        elif not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9 _-]{1,40}", name):
+            return None
+        if name in observed or value is None or isinstance(value, (str, bool)):
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            return None
+        observed[name] = round(number, 2)
+    return dict(sorted(observed.items()))
+
+
+def grouped_sales_answer(metric, values):
+    dimension = "channel" if metric == "revenue_by_channel" else "day"
+    amounts = " | ".join(f"{key}: ${value:,.2f}" for key, value in values.items())
+    return f"Net sales by {dimension} for observed dates in the last 30 UTC days | {amounts}"
 
 
 def evaluation_identity(source_revision, run_id, *, allow_manual=False):
@@ -118,8 +163,9 @@ EVALUATION_CASES = (
     ('unsupported', 'What is the churn rate?', 'unsupported', 'UNSUPPORTED', None),
     ('analytics', 'How many orders were cancelled?', 'analytics', 'SUCCESS', 'cancelled_orders'),
     ('analytics', 'How many orders do we have?', 'analytics', 'SUCCESS', 'total_orders'),
-    ('unsupported', 'revenue by channel', 'unsupported', 'UNSUPPORTED', None),
-    ('unsupported', 'Give me daily sales trends', 'unsupported', 'UNSUPPORTED', None),
+    ('analytics', 'revenue by channel', 'analytics', 'SUCCESS', 'revenue_by_channel'),
+    ('analytics', 'Give me daily sales trends', 'analytics', 'SUCCESS', 'daily_sales_trend'),
+    ('analytics', 'What is the predicted churn rate?', 'analytics', 'SUCCESS', 'predicted_churn_rate'),
     ('unsupported', 'What was gross revenue?', 'unsupported', 'UNSUPPORTED', None),
     ('unsupported', 'What is total profit?', 'unsupported', 'UNSUPPORTED', None),
     ('clarification', 'Show revenue and order count', 'clarification', 'CLARIFICATION', None),
