@@ -1,6 +1,6 @@
 """Read the committed Spark text file-source checkpoint for maintenance."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import re
 from pathlib import PurePosixPath
@@ -68,20 +68,34 @@ def certified_checkpoint_end(commits, offsets):
     return committed[max(committed)]
 
 
-def verified_stream_attempt(attempts, generation):
+def receipt_time(value):
+    if not isinstance(value, datetime):
+        return None
+    # Spark returns a naive datetime for the notebook's UTC session.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def verified_stream_attempt(attempts, generation, *, now=None):
     """Certify one current, completed attempt for the inspected checkpoint."""
-    if not re.fullmatch(r"[0-9a-f]{32}", generation) or not attempts:
+    if (not isinstance(generation, str) or not re.fullmatch(r"[0-9a-f]{32}", generation)
+            or not 1 <= len(attempts) <= 2):
         return False
+    observation_time = receipt_time(now) if now is not None else datetime.now(timezone.utc)
     latest = attempts[0]
+    started = receipt_time(latest.started_at)
+    finished = receipt_time(latest.finished_at)
     if (latest.status != "SUCCEEDED" or latest.checkpoint_id != generation
             or not isinstance(latest.invocation_id, str)
             or not re.fullmatch(r"[0-9a-f]{32}", latest.invocation_id)
-            or not isinstance(latest.started_at, datetime) or not isinstance(latest.finished_at, datetime)
-            or latest.finished_at < latest.started_at
+            or started is None or finished is None or observation_time is None
+            or not started <= finished <= observation_time
+            or receipt_time(latest.attempt_at) != started
             or type(latest.rows_written) is not int or latest.rows_written < 0):
         return False
-    return (len(attempts) == 1 or
-            (isinstance(attempts[1].attempt_at, datetime) and latest.started_at > attempts[1].attempt_at))
+    if len(attempts) == 1:
+        return True
+    previous = receipt_time(attempts[1].attempt_at)
+    return previous is not None and previous < started and attempts[1].invocation_id != latest.invocation_id
 
 
 def processed_landing_files(committed_offset, log_names, read_log, *, expected_parent=None):
@@ -94,7 +108,7 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
             continue
         index = int(stem)
         target = compacted if name.endswith(".compact") else numeric
-        if index in target:
+        if stem != str(index) or index in target:
             raise ValueError("Ambiguous checkpoint source log identity.")
         target[index] = name
     last_compaction = max((offset for offset in compacted if offset <= committed_offset), default=-1)

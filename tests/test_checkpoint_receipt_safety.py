@@ -103,7 +103,7 @@ def test_current_stream_receipt_cannot_reuse_a_stale_or_ambiguous_attempt():
                   started_at=start, finished_at=start + timedelta(seconds=1),
                   attempt_at=start, rows_written=0)
     valid = SimpleNamespace(**fields)
-    older = SimpleNamespace(**{**fields, "attempt_at": start - timedelta(seconds=5)})
+    older = SimpleNamespace(**{**fields, "invocation_id": "c" * 32, "attempt_at": start - timedelta(seconds=5)})
     assert validate([valid], generation)
     assert validate([valid, older], generation)
     assert not validate([valid, valid], generation)
@@ -111,3 +111,31 @@ def test_current_stream_receipt_cannot_reuse_a_stale_or_ambiguous_attempt():
     for change in ({"status": "RUNNING"}, {"finished_at": None}, {"rows_written": -1},
                    {"finished_at": start - timedelta(seconds=1)}, {"invocation_id": "invalid"}):
         assert not validate([SimpleNamespace(**{**fields, **change}), older], generation)
+
+
+def test_execution_receipt_rejects_future_and_contradictory_timestamps():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    generation = "a" * 32
+    validate = POLICY["verified_stream_attempt"]
+    start = now - timedelta(seconds=10)
+    fields = dict(invocation_id="b" * 32, checkpoint_id=generation, status="SUCCEEDED",
+                  started_at=start.replace(tzinfo=None), finished_at=now,
+                  attempt_at=start, rows_written=1)
+    assert validate([SimpleNamespace(**fields)], generation, now=now)
+    for updates in (
+        {"finished_at": now + timedelta(microseconds=1)},
+        {"started_at": now + timedelta(seconds=1), "finished_at": now + timedelta(seconds=2)},
+        {"attempt_at": now}, {"attempt_at": None}, {"finished_at": "not a timestamp"},
+    ):
+        assert not validate([SimpleNamespace(**{**fields, **updates})], generation, now=now)
+    older_same_identity = SimpleNamespace(**{**fields, "attempt_at": start - timedelta(seconds=1)})
+    assert not validate([SimpleNamespace(**fields), older_same_identity], generation, now=now)
+
+
+def test_source_logs_reject_noncanonical_numeric_aliases():
+    for name in ("00", "00.compact"):
+        with pytest.raises(ValueError, match="Ambiguous"):
+            processed(0, [name], lambda _: "v1")
