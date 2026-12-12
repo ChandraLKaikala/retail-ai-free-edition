@@ -17,13 +17,17 @@ GRACE = timedelta(hours=2)
 
 
 def latest_daily_tick(schedule, now):
-    match = DAILY_CRON.fullmatch(schedule.get("quartz_cron_expression", ""))
+    expression = schedule.get("quartz_cron_expression")
+    timezone_id = schedule.get("timezone_id")
+    if not isinstance(expression, str) or not isinstance(timezone_id, str):
+        return None
+    match = DAILY_CRON.fullmatch(expression)
     if not match:
         return None
     try:
         clock = time(int(match[2]), int(match[1]))
-        zone = ZoneInfo(schedule["timezone_id"])
-    except (ValueError, KeyError, ZoneInfoNotFoundError):
+        zone = ZoneInfo(timezone_id)
+    except (ValueError, ZoneInfoNotFoundError):
         return None
 
     day = now.astimezone(zone).date()
@@ -102,16 +106,17 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         return {"status": "SCHEDULE_NOT_EVALUATED", **snapshot}
 
     snapshot["expected"] = tick
-    if scheduled and start_time(scheduled[0]) >= tick:
-        if len(scheduled) > 1 and start_time(scheduled[0]) == start_time(scheduled[1]):
+    expected_window = [run for run in scheduled if tick <= start_time(run) <= tick + GRACE]
+    if expected_window:
+        if len(expected_window) > 1 and start_time(expected_window[0]) == start_time(expected_window[1]):
             return {"status": "SCHEDULED_ORDER_AMBIGUOUS", **snapshot}
-        result = scheduled[0]["state"]
+        result = expected_window[0]["state"]
         if result.get("life_cycle_state") in ACTIVE_STATES:
             status = "IN_PROGRESS"
         elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS":
             status = (
                 "LATER_SCHEDULED_SUCCESS"
-                if failed and start_time(failed[0]) >= tick
+                if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
         elif result.get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}:
@@ -120,7 +125,10 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
             status = "RUN_STATE_NOT_EVALUATED"
         return {"status": status, **snapshot}
 
-    if len(runs) >= history_limit and min(map(start_time, runs)) > tick:
+    if scheduled and start_time(scheduled[0]) > tick + GRACE:
+        return {"status": "LATE_SCHEDULED_RUN_UNATTRIBUTED", **snapshot}
+
+    if len(runs) >= history_limit and min(map(start_time, runs)) >= tick:
         return {"status": "HISTORY_LIMIT_REACHED", **snapshot}
     status = "AWAITING_SCHEDULED_RUN" if now - tick <= GRACE else "NO_SCHEDULED_RUN_OBSERVED"
     return {"status": status, **snapshot}
