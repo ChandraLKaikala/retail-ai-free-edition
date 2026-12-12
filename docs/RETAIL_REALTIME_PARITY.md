@@ -10,8 +10,10 @@ The query finds orders with events in the selected window and compares all their
 AvailableNow execution evidence accepts only a completed, uniquely identified
 non-future attempt for the current checkpoint. Spark source-log filenames use
 canonical numeric names such as `0` and `9.compact`. Zero-padded aliases make
-maintenance evidence ambiguous. The stream writes its per-invocation monitoring
-summary before acknowledging success in the execution receipt. Finishing a failed
+maintenance evidence ambiguous. The notebook opens an attempt receipt after target setup, landing and source
+construction, just before it starts AvailableNow. Databricks job task history
+records startup failures before a receipt exists. The stream writes its
+per-invocation monitoring summary before acknowledging success in the execution receipt. Finishing a failed
 attempt tries to reconcile both records. A display error after finalization is
 reported separately. If an audit write cannot complete, preserve the checkpoint
 and compare the exact invocation across both tables before any repair.

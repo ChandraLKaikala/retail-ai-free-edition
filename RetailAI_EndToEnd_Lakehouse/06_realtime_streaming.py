@@ -108,10 +108,6 @@ executions_table = f"{CAT}.retail_monitoring.stream_executions"
 if "started_at" not in spark.table(executions_table).columns:
     spark.sql(f"ALTER TABLE {executions_table} ADD COLUMNS (started_at TIMESTAMP)")
 execution_identity = {"workflow": WORKFLOW_RUN_ID, "invocation": RUN_ID, "checkpoint": CHECKPOINT_ID}
-spark.sql(f"""
-INSERT INTO {executions_table} (workflow_run_id, invocation_id, checkpoint_id, status, started_at)
-VALUES (:workflow, :invocation, :checkpoint, 'RUNNING', current_timestamp())
-""", args=execution_identity)
 
 # COMMAND ----------
 
@@ -445,6 +441,13 @@ def process_microbatch(batch_df, batch_id):
 
 # COMMAND ----------
 
+def start_stream_receipt():
+    spark.sql(f"""
+        INSERT INTO {executions_table} (workflow_run_id, invocation_id, checkpoint_id, status, started_at)
+        VALUES (:workflow, :invocation, :checkpoint, 'RUNNING', current_timestamp())
+    """, args=execution_identity).collect()
+
+
 def run_available_now():
     query = (stream_events.writeStream.queryName(STREAM_NAME).foreachBatch(process_microbatch)
              .option("checkpointLocation", CHECKPOINT).trigger(availableNow=True).start())
@@ -513,6 +516,9 @@ def run_and_finalize():
     rows = 0
     finalizing = False
     try:
+        # Target setup, landing and source construction already completed.
+        # Include the insert in the guard in case its acknowledgement is lost.
+        start_stream_receipt()
         run_available_now()
         rows = collect_committed_stream_rows()
         write_stream_summary("SUCCEEDED", rows)
