@@ -33,7 +33,11 @@ class DeploymentPlanTests(unittest.TestCase):
             "plan": {
                 f"resources.{resource}": {
                     "action": "skip",
-                    "remote_state": {field: resource_id},
+                    "remote_state": {
+                        field: resource_id,
+                        **({"serverless": True, "continuous": False, "channel": "CURRENT"}
+                           if resource.startswith("pipelines.") else {}),
+                    },
                 }
                 for resource, (field, resource_id) in PROTECTED_RESOURCES.items()
             },
@@ -72,6 +76,43 @@ class DeploymentPlanTests(unittest.TestCase):
                 invalid["plan"]["resources.jobs.another_job"] = {"action": action}
                 with self.assertRaisesRegex(SystemExit, "Review required"):
                     check_plan(invalid)
+
+    def test_saved_plan_certifies_protected_pipeline_effective_settings(self):
+        pipeline = next(value for key, value in self.plan["plan"].items()
+                        if key.startswith("resources.pipelines."))
+        stable = {"serverless": True, "continuous": False, "channel": "CURRENT"}
+        pipeline["remote_state"].update(stable)
+        check_plan(self.plan)
+
+        for action in ("skip", "update"):
+            pipeline["action"] = action
+            for settings in (
+                {"channel": "PREVIEW"}, {"serverless": False},
+                {"continuous": True}, {"clusters": [{"label": "default"}]},
+            ):
+                with self.subTest(action=action, settings=settings):
+                    effective = {**stable, **settings}
+                    if action == "update":
+                        pipeline["remote_state"].update(stable)
+                        pipeline["new_state"] = {"value": effective}
+                    else:
+                        pipeline["remote_state"].update(effective)
+                    with self.assertRaisesRegex(SystemExit, "CURRENT runtime channel|triggered and serverless"):
+                        check_plan(self.plan)
+                    pipeline["remote_state"].update(stable)
+                    pipeline["remote_state"].pop("clusters", None)
+
+        pipeline["new_state"] = {"value": stable}
+        check_plan(self.plan)
+        for missing in (None, {"value": None}, {"value": {}}, {"value": []}):
+            with self.subTest(missing=missing):
+                pipeline["new_state"] = missing
+                with self.assertRaisesRegex(SystemExit, "pipeline settings|triggered and serverless"):
+                    check_plan(self.plan)
+        # An in-place update can correct an already-drifted remote channel.
+        pipeline["remote_state"]["channel"] = "PREVIEW"
+        pipeline["new_state"] = {"value": stable}
+        check_plan(self.plan)
 
     def test_additional_warehouse_creation_is_rejected(self):
         self.plan["plan"]["resources.warehouses.extra"] = {"action": "create"}

@@ -10,7 +10,7 @@ Deploying job and pipeline definitions does not trigger either resource.
 
 The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48472554122) validated and deployed the bundle and app using the `databricks-free` environment.
 
-The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle and in the live pipeline readback. A missing channel uses the Databricks CURRENT default.
+The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle, saved plan, and live pipeline readback. A missing channel uses the Databricks CURRENT default.
 
 ## One-time setup
 
