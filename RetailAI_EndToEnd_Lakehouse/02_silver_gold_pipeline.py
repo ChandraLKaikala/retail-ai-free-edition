@@ -32,7 +32,7 @@ _silver_start = datetime.now(timezone.utc).replace(tzinfo=None)
 NOW = _silver_start
 MANIFEST = f"{CAT}.retail_monitoring.ingestion_manifest"
 PUBLICATION = f"{CAT}.retail_monitoring.curation_publication"
-CURATION_VERSION = "retail-curation-v2"
+CURATION_VERSION = "retail-curation-v3"
 publication = read_publication(spark, PUBLICATION)
 revision_refresh = publication is None or publication.published_version != CURATION_VERSION
 # Fail before opening a publication rather than partially committing a large backlog.
@@ -59,7 +59,7 @@ incremental_silver = {
     "fact_returns": f"r._batch_id IN ({batch_sql})",
 }
 incremental_gold = {
-    "daily_sales_summary": "EXISTS (SELECT 1 FROM _changed_orders c WHERE c.order_date = f.order_date AND c.channel = f.channel)",
+    "daily_sales_summary": "EXISTS (SELECT 1 FROM _changed_orders c WHERE c.order_date <=> f.order_date AND c.channel <=> f.channel)",
     "customer_kpis": "EXISTS (SELECT 1 FROM _changed_orders k WHERE k.customer_id = c.customer_id)",
     "product_kpis": "EXISTS (SELECT 1 FROM _changed_products k WHERE k.product_id = p.product_id)",
     "store_performance": "EXISTS (SELECT 1 FROM _changed_orders k WHERE k.store_id = s.store_id)",
@@ -290,8 +290,8 @@ if has_daily_batch:
     MERGE INTO {CAT}.retail_gold.daily_sales_summary t USING (
         SELECT DISTINCT k.order_date, k.channel FROM _changed_orders k
         LEFT ANTI JOIN {CAT}.retail_silver.fact_orders f
-          ON f.order_date = k.order_date AND f.channel = k.channel
-    ) s ON t.order_date = s.order_date AND t.channel = s.channel
+          ON f.order_date <=> k.order_date AND f.channel <=> k.channel
+    ) s ON t.order_date <=> s.order_date AND t.channel <=> s.channel
     WHEN MATCHED THEN DELETE
     """)
 print("Published daily sales keys.")
