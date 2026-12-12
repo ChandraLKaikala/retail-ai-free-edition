@@ -54,7 +54,7 @@ EVENTS_PER_RUN = max(10, min(5000, int(dbutils.widgets.get("events_per_run"))))
 try:
     spark.sql(f"CREATE VOLUME IF NOT EXISTS {CAT}.retail_monitoring.{FILE_VOLUME} COMMENT 'Retail AI Free Edition landing files and streaming checkpoints'")
 except Exception as e:
-    raise RuntimeError(f"A writable Unity Catalog volume is required. Run 00_setup or create {CAT}.retail_monitoring.{FILE_VOLUME}. Details: {str(e)[:240]}")
+    raise RuntimeError(f"A writable Unity Catalog volume is required ({type(e).__name__}). Run 00_setup or check permission to create {CAT}.retail_monitoring.{FILE_VOLUME}.") from None
 dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
 dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
 WORKFLOW_RUN_ID = dbutils.widgets.get("stream_workflow_run_id").strip()

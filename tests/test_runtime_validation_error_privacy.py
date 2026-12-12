@@ -38,3 +38,20 @@ def test_persisted_validation_rows_exclude_provider_error_payloads():
         assert by_name[name]["status"] == "FAIL"
         assert by_name[name]["detail"] == "RuntimeError"
     assert "private-example" not in str(checks)
+
+
+def test_stream_volume_setup_failure_keeps_raw_provider_error_out_of_job_trace():
+    notebook = NOTEBOOK.with_name("06_realtime_streaming.py")
+    tree = ast.parse(notebook.read_text(encoding="utf-8"))
+    setup = next(node for node in tree.body if isinstance(node, ast.Try) and
+                 "CREATE VOLUME IF NOT EXISTS" in ast.unparse(node))
+    def fail(*args):
+        raise PermissionError("fixture credentials from a provider response")
+
+    scope = {"spark": SimpleNamespace(sql=fail), "CAT": "workspace",
+             "FILE_VOLUME": "retail_ai_files"}
+    import pytest
+    with pytest.raises(RuntimeError, match="PermissionError") as captured:
+        exec(compile(ast.Module(body=[setup], type_ignores=[]), str(notebook), "exec"), scope)
+    assert "fixture credentials" not in str(captured.value)
+    assert captured.value.__suppress_context__ is True
