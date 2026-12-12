@@ -285,6 +285,37 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Live job task entry point"):
                 check_job_entrypoints(observed, self.target, "jobs.example")
 
+    def test_notebook_parameters_are_checked_in_plan_and_live_settings(self):
+        self.target["tasks"][0]["notebook_task"]["base_parameters"] = {
+            "catalog": "workspace", "run_id": "{{job.run_id}}",
+        }
+        self.live["tasks"][0]["notebook_task"]["base_parameters"] = {
+            "run_id": "{{job.run_id}}", "catalog": "workspace",
+        }
+        for saved_plan in (False, True):
+            def check(observed):
+                if saved_plan:
+                    plan = {"plan": {"resources.jobs.example": {
+                        "action": "update", "new_state": {"value": observed},
+                    }}}
+                    config = {"resources": {"jobs": {"example": self.target}}}
+                    return check_saved_job_entrypoints(plan, config)
+                return check_job_entrypoints(observed, self.target, "jobs.example")
+            observed = copy.deepcopy(self.target if saved_plan else self.live)
+            check(observed)
+            for parameters in (
+                None,
+                {"catalog": "workspace"},
+                {"catalog": "other", "run_id": "{{job.run_id}}"},
+                {"catalog": "workspace", "run_id": "42"},
+                {"catalog": "workspace", "run_id": "{{job.run_id}}", "reset": "true"},
+                ["workspace", "{{job.run_id}}"],
+            ):
+                with self.subTest(saved_plan=saved_plan, parameters=parameters):
+                    observed["tasks"][0]["notebook_task"]["base_parameters"] = parameters
+                    with self.assertRaisesRegex(SystemExit, "task entry point"):
+                        check(observed)
+
     def test_saved_plan_checks_the_payload_that_will_be_applied(self):
         for action, key in (("update", "new_state"), ("skip", "remote_state")):
             with self.subTest(action=action):

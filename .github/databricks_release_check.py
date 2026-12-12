@@ -256,8 +256,12 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
         if kind == "notebook_task":
             path = target_entry.get("notebook_path")
+            target_parameters = target_entry.get("base_parameters", {})
+            actual_parameters = actual_entry.get("base_parameters", {})
             if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
-                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
+                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")
+                    or not isinstance(target_parameters, dict) or not isinstance(actual_parameters, dict)
+                    or target_parameters != actual_parameters):
                 mismatch(key)
         elif kind == "pipeline_task":
             target_id = resolve_pipeline(target_entry.get("pipeline_id"), key)
