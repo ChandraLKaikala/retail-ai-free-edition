@@ -872,18 +872,18 @@ def test_registered_model_readback_precedes_release():
     module = ast.parse(source)
     verified = next(node for node in module.body if getattr(node, "name", None) == "verified_version")
     def run_verified(client):
-        scope = {"mlflow": client, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
+        scope = {"mlflow": client, "re": re, "ML": "demo.retail_ml", "np": None, "time": SimpleNamespace(sleep=lambda delay:None), "registry": SimpleNamespace(search_model_versions=lambda name, **kwargs: [], get_model_version=lambda *a:SimpleNamespace(name="demo.retail_ml.churn_model",status="PENDING_REGISTRATION",version="3",run_id="abc")), "MlflowException": RuntimeError}
         exec(compile(ast.Module(body=[verified], type_ignores=[]), "<verify>", "exec"), scope)
         return scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     from types import SimpleNamespace
     import pytest
-    pending = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="PENDING_REGISTRATION", version="3"))
+    pending = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(name="demo.retail_ml.churn_model",status="PENDING_REGISTRATION", version="3"))
     with pytest.raises(RuntimeError, match="PENDING_REGISTRATION"):
         run_verified(pending)
     def missing_artifact(uri):
         assert uri == "models:/demo.retail_ml.churn_model/4"
         raise FileNotFoundError("model.pkl")
-    missing = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(status="READY",version="4",run_id="abc"),
+    missing = SimpleNamespace(register_model=lambda *args,**kw: SimpleNamespace(name="demo.retail_ml.churn_model",status="READY",version="4",run_id="abc"),
                               sklearn=SimpleNamespace(load_model=missing_artifact))
     with pytest.raises(FileNotFoundError, match="model.pkl"):
         run_verified(missing)

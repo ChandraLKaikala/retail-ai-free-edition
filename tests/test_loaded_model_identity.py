@@ -6,9 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 
+SOURCE = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py"
+
+
 def load_fixture(corrupt=None, mixed=False):
-    path = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py"
-    definition = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body if getattr(n, "name", None) == "load_release")
+    definition = next(n for n in ast.parse(SOURCE.read_text(encoding="utf-8")).body if getattr(n, "name", None) == "load_release")
     downloaded = []
     def read(name, version):
         identity = dict(name=name, version=version, status="READY",
@@ -42,3 +44,31 @@ def test_load_requires_models_from_one_release_and_accepts_legacy_references():
     load,payload,downloaded = load_fixture()
     load(payload)
     assert downloaded == [payload[k]["uri"] for k in ("churn_model","segmentation_model")] + [payload["anomaly_uri"]]
+
+
+@pytest.mark.parametrize("registration, refreshed", [
+    ({"name": "other.model", "version": "4", "status": "READY"}, None),
+    ({"name": "demo.retail_ml.churn_model", "version": "bad", "status": "READY"}, None),
+    ({"name": "demo.retail_ml.churn_model", "version": "4", "status": "PENDING_REGISTRATION"},
+     {"name": "demo.retail_ml.churn_model", "version": "5", "status": "READY"}),
+    ({"name": "demo.retail_ml.churn_model", "version": "4", "status": "PENDING_REGISTRATION"},
+     {"name": "other.model", "version": "4", "status": "READY"}),
+])
+def test_registration_requires_the_exact_model_and_version_before_artifact_load(registration, refreshed):
+    from unittest.mock import Mock
+
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    function = next(node for node in tree.body if getattr(node, "name", "") == "verified_version")
+    registry = Mock()
+    registry.search_model_versions.return_value = []
+    if refreshed is not None:
+        registry.get_model_version.return_value = SimpleNamespace(run_id="abc", **refreshed)
+    mlflow = Mock()
+    mlflow.register_model.return_value = SimpleNamespace(run_id="abc", **registration)
+    mlflow.sklearn.load_model.side_effect = AssertionError("Unexpected artifact load")
+    scope = dict(registry=registry, mlflow=mlflow, ML="demo.retail_ml",
+                 time=SimpleNamespace(sleep=lambda _: None), MlflowException=RuntimeError, re=re)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "<registration>", "exec"), scope)
+    with pytest.raises(RuntimeError, match="identity"):
+        scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
+    mlflow.sklearn.load_model.assert_not_called()
