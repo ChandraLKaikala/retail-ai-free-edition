@@ -1,7 +1,7 @@
 """Exercise the routed answers and fail-closed evaluation without a workspace."""
 
 import ast
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import re
 import runpy
@@ -65,8 +65,8 @@ def test_analytics_reads_and_reports_the_requested_metric(notebook, question, ke
     ("What is the observed churn rate?", "UNSUPPORTED"),
     ("Show customer segmentation", "UNSUPPORTED"),
     ("List customers over 1000 revenue", "UNSUPPORTED"),
-    ("Show daily sales trend", "UNSUPPORTED"),
-    ("Show revenue by channel", "UNSUPPORTED"),
+    ("Show daily sales trend for last year", "UNSUPPORTED"),
+    ("Show revenue by channel and cancellations", "UNSUPPORTED"),
     ("Show revenue and order count", "CLARIFICATION"),
     ("Show revenue and data quality", "CLARIFICATION"),
 ])
@@ -74,6 +74,36 @@ def test_unsupported_or_ambiguous_requests_do_not_query_solitary_metrics(noteboo
     scope, metric = notebook
     assert scope["AgentOrchestrator"]().handle(question)["status"] == status
     metric.get.assert_not_called()
+
+
+@pytest.mark.parametrize(("question", "key", "value"), [
+    ("Show revenue by channel", "revenue_by_channel", {"mobile": 41.30, "store": -5.00}),
+    ("Give me daily sales trends", "daily_sales_trend", {"2026-12-12": 2.50}),
+    ("What is the predicted churn rate?", "predicted_churn_rate", 12.25),
+])
+def test_reviewed_analytics_scope_and_rendering(notebook, question, key, value):
+    scope, metric = notebook
+    metric.get.return_value = {"status": "OK", "value": value}
+    result = scope["AgentOrchestrator"]().handle(question)
+    metric.get.assert_called_once_with(key)
+    case = next(c for c in CONTRACT["EVALUATION_CASES"] if c[4] == key)
+    assert scope["verified_response"](case, result, {key: value})
+    assert not scope["verified_response"](case, result, {key: 27})
+    assert "30 UTC days" in result["response"] if isinstance(value, dict) else result["response"].endswith("12.25%")
+
+
+def test_grouped_sales_refuses_unreconcilable_evidence():
+    actual_now = datetime(2026, 12, 12, 12)
+    latest = date(2026, 12, 12)
+    key = "daily_sales_trend"
+    row = dict(dimension=latest, val=-1.5, report_date=latest)
+    parse = CONTRACT["grouped_sales_evidence"]
+    assert parse([row], key, actual_now) == {"2026-12-12": -1.5}
+    assert parse([row, row], key, actual_now) is None
+    assert parse([dict(row, val=float("nan"))], key, actual_now) is None
+    assert parse([dict(row, report_date=date(2026, 12, 10))], key, actual_now) is None
+    assert parse([dict(row, dimension=date(2026, 12, 13))], key, actual_now) is None
+    assert parse([dict(row, dimension=date(2026, 11, 12))], key, actual_now) is None
 
 
 def test_renderer_failure_and_unavailable_tool_propagate(notebook):
