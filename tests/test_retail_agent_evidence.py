@@ -16,6 +16,8 @@ GUIDES = runpy.run_path(str(NOTEBOOKS / "retail_knowledge_guides.py"))
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 SOURCE = "a" * 64
 RUN = "b" * 32
+PUBLICATION = "committed-fixture"
+SCORE_VERSION = 19
 
 
 def load(name, names, **scope):
@@ -26,7 +28,7 @@ def load(name, names, **scope):
             isinstance(target, ast.Name) and target.id in names for target in node.targets
         )
     ]
-    scope.update({**CONTRACT, **GUIDES, "re": re, "datetime": datetime, "timezone": timezone, "time": time})
+    scope = {**CONTRACT, **GUIDES, "re": re, "datetime": datetime, "timezone": timezone, "time": time, **scope}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), name, "exec"), scope)
     return scope
 
@@ -136,7 +138,8 @@ def passing_rows():
         dict(evaluation_id=CONTRACT["evaluation_case_id"](i), run_id=RUN, source_revision=SOURCE,
              contract_version=CONTRACT["EVALUATION_CONTRACT_VERSION"], question_type=category, query=query,
              expected_agent=route, actual_agent=route, expected_status=status, actual_status=status,
-             tool_correct=True, response_supported=True, evaluated_at=NOW)
+             tool_correct=True, response_supported=True, evaluated_at=NOW,
+             curation_publication_id=PUBLICATION, score_delta_version=SCORE_VERSION)
         for i, (category, query, route, status, _) in enumerate(CONTRACT["EVALUATION_CASES"], 1)
     ]
 
@@ -144,19 +147,21 @@ def passing_rows():
 def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence():
     verify = CONTRACT["verified_evaluation_rows"]
     rows = passing_rows()
-    assert verify(rows, NOW, SOURCE, RUN)
+    assert verify(rows, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
     for invalid in ([], rows[:-1], rows + [rows[0]], rows[:-1] + [rows[0]]):
-        assert not verify(invalid, NOW, SOURCE, RUN)
+        assert not verify(invalid, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
     for change in (
         dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
         dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
         dict(source_revision="c" * 64), dict(contract_version=1), dict(run_id="d" * 32),
+        dict(curation_publication_id="another-generation"), dict(score_delta_version=20),
+        dict(score_delta_version=None), dict(score_delta_version=True),
     ):
-        assert not verify([dict(rows[0], **change), *rows[1:]], NOW, SOURCE, RUN)
+        assert not verify([dict(rows[0], **change), *rows[1:]], NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
     with pytest.raises(ValueError, match="SHA-256"):
-        verify(rows, NOW, "", RUN)
+        verify(rows, NOW, "", RUN, PUBLICATION, SCORE_VERSION)
     with pytest.raises(ValueError, match="run ID"):
-        verify(rows, NOW, SOURCE, "")
+        verify(rows, NOW, SOURCE, "", PUBLICATION, SCORE_VERSION)
 
 
 @pytest.fixture
@@ -211,7 +216,9 @@ def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_
     scope = load(
         "05_genai_agent.py", {"execute_evaluation", "EVALUATION_SCHEMA", "INTERACTION_SCHEMA"},
         CAT="demo", RUN_ID=RUN, SOURCE_REVISION=SOURCE, persist_terminal_run=receipt, index_documents=index,
-        pin_score_views=Mock(), spark=spark, collect_reference_evidence=lambda: {},
+        pin_score_views=Mock(return_value=SCORE_VERSION),
+        evaluation_data_identity=Mock(return_value=(PUBLICATION, SCORE_VERSION)),
+        spark=spark, collect_reference_evidence=lambda: {},
         orchestrator=Mock(**{"handle.return_value": failed_result}),
         merge_evidence=Mock(), verified_response=Mock(return_value=False),
     )
@@ -225,6 +232,29 @@ def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_
         interaction, evaluation = (call.args[0] for call in spark.createDataFrame.call_args_list)
         assert all(row[0].startswith(RUN) for row in interaction)
         assert all(row[9] == RUN and row[10] == SOURCE and not row[6] for row in evaluation)
+        assert all(row[-2:] == (PUBLICATION, SCORE_VERSION) for row in evaluation)
+
+
+@pytest.mark.parametrize("change_after_cases", [False, True])
+def test_changed_data_generation_cannot_publish_success(change_after_cases):
+    receipt = Mock()
+    spark = Mock()
+    gen = (PUBLICATION, SCORE_VERSION)
+    changed = ("new-publication", SCORE_VERSION + 1)
+    identity = Mock(side_effect=[gen] if not change_after_cases else [gen, changed])
+    scope = load(
+        "05_genai_agent.py", {"execute_evaluation", "EVALUATION_SCHEMA", "INTERACTION_SCHEMA"},
+        CAT="demo", RUN_ID=RUN, SOURCE_REVISION=SOURCE, persist_terminal_run=receipt,
+        index_documents=Mock(return_value=2),
+        pin_score_views=Mock(return_value=SCORE_VERSION if change_after_cases else SCORE_VERSION+1),
+        evaluation_data_identity=identity, spark=spark, collect_reference_evidence=lambda: {},
+        orchestrator=Mock(**{"handle.return_value":dict(agent="analytics",tool="analytics",
+            response="fixture",status="SUCCESS",latency_ms=1,timestamp=NOW)}),
+        merge_evidence=Mock(), verified_response=Mock(return_value=True))
+    with pytest.raises(RuntimeError, match="Inspect the run receipt"):
+        scope["execute_evaluation"]()
+    assert [call.args[0] for call in receipt.call_args_list] == ["RUNNING", "FAILED"]
+    spark.createDataFrame.assert_not_called()
 
 
 def test_enabled_optional_validation_fails_for_missing_lakeflow_outputs():

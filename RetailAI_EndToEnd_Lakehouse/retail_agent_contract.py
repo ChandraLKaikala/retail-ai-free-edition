@@ -17,7 +17,7 @@ ANALYTICS_LABELS = {
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 3
+EVALUATION_CONTRACT_VERSION = 4
 
 
 def analytics_intent(query):
@@ -217,9 +217,12 @@ def evaluation_case_id(index):
     return f"EVAL{index:03d}"
 
 
-def verified_evaluation_rows(rows, now, source_revision, run_id):
+def verified_evaluation_rows(rows, now, source_revision, run_id, expected_publication, expected_score_version):
     """Require the complete current contract for one exact invocation."""
     source_revision, run_id = evaluation_identity(source_revision, run_id)
+    if (not isinstance(expected_publication, str) or not expected_publication.strip()
+            or type(expected_score_version) is not int or expected_score_version < 0):
+        return False
     expected = {evaluation_case_id(i): case for i, case in enumerate(EVALUATION_CASES, 1)}
     if len(rows) != len(expected):
         return False
@@ -230,6 +233,8 @@ def verified_evaluation_rows(rows, now, source_revision, run_id):
         category, query, route, status, _ = case
         if (
             row["run_id"] != run_id or row["source_revision"] != source_revision
+            or row["curation_publication_id"] != expected_publication
+            or type(row["score_delta_version"]) is not int or row["score_delta_version"] != expected_score_version
             or row["contract_version"] != EVALUATION_CONTRACT_VERSION
             or row["question_type"] != category or row["query"] != query
             or row["expected_agent"] != route or row["actual_agent"] != route
@@ -239,3 +244,19 @@ def verified_evaluation_rows(rows, now, source_revision, run_id):
         ):
             return False
     return not expected
+
+
+
+def evaluation_data_identity(spark, catalog):
+    """Read the committed curation and physical score snapshot used by the evaluation."""
+    from retail_publication import read_publication, validate_table_identifier
+
+    validate_table_identifier(catalog)
+    publication = read_publication(spark, f"{catalog}.retail_monitoring.curation_publication")
+    if publication is None or publication.status != "PUBLISHED":
+        raise RuntimeError("Agent evaluation requires completed Retail curation.")
+    history = spark.sql(f"DESCRIBE HISTORY {catalog}.retail_ml.churn_predictions LIMIT 1").first()
+    score_version = getattr(history, "version", None)
+    if type(score_version) is not int or score_version < 0:
+        raise RuntimeError("Agent evaluation requires a valid scoring Delta version.")
+    return publication.publication_id, score_version
