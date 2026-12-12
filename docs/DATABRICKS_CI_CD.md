@@ -59,6 +59,12 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+The static driver-read check treats a literal DataFrame limit as a row bound
+when it follows the last operation that could add rows. A join, union,
+generator expression, or unknown transform after a limit needs review before
+collecting its results. Plain column-name projections and filters preserve the
+limit for this check.
+
 ## App dependency updates
 
 Edit the [app dependency inputs](../extensions/app/requirements.in) and rebuild the

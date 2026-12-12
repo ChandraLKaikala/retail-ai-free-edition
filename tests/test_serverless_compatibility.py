@@ -65,11 +65,21 @@ def sql_template(node):
 
 
 def explicit_limit(receiver):
-    """Recognize a direct positive literal limit; other bounds need domain review."""
+    """Recognize a positive literal limit that still caps the collected rows."""
     while isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute):
-        if receiver.func.attr == "limit" and len(receiver.args) == 1:
-            bound = receiver.args[0]
-            return isinstance(bound, ast.Constant) and type(bound.value) is int and bound.value > 0
+        operation = receiver.func.attr
+        if operation == "limit":
+            return (len(receiver.args) == 1 and not receiver.keywords
+                    and isinstance(receiver.args[0], ast.Constant)
+                    and type(receiver.args[0].value) is int and receiver.args[0].value > 0)
+        if operation == "select":
+            # String column names do not expand rows. Spark expressions might.
+            if receiver.keywords or any(not isinstance(arg, ast.Constant) or not isinstance(arg.value, str)
+                                        for arg in receiver.args):
+                return False
+        elif operation not in {"alias", "distinct", "drop", "dropDuplicates", "filter", "orderBy",
+                              "sort", "where", "withColumnRenamed"}:
+            return False
         receiver = receiver.func.value
     return False
 
@@ -249,6 +259,23 @@ frame.write.mode('append').saveAsTable('demo')
         violations, review = notebook_findings(source)
         self.assertEqual(violations, [])
         self.assertEqual(review, [(1, "collect"), (1, "crossJoin"), (3, "toPandas")])
+
+    def test_only_limits_that_survive_later_operations_bound_driver_reads(self):
+        source = (
+            'a.limit(1).join(b, "key").toPandas()\n'
+            "a.limit(1).union(b).collect()\n"
+            "a.limit(1).selectExpr('explode(items)').toLocalIterator()\n"
+            "a.limit(1).select(F.explode('items')).collect()\n"
+            "a.limit(1).withColumn('item', F.explode('items')).collect()\n"
+            "a.limit(1).transform(expand).collect()\n"
+            "a.join(b).limit(2).collect()\n"
+            "a.limit(1).select('key', 'value').collect()\n"
+            "a.limit(1).filter(pred).orderBy('key').alias('ordered').collect()\n"
+        )
+        self.assertEqual(notebook_findings(source), ([], [
+            (1, "toPandas"), (2, "collect"), (3, "toLocalIterator"),
+            (4, "collect"), (5, "collect"), (6, "collect"),
+        ]))
 
 
 if __name__ == "__main__":
