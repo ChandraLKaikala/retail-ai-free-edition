@@ -1,5 +1,17 @@
 """Reviewed read-only validation and explicit diagnostics for Retail Bronze."""
 
+import hashlib
+import json
+
+
+def quality_rule_revision(rule):
+    """Fingerprint the rule identity and settings actually used by an evaluation."""
+    fields = (rule.rule_id, rule.dataset, rule.field, rule.rule_type, rule.severity,
+              rule.threshold, rule.check_expression)
+    payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def settled_payment_mismatches(CAT):
     """Return a diagnostic query for orders without settled payments matching their totals."""
     return f"""

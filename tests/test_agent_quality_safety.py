@@ -107,12 +107,26 @@ def test_rule_execution_error_does_not_claim_records_passed():
     spark.sql.side_effect = RuntimeError("private backend detail")
     rule = SimpleNamespace(rule_id="Q1", dataset="orders", field="amount", severity="critical",
                            rule_type="validity", description="Check amount", threshold=0)
+    rule.check_expression = "SELECT COUNT(*) FROM workspace.retail_bronze.orders"
+    from runpy import run_path
+    policy = run_path(str(ROOT / "retail_quality_policy.py"))
     scope = dict(spark=spark, rules=[rule], reviewed={}, diagnostics={}, authorized_query=lambda *_: "check",
+                 quality_rule_revision=policy.get("quality_rule_revision", lambda _: "missing"),
                  dataset_counts={"orders": 250}, results=[], errors=[], critical_failures=[], error_failures=[],
                  Row=lambda **columns: columns, RUN_ID="fixture", NOW=None)
     exec(compile(ast.Module(body=[loop], type_ignores=[]), "<quality-results>", "exec"), scope)
     row = scope["results"][0]
     assert row["total_records"] == 250 and row["status"] == "ERROR"
+    assert len(row["rule_revision"]) == 64
+    assert row["rule_revision"] == policy["quality_rule_revision"](rule)
+    for key, value in [
+        ("threshold", 1.0), ("severity", "warning"), ("field", "customer_id"),
+        ("check_expression", "SELECT 0"),
+    ]:
+        changed = SimpleNamespace(**vars(rule))
+        setattr(changed, key, value)
+        assert policy["quality_rule_revision"](changed) != row["rule_revision"]
+    assert rule.check_expression not in str(row)
     assert all(row[column] is None for column in ("passed_records", "failed_records", "failure_pct"))
     assert "could not be evaluated" in scope["critical_failures"][0]
     assert "private backend detail" not in str(scope["errors"])

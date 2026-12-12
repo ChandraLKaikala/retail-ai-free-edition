@@ -129,6 +129,13 @@ verify whether the published data is current.
 
 ## Plan and recovery
 
+Retail quality results record the evaluated rule revision as a SHA-256 digest
+of the rule identity, dataset and field, rule type, severity, configured
+threshold, and exact query. Both latest and append-only history retain the
+digest. The history schema adds one nullable column and older entries remain
+unversioned. The SQL allowlist and quality rule migrations retain their
+existing signatures.
+
 Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
 read-only Jobs API request, and prints the allowed resource actions. HTTP
