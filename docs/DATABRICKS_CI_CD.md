@@ -72,13 +72,6 @@ uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
   extensions/app/requirements.in --output-file extensions/app/requirements.txt
 ```
 
-Retail quality results record the evaluated rule revision as a SHA-256 digest
-of the rule identity, dataset and field, rule type, severity, configured
-threshold, and exact query. Both latest and append-only history retain the
-digest. The history schema adds one nullable column and older entries remain
-unversioned. The SQL allowlist and quality rule migrations retain their
-existing signatures.
-
 ## Delta migration acceptance
 
 CI uses temporary generated Delta tables to verify a clean install, repeat
@@ -111,6 +104,13 @@ This check reports scheduling activity. The project’s data quality checks
 verify whether the published data is current.
 
 ## Plan and recovery
+
+Retail quality results record the evaluated rule revision as a SHA-256 digest
+of the rule identity, dataset and field, rule type, severity, configured
+threshold, and exact query. Both latest and append-only history retain the
+digest. The history schema adds one nullable column and older entries remain
+unversioned. The SQL allowlist and quality rule migrations retain their
+existing signatures.
 
 Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
