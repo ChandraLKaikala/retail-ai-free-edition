@@ -48,6 +48,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     spec.loader.exec_module(app)
 
     calls = []
+    requests = []
     response = types.SimpleNamespace(
         status=types.SimpleNamespace(state="SUCCEEDED"),
         manifest=types.SimpleNamespace(schema=types.SimpleNamespace(columns=[types.SimpleNamespace(name="value")])),
@@ -55,6 +56,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     )
     def execute_statement(**kwargs):
         calls.append(kwargs["statement"])
+        requests.append(kwargs)
         return response
     app.w = types.SimpleNamespace(statement_execution=types.SimpleNamespace(execute_statement=execute_statement))
     actual_warehouse_id = app.warehouse_id
@@ -64,6 +66,8 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     approved = app.QUERIES["quality"]
     assert app.run_sql(approved) == [{"value": "ok"}]
     assert calls == [approved]
+    assert requests[-1]["row_limit"] == app.MAX_RESULT_ROWS
+    assert requests[-1]["byte_limit"] == app.MAX_RESULT_BYTES
     assert app.run_sql(approved + "; DELETE FROM private.secret") == [{"error": "Query is not approved."}]
     assert calls == [approved]
     assert app.run_sql(app.METRIC_QUERIES["revenue"]) == [{"value": "ok"}]
@@ -74,6 +78,25 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     response.result.next_chunk_index = 1
     assert app.run_sql(approved) == [{"error": "Retail query result is incomplete."}]
     response.result.next_chunk_index = None
+    for record, name, value in (
+        (response.result, "next_chunk_internal_link", "/result/1"),
+        (response.result, "row_offset", 3),
+        (response.result, "chunk_index", 1),
+        (response.result, "row_count", 2),
+        (response.result, "external_links", [object()]),
+        (response.manifest, "total_chunk_count", 2),
+    ):
+        setattr(record, name, value)
+        assert app.run_sql(approved) == [{"error": "Retail query result is incomplete."}]
+        setattr(record, name, None)
+    response.result.data_array = []
+    response.result.row_count = 0
+    response.manifest.total_row_count = 0
+    response.manifest.total_chunk_count = 0
+    assert app.run_sql(approved) == []
+    response.result.data_array = [["ok"]]
+    response.result.row_count = 1
+    response.manifest.total_chunk_count = 1
     response.manifest.total_row_count = 2
     assert app.run_sql(approved) == [{"error": "Retail query result is incomplete."}]
     response.manifest.total_row_count = 1
@@ -85,6 +108,7 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     assert "unexpected schema" in app.run_sql(approved)[0]["error"]
     response.manifest.schema.columns = [types.SimpleNamespace(name="value")]
     response.manifest.total_row_count = None
+    response.result.row_count = None
     response.result.data_array = [["ok"]] * (app.MAX_RESULT_ROWS + 1)
     assert "display budget" in app.run_sql(approved)[0]["error"]
     response.result.data_array = [["x" * app.MAX_RESULT_BYTES]]
