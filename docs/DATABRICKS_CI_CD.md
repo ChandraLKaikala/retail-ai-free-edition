@@ -187,7 +187,7 @@ snapshot. The release check verifies the new snapshot's exact deployment ID.
 
 ### Release evidence validation
 
-Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
+Protected release checks require unique, valid resource identities and the exact triggering commit. The saved configuration, plan and summary must be bounded JSON objects without duplicate keys or nonfinite values, including numeric literals that overflow to infinity. Plans cannot mutate SQL warehouses or classic clusters. Live readback must match the protected job's single-writer limit, queue, task graph, retry settings, positive timeouts and schedule. The Jobs API may omit an explicit zero retry count. Schedule reports decline to certify malformed, duplicate or future run evidence.
 
 The CI compatibility check rejects SQL `CACHE TABLE`, `UNCACHE TABLE`, and `CLEAR CACHE`, including notebook SQL cells. It also rejects the corresponding Spark Catalog cache methods. Keep intermediates in supported execution paths such as bounded DataFrame transformations or a managed Delta table when reuse requires materialization.
 
