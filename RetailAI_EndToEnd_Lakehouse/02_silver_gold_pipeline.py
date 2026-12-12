@@ -162,7 +162,7 @@ print("Created: dim_date")
 publish("retail_silver.dim_customers", "customer_id", f"""
 SELECT customer_id, first_name, last_name, concat(first_name,' ',last_name) as full_name,
        lower(trim(email)) as email_normalized, phone, TRY_CAST(date_of_birth AS DATE) as date_of_birth,
-       customer_segment, TRY_CAST(registration_date) AS registration_date, country, city, status,
+       customer_segment, TRY_CAST(registration_date AS DATE) AS registration_date, country, city, status,
        loyalty_points, current_date() as valid_from, date('9999-12-31') as valid_to,
        true as is_current, _batch_id, _run_id
 FROM {CAT}.retail_bronze.customers
