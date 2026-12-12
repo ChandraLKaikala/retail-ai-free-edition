@@ -25,6 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from retail_demo_scenarios import EXPANDED_V1_COUNTS
 from retail_publication import begin_publication, read_publication
+from retail_quality_policy import required_business_date_queries
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
@@ -44,6 +45,13 @@ ORDER BY batch_id LIMIT {MAX_CURATION_BATCHES + 1}
 if len(batches) > MAX_CURATION_BATCHES:
     raise RuntimeError("Curation backlog exceeds the reviewed batch budget")
 batch_ids = [row.batch_id for row in batches]
+# The retained order keys and daily marts depend on valid source dates.
+# Reject malformed upstream rows before changing the last published curation.
+date_queries = required_business_date_queries(CAT)
+for rule_id in ("QR004", "QR007"):
+    result = spark.sql(date_queries[rule_id]).first()
+    if result is None or result[0] != 0:
+        raise RuntimeError(f"Retail curation blocked by Bronze business-date check {rule_id}.")
 begin_publication(spark, PUBLICATION, RUN_ID, CURATION_VERSION, batch_ids, publication)
 full_snapshot = "snapshot_v1" in batch_ids or revision_refresh
 has_expanded_batch = any(batch_id.startswith("expanded_v1_") for batch_id in batch_ids)

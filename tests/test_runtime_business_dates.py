@@ -90,3 +90,50 @@ def test_shipment_projection_distinguishes_invalid_or_missing_from_late():
                           VALUES (?,?,?,?)""", [(i, *item) for i, item in enumerate(dates)])
         result = db.execute(f"SELECT delivered_on_time FROM ({portable_sql(shipment_projection())}) ORDER BY shipment_id")
         assert [row[0] for row in result] == [0, 1, None, None, None, None, None, None]
+
+
+def execute_curation_preflight(db):
+    """Execute the setup cell against fixture SQL before its first publication write."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    nodes = ast.parse((ROOT / "02_silver_gold_pipeline.py").read_text()).body
+    start = next(i for i, node in enumerate(nodes) if isinstance(node, ast.Assign)
+                 and ast.unparse(node.targets[0]) == "batch_ids")
+    end = next(i for i, node in enumerate(nodes) if isinstance(node, ast.Expr)
+               and getattr(getattr(node.value, "func", None), "id", None) == "begin_publication")
+
+    def query(statement):
+        return SimpleNamespace(first=lambda: db.execute(portable_sql(statement)).fetchone())
+
+    begin = Mock()
+    scope = dict(spark=SimpleNamespace(sql=query), CAT="workspace", MANIFEST="manifest",
+                 PUBLICATION="publication", RUN_ID="attempt", CURATION_VERSION="revision",
+                 publication="previous", batches=[SimpleNamespace(batch_id="daily_20261212")],
+                 begin_publication=begin, required_business_date_queries=POLICY["required_business_date_queries"])
+    preflight = compile(ast.Module(body=nodes[start:end + 1], type_ignores=[]), "<curation-preflight>", "exec")
+    return begin, lambda: exec(preflight, scope)
+
+
+def test_business_date_corruption_blocks_curation_without_opening_publication():
+    import pytest
+
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("fixture_parse", 1, fixture_date)
+        db.execute("CREATE TABLE orders (order_date TEXT)")
+        db.execute("CREATE TABLE customers (registration_date TEXT)")
+        db.execute("INSERT INTO orders VALUES ('2026-12-12')")
+        db.execute("INSERT INTO customers VALUES ('2024-02-29')")
+        begin, execute = execute_curation_preflight(db)
+        for table, rule in (("customers", "QR004"), ("orders", "QR007")):
+            for invalid in (None, "wrong", "2025-02-29", "2026-12-13"):
+                cursor = db.execute(f"INSERT INTO {table} VALUES (?)", (invalid,))
+                with pytest.raises(RuntimeError, match=rule):
+                    execute()
+                begin.assert_not_called()
+                db.execute(f"DELETE FROM {table} WHERE rowid = ?", (cursor.lastrowid,))
+        execute()
+        begin.assert_called_once()
+        assert begin.call_args.args[1:] == (
+            "publication", "attempt", "revision", ["daily_20261212"], "previous"
+        )
