@@ -1,6 +1,7 @@
 """Validate the Free Edition bundle plan and verify the deployed resource bindings."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -314,7 +315,14 @@ def parse_release_evidence(raw):
         return result
     def reject_constant(_):
         raise ValueError("Nonfinite JSON value")
-    result = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite JSON value")
+        return number
+
+    result = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant, parse_float=finite_float)
     if not isinstance(result, dict):
         raise ValueError("Release evidence must be a JSON object")
     return result

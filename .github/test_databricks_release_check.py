@@ -319,6 +319,17 @@ class LiveIdentityTests(unittest.TestCase):
                 databricks_get("jobs", "123")
 
 class StrictReleaseJsonTests(unittest.TestCase):
+    def test_release_evidence_rejects_nested_exponent_overflow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "release.json"
+            for literal in ("1e309", "-1e309"):
+                with self.subTest(literal=literal):
+                    path.write_text('{"nested": [{"value": ' + literal + '}]}')
+                    with self.assertRaisesRegex(SystemExit, "Invalid or oversized"):
+                        load_release_json(path)
+            path.write_text('{"nested": [{"value": 1e308}]}')
+            self.assertEqual(load_release_json(path)["nested"][0]["value"], 1e308)
+
     def test_rejects_ambiguous_or_oversized_release_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "plan.json"
