@@ -89,7 +89,8 @@ it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
 The protected task check verifies notebook base parameters in the saved plan and
-the live Jobs response. Differences stop validation without logging parameter
+the live Jobs response. The protected schedule is also compared before
+applying the plan and after deployment. Differences stop validation without logging parameter
 values. Databricks may omit an empty parameter map.
 
 ## Read the scheduled run status

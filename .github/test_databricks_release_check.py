@@ -255,6 +255,9 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             "pipeline_task": {"pipeline_id": "${resources.pipelines.adopted.id}"},
         }
         self.target = {"tasks": [self.notebook, self.pipeline]}
+        self.target["schedule"] = {
+            "pause_status": "UNPAUSED", "quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC",
+        }
         self.live = copy.deepcopy(self.target)
         self.live["tasks"][0]["notebook_task"]["source"] = "WORKSPACE"
         self.live["tasks"][1]["pipeline_task"]["pipeline_id"] = "pinned-pipeline"
@@ -284,6 +287,27 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             mutation(observed["tasks"])
             with self.assertRaisesRegex(SystemExit, "Live job task entry point"):
                 check_job_entrypoints(observed, self.target, "jobs.example")
+
+    def test_saved_job_schedule_is_checked_before_apply(self):
+        config = {"resources": {"jobs": {"example": self.target}}}
+        for action in ("update", "skip"):
+            observed = copy.deepcopy(self.target if action == "update" else self.live)
+            plan = {"plan": {"resources.jobs.example": {
+                "action": action, "new_state": {"value": observed}, "remote_state": observed,
+            }}}
+            check_saved_job_entrypoints(plan, config)
+            schedule = observed["schedule"]
+            for broken in (
+                None,
+                {**schedule, "pause_status": "PAUSED"},
+                {**schedule, "quartz_cron_expression": "0 0 8 * * ?"},
+                {**schedule, "timezone_id": "America/Chicago"},
+                {"pause_status": "UNPAUSED"},
+            ):
+                with self.subTest(action=action, schedule=broken):
+                    observed["schedule"] = broken
+                    with self.assertRaisesRegex(SystemExit, "job schedule"):
+                        check_saved_job_entrypoints(plan, config)
 
     def test_notebook_parameters_are_checked_in_plan_and_live_settings(self):
         self.target["tasks"][0]["notebook_task"]["base_parameters"] = {
