@@ -5,6 +5,7 @@ import time
 from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from functools import lru_cache
 from itertools import islice
 from flask import Flask, request, jsonify
@@ -201,11 +202,22 @@ def read_publication():
 
 
 def published_generation(publication):
-    if (publication and publication["status"] == "PUBLISHED" and publication.get("published_at")
-            and publication.get("published_version")
-            and publication.get("published_version") == publication.get("candidate_version")):
-        return publication["publication_id"], publication["published_version"], publication["published_at"]
-    return None
+    if not publication or publication.get("status") != "PUBLISHED":
+        return None
+    identity = publication.get("publication_id")
+    version = publication.get("published_version")
+    stamp = publication.get("published_at")
+    if (not isinstance(identity, str) or not identity.strip()
+            or not isinstance(version, str) or not version.strip()
+            or publication.get("candidate_version") != version
+            or not isinstance(stamp, str)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?", stamp)):
+        return None
+    try:
+        datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+    except ValueError:
+        return None
+    return identity, version, stamp
 
 
 def collect_metrics():
