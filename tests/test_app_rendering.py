@@ -147,6 +147,23 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     partial = app.metrics()
     assert set(partial["unavailable"]) == {"revenue", "customers", "quality", "channels", "anomaly", "churn", "segments", "publication"}
 
+    valid_receipt_shape = {**committed, "published_at": "2026-12-10T12:00:00.123Z"}
+    assert app.published_generation(valid_receipt_shape)
+    for invalid in (
+        {"publication_id": "  "}, {"publication_id": 42},
+        {"published_version": " ", "candidate_version": " "},
+        {"published_version": 5, "candidate_version": 5},
+        {"published_at": "not a timestamp"}, {"published_at": "2026-02-30 12:00:00"},
+        {"published_at": "2026-12-10"},
+    ):
+        calls.clear()
+        def invalid_receipt(statement):
+            calls.append(statement)
+            return [{**committed, **invalid}] if statement == app.METRIC_QUERIES["publication"] else query(statement)
+        monkeypatch.setattr(app, "run_sql", invalid_receipt)
+        assert app.CURATED_METRICS <= set(app.metrics()["unavailable"]), invalid
+        assert not (set(calls) & {app.METRIC_QUERIES[name] for name in app.CURATED_METRICS}), invalid
+
     receipts = iter([committed, {**committed, "publication_id": "next"}])
     def publish_alongside_read(statement):
         return [next(receipts)] if statement == app.METRIC_QUERIES["publication"] else query(statement)
