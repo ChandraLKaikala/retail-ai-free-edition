@@ -72,6 +72,8 @@ uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
   extensions/app/requirements.in --output-file extensions/app/requirements.txt
 ```
 
+The scheduled quality gate bounds enabled metadata to the repository-reviewed rule count. Oversized configurations fail before evaluating rule queries.
+
 ## Delta migration acceptance
 
 CI uses temporary generated Delta tables to verify a clean install, repeat
