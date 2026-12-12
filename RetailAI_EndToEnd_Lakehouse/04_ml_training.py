@@ -220,11 +220,16 @@ def verified_version(name, uri, example):
     if len(matches)>=2 and not usable:
         raise RuntimeError(f"{name} exceeded the two registration attempts for this run")
     version = usable[-1] if usable else mlflow.register_model(uri,full_name,await_registration_for=0)
+    registry_version = str(version.version)
+    if version.name != full_name or not re.fullmatch(r"[1-9][0-9]*", registry_version):
+        raise RuntimeError("Registry returned an unexpected registration identity")
     for _ in range(12):
         if version.status!="PENDING_REGISTRATION":
             break
         time.sleep(5)
-        version = registry.get_model_version(full_name,version.version)
+        version = registry.get_model_version(full_name, registry_version)
+        if version.name != full_name or str(version.version) != registry_version:
+            raise RuntimeError("Registry polling returned an unexpected version identity")
     if version.status != "READY" or version.run_id != run_id:
         raise RuntimeError(f"{name} v{version.version} status {version.status}: verified run required")
     model_uri = f"models:/{full_name}/{version.version}"

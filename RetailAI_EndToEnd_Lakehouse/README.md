@@ -350,6 +350,8 @@ Built as an end-to-end demonstration of modern retail data engineering, analytic
 
 ## Model publishing status
 
+Registration and status polling must identify the same model name and version before any artifact load.
+
 The verified dependency pins are MLflow Skinny 2.22.4 and Databricks SDK 0.174.0. The [December 10 run before the weekly-release change](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/838735261865275) automatically published churn v14 and segmentation v13. For the new workflow, inspect `retail_ml.verified_releases` and compare its model version and MLflow run with the prediction rows. An interrupted run can be retried using the existing release for that week. If training failed before committing a release, inspect candidate versions and run artifacts before retrying. A failed inference can be rerun without training again after a successful publication. To roll back, redeploy the previous reviewed commit and retain existing model versions and release manifests.
 
 The current model monitoring snapshot reports matured outcomes only for its own model version and feature cutoff. Older matured outcomes remain available in the historical cohort table rather than being attributed to a newer, not-yet-observed scoring date.
