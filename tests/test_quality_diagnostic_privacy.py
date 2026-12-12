@@ -58,3 +58,41 @@ def test_notebook_persists_only_bounded_diagnostic_metadata(matches, expected):
         "sample_id": "QR025_run_0", "rule_id": "QR025", "dataset": "orders", "field": "order_total",
         "failing_value": f"Diagnostic matches counted (cap 10): {expected}", "run_id": "run", "captured_at": "now",
     }] if expected else [])
+
+
+def test_oversized_enabled_rule_manifest_stops_before_any_business_query():
+    tree = ast.parse((PROJECT / "03_data_quality_checks.py").read_text(encoding="utf-8"))
+    relevant = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            if node.targets[0].id in {"reviewed", "rules", "diagnostics"}:
+                relevant.append(node)
+        if (isinstance(node, ast.If) and
+                "rules" in {n.id for n in ast.walk(node.test) if isinstance(n, ast.Name)}):
+            relevant.append(node)
+            break
+
+    approved = POLICY.reviewed_rules("workspace")
+    enabled = [SimpleNamespace(rule_id=f"unique-{i}") for i in range(len(approved) + 1)]
+
+    class Query:
+        def limit(self, size):
+            assert size == len(approved) + 1
+            return self
+
+        def collect(self):
+            return enabled
+
+    calls = []
+
+    def sql(statement):
+        calls.append(statement)
+        return Query()
+
+    scope = {
+        "spark": SimpleNamespace(sql=sql), "CAT": "workspace",
+        "reviewed_rules": POLICY.reviewed_rules, "diagnostic_queries": POLICY.diagnostic_queries,
+    }
+    with pytest.raises(RuntimeError, match="approved rule count"):
+        exec(compile(ast.Module(body=relevant, type_ignores=[]), "<quality manifest>", "exec"), scope)
+    assert len(calls) == 1 and ".quality_rules" in calls[0]

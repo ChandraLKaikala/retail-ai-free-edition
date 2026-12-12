@@ -63,13 +63,15 @@ spark.sql(f"CREATE TABLE IF NOT EXISTS {CAT}.retail_quality.quality_results_hist
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results IS 'Latest data quality evaluation results: one row per rule per run with pass/fail status and violation counts'")
 spark.sql(f"COMMENT ON TABLE {CAT}.retail_quality.quality_results_history IS 'Historical data quality results retained for trend analysis across multiple runs'")
 
+reviewed = {rule[0]: rule for rule in reviewed_rules(CAT)}
 rules = spark.sql(f"""
   SELECT rule_id, dataset, field, rule_type, description, severity, threshold, check_expression
   FROM {CAT}.retail_quality.quality_rules
   WHERE enabled = true ORDER BY rule_id
-""").collect()
+""").limit(len(reviewed) + 1).collect()
+if len(rules) > len(reviewed):
+    raise RuntimeError("Enabled quality manifest exceeds the approved rule count.")
 
-reviewed = {rule[0]: rule for rule in reviewed_rules(CAT)}
 diagnostics = diagnostic_queries(CAT)
 if not rules or len({rule.rule_id for rule in rules}) != len(rules):
     raise RuntimeError("Quality manifest requires enabled, uniquely identified rules.")
