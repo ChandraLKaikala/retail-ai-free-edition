@@ -4,7 +4,7 @@
       "name": "customer_360",
       "displayName": "Retail Gold customer 360",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `customer_id`, `full_name`, `customer_segment`, `country`, `status`, `total_orders`, `total_revenue`, `avg_order_value`, `days_since_last_order`, `tenure_days`, `loyalty_points`, `baseline_3yr_clv`, `clv_tier`, `recency_risk` FROM `workspace`.`retail_gold`.`customer_360`"
+        "SELECT 1 AS `record_marker`, `customer_id`, `full_name`, `customer_segment`, `country`, `status`, `total_orders`, `total_revenue`, `avg_order_value`, `days_since_last_order`, `tenure_days`, `loyalty_points`, `baseline_3yr_clv`, `clv_tier`, `recency_risk` FROM `workspace`.`retail_gold`.`customer_360` WHERE EXISTS (SELECT COUNT(*) FROM `workspace`.`retail_monitoring`.`curation_publication` WHERE dataset_group='retail_silver_gold' HAVING COUNT(*)=1 AND COUNT(CASE WHEN status='PUBLISHED' AND LENGTH(TRIM(publication_id))>0 AND LENGTH(TRIM(published_version))>0 AND published_version=candidate_version AND published_at IS NOT NULL THEN 1 END)=1)"
       ],
       "catalog": "workspace",
       "schema": "retail_gold"
@@ -13,7 +13,7 @@
       "name": "data_quality_kpi",
       "displayName": "Retail Gold data quality KPI",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `report_date`, `total_rules`, `total_passed`, `total_failed`, `total_errors`, `overall_pass_rate_pct` FROM `workspace`.`retail_gold`.`data_quality_kpi`"
+        "SELECT 1 AS `record_marker`, `report_date`, `total_rules`, `total_passed`, `total_failed`, `total_errors`, `overall_pass_rate_pct` FROM `workspace`.`retail_gold`.`data_quality_kpi` WHERE EXISTS (SELECT COUNT(*) FROM `workspace`.`retail_monitoring`.`curation_publication` WHERE dataset_group='retail_silver_gold' HAVING COUNT(*)=1 AND COUNT(CASE WHEN status='PUBLISHED' AND LENGTH(TRIM(publication_id))>0 AND LENGTH(TRIM(published_version))>0 AND published_version=candidate_version AND published_at IS NOT NULL THEN 1 END)=1)"
       ],
       "catalog": "workspace",
       "schema": "retail_gold"
