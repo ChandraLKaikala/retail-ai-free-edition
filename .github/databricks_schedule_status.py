@@ -106,16 +106,17 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         return {"status": "SCHEDULE_NOT_EVALUATED", **snapshot}
 
     snapshot["expected"] = tick
-    if scheduled and start_time(scheduled[0]) >= tick:
-        if len(scheduled) > 1 and start_time(scheduled[0]) == start_time(scheduled[1]):
+    expected_window = [run for run in scheduled if tick <= start_time(run) <= tick + GRACE]
+    if expected_window:
+        if len(expected_window) > 1 and start_time(expected_window[0]) == start_time(expected_window[1]):
             return {"status": "SCHEDULED_ORDER_AMBIGUOUS", **snapshot}
-        result = scheduled[0]["state"]
+        result = expected_window[0]["state"]
         if result.get("life_cycle_state") in ACTIVE_STATES:
             status = "IN_PROGRESS"
         elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS":
             status = (
                 "LATER_SCHEDULED_SUCCESS"
-                if failed and start_time(failed[0]) >= tick
+                if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
         elif result.get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}:
@@ -123,6 +124,9 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         else:
             status = "RUN_STATE_NOT_EVALUATED"
         return {"status": status, **snapshot}
+
+    if scheduled and start_time(scheduled[0]) > tick + GRACE:
+        return {"status": "LATE_SCHEDULED_RUN_UNATTRIBUTED", **snapshot}
 
     if len(runs) >= history_limit and min(map(start_time, runs)) >= tick:
         return {"status": "HISTORY_LIMIT_REACHED", **snapshot}

@@ -58,6 +58,21 @@ class ScheduleStatusTests(unittest.TestCase):
         manual_only = summarize(self.schedule, [manual], self.now)
         self.assertIsNone(manual_only["latest_scheduled_success"])
 
+    def test_late_periodic_starts_are_not_attributed_to_the_expected_slot(self):
+        edge = fake_run(100, self.tick + timedelta(hours=2))
+        late = fake_run(101, self.tick + timedelta(hours=2, milliseconds=1))
+        early = fake_run(102, self.tick + timedelta(minutes=1))
+        self.assertEqual(summarize(self.schedule, [edge], self.now)["status"], "SUCCEEDED")
+        self.assertEqual(summarize(self.schedule, [late], self.now)["status"],
+                         "LATE_SCHEDULED_RUN_UNATTRIBUTED")
+        result = summarize(self.schedule, [late, early], self.now)
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(result["latest_scheduled_success"]["run_id"], late["run_id"])
+        late_active = fake_run(103, self.tick + timedelta(hours=2, seconds=1),
+                               state="RUNNING", result=None)
+        self.assertEqual(summarize(self.schedule, [late_active], self.now)["status"],
+                         "LATE_SCHEDULED_RUN_UNATTRIBUTED")
+
     def test_tied_periodic_start_times_do_not_invent_recovery_order(self):
         fail = fake_run(100, self.tick, result="FAILED")
         success = fake_run(101, self.tick)

@@ -90,6 +90,8 @@ Review effective workspace roles and grants separately.
 
 ## Read the scheduled run status
 
+The status report uses the two-hour observation window after the expected daily tick. A periodic run that starts later remains visible in history without certifying the expected slot.
+
 On `main`, run the workflow with `operation=status` to inspect scheduled
 job history with read-only Jobs API requests and skips the release test suite. The workflow
 uses a separate
