@@ -61,6 +61,10 @@ time.
 
 ## App dependency updates
 
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
+
 Edit the [app dependency inputs](../extensions/app/requirements.in) and rebuild the
 [app lock](../extensions/app/requirements.txt) for Databricks Apps on Linux and Python 3.11.
 Run the hash-verified install, dependency audit, and local app checks before
