@@ -46,7 +46,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
     EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity, fresh,
-    fresh_report_date, metric_answer, numeric_metric, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
+    fresh_report_date, metric_answer, numeric_metric, evaluation_data_identity, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
 from retail_knowledge_guides import render_guide, reviewed_guide, verified_guide_response
 dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
@@ -578,7 +578,8 @@ def verified_response(case, result, reference):
 EVALUATION_SCHEMA = """evaluation_id string, question_type string, query string,
     expected_agent string, actual_agent string, tool_correct boolean, response_supported boolean,
     latency_ms double, evaluated_at timestamp, run_id string, source_revision string,
-    contract_version int, expected_status string, actual_status string"""
+    contract_version int, expected_status string, actual_status string,
+    curation_publication_id string, score_delta_version long"""
 
 INTERACTION_SCHEMA = """interaction_id string, session_id string, query string, agent_name string,
     tool_used string, route string, source_document_ids string, response_summary string, status string,
@@ -615,7 +616,9 @@ def execute_evaluation():
     written = 0
     try:
         chunk_count = index_documents()
-        pin_score_views(spark, CAT)
+        data_identity = evaluation_data_identity(spark, CAT)
+        if pin_score_views(spark, CAT) != data_identity[1]:
+            raise RuntimeError("Score generation changed while initializing agent evaluation.")
         reference = collect_reference_evidence()
         interaction_rows, evaluation_rows = [], []
         for i, case in enumerate(EVALUATION_CASES, 1):
@@ -630,7 +633,10 @@ def execute_evaluation():
                                      source_docs, response[:1000], status, elapsed, stamp))
             evaluation_rows.append((evaluation_case_id(i), category, query, expected_route, route,
                                     route == expected_route, supported, elapsed, stamp, RUN_ID, SOURCE_REVISION,
-                                    EVALUATION_CONTRACT_VERSION, expected_status, status))
+                                    EVALUATION_CONTRACT_VERSION, expected_status, status, *data_identity))
+
+        if evaluation_data_identity(spark, CAT) != data_identity:
+            raise RuntimeError("Retail data generation changed while evaluating agent responses.")
 
         interactions = f"{CAT}.retail_genai.agent_interactions"
         spark.sql(f"CREATE TABLE IF NOT EXISTS {interactions} ({INTERACTION_SCHEMA}) USING DELTA")
@@ -645,6 +651,8 @@ def execute_evaluation():
         failed = sum(not row[6] for row in evaluation_rows)
         if failed:
             raise ValueError(f"{failed} evaluated answers did not match the reviewed contract.")
+        if evaluation_data_identity(spark, CAT) != data_identity:
+            raise RuntimeError("Retail data generation changed while publishing agent evidence.")
         persist_terminal_run("SUCCEEDED", "", written)
         print(f"Evaluation run {RUN_ID} | Knowledge chunks: {chunk_count} | Evaluated cases: {written} | All cases passed")
     except Exception:

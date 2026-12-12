@@ -22,7 +22,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
-from retail_agent_contract import EVALUATION_CASES, evaluation_identity, fresh, verified_evaluation_rows
+from retail_agent_contract import EVALUATION_CASES, evaluation_data_identity, evaluation_identity, fresh, verified_evaluation_rows
 from retail_quality_policy import required_business_date_queries
 from retail_demand_forecast import verified_forecast_product_version
 import uuid
@@ -108,6 +108,7 @@ if validate_optional:
             dbutils.widgets.get("deployed_source_revision").strip(),
             dbutils.widgets.get("evaluation_run_id").strip(),
         )
+        data_identity = evaluation_data_identity(spark, CAT)
         evaluations = (spark.table(f"{CAT}.retail_genai.evaluation_results")
                        .where(f"run_id = '{evaluation_run_id}'").limit(len(EVALUATION_CASES) + 1).collect())
         receipts = spark.sql(f"""
@@ -119,7 +120,8 @@ if validate_optional:
             len(receipts) == 1 and receipts[0]["status"] == "SUCCEEDED"
             and receipts[0]["rows_written"] == len(EVALUATION_CASES)
             and fresh(receipts[0]["end_time"], NOW)
-            and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id)
+            and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id, *data_identity)
+            and evaluation_data_identity(spark, CAT) == data_identity
         )
         add("agent_routing_eval", "genai", "PASS" if passed else "FAIL", passed, True,
             f"Evaluations: {len(evaluations)}; terminal receipts: {len(receipts)}")
