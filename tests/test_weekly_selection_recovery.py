@@ -8,7 +8,7 @@ import pytest
 
 def choose(current, previous):
     source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text(encoding="utf-8")
-    names = {"previous_release","verified_week_payload","get_or_train","select_release"}
+    names = {"previous_release","verified_week_payload","get_or_train","select_release","AmbiguousTrainingCandidate"}
     nodes = [n for n in ast.parse(source).body if getattr(n,"name","") in names]
     scope = dict(current_row=current, previous_row=previous, json=json)
     exec(compile(ast.Module(nodes,type_ignores=[]),"<real release selection>","exec"),scope)
@@ -41,3 +41,17 @@ def test_duplicate_keys_cannot_select_a_weekly_model_release(payload):
     assert choose(current, prior) == ({"id": "prior"}, {"id": "prior"}, "RuntimeError")
     with pytest.raises(RuntimeError, match="Malformed"):
         choose(current, None)
+
+
+def test_ambiguous_training_recovery_does_not_select_a_fallback():
+    source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
+    nodes = [n for n in ast.parse(source).body if getattr(n, "name", "") in
+             {"select_release", "AmbiguousTrainingCandidate"}]
+    scope = {}
+    exec(compile(ast.Module(nodes, type_ignores=[]), "<real release selection>", "exec"), scope)
+    def ambiguous():
+        raise scope["AmbiguousTrainingCandidate"]("Multiple finished training candidates")
+    def unexpected_fallback():
+        pytest.fail("Ambiguous recovery must stop before loading a fallback.")
+    with pytest.raises(scope["AmbiguousTrainingCandidate"]):
+        scope["select_release"](ambiguous, unexpected_fallback, dict)

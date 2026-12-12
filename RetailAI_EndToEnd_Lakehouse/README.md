@@ -455,3 +455,8 @@ A weekly candidate rejected by the promotion gate records its gate metrics, reje
 Canonical churn predictions record the curation publication ID and the pinned Delta versions of fact orders and customer dimensions used for daily scoring. Those versions can differ from the training inputs of a reused model. Before replacing the active generation, staging checks every row against that scoring receipt, the feature cutoff and both model versions. Older generations predate these nullable receipt fields.
 
 Daily scoring validates the current weekly receipt inside release selection. A malformed or ambiguous current receipt can fall back to one prior week after verifying its receipt and loading its artifacts. When the current receipt and artifacts are valid, scoring does not depend on the health of the older receipt. An invalid fallback stops scoring before publication.
+
+Interrupted model registration recovers only from one matching, finished training
+run. Multiple candidates or incomplete inventory stop the weekly release and
+leave prior model artifacts unchanged. Unambiguous artifact and training
+failures can still use the verified earlier release through the existing fallback.
