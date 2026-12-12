@@ -29,6 +29,7 @@ from sklearn.metrics import average_precision_score, balanced_accuracy_score, br
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
+from retail_publication import read_publication
 
 dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0])
 CAT = dbutils.widgets.get("catalog")
@@ -55,12 +56,13 @@ TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":samp
                 "transformation_version":"curated-coverage-v2","features":CHURN_FEAT,"split":"signed-hash-cohorts-v1",
                 "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
                 "anomaly_contamination":.05}
+
+
 def published_input():
-    row = spark.sql(f"""SELECT status,published_version,publication_id
-      FROM {OPS}.curation_publication WHERE dataset_group='retail_silver_gold'""").first()
-    if row is None or row.status!="PUBLISHED":
+    publication = read_publication(spark, f"{OPS}.curation_publication")
+    if publication is None or publication.status != "PUBLISHED":
         raise RuntimeError("Feature inputs have no completed curation publication")
-    return row.published_version,row.publication_id
+    return publication.published_version, publication.publication_id
 
 curation_version,publication_id = published_input()
 TRAIN_CONFIG["transformation_version"] = curation_version
