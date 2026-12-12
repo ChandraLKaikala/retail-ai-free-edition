@@ -445,41 +445,103 @@ def process_microbatch(batch_df, batch_id):
 
 # COMMAND ----------
 
-try:
-    query = (stream_events.writeStream.queryName(STREAM_NAME).foreachBatch(process_microbatch).option("checkpointLocation", CHECKPOINT).trigger(availableNow=True).start())
+def run_available_now():
+    query = (stream_events.writeStream.queryName(STREAM_NAME).foreachBatch(process_microbatch)
+             .option("checkpointLocation", CHECKPOINT).trigger(availableNow=True).start())
     query.awaitTermination()
-except Exception:
-    try:
-        spark.sql(f"""
-        UPDATE {executions_table} SET status = 'FAILED', finished_at = current_timestamp()
+
+
+def collect_committed_stream_rows():
+    # foreachBatch runs in a separate serverless process. Read persisted, per-invocation metrics.
+    return int(spark.sql(f"""SELECT COALESCE(SUM(bronze_rows),0) AS n
+        FROM {CAT}.retail_monitoring.streaming_metrics
+        WHERE stream_name=:stream AND status='SUCCEEDED' AND checkpoint_id=:checkpoint AND invocation_id=:invocation""",
+        args={"stream": STREAM_NAME, "checkpoint": CHECKPOINT_ID, "invocation": RUN_ID}).first().n)
+
+
+def write_stream_summary(status, rows):
+    finished = datetime.now(timezone.utc).replace(tzinfo=None)
+    duration = round((finished - _stream_start).total_seconds(), 2)
+    spark.sql(f"""
+        MERGE INTO {CAT}.retail_monitoring.pipeline_runs AS target
+        USING (
+            SELECT :invocation AS run_id, :status AS status, CAST(:rows AS BIGINT) AS rows_written,
+                   :started AS start_time, :finished AS end_time, :duration AS duration_seconds,
+                   :project AS project_version, :message AS error_message
+        ) AS source ON target.run_id = source.run_id AND target.notebook = '06_realtime_streaming'
+        WHEN MATCHED THEN UPDATE SET status=source.status, rows_written=source.rows_written,
+            end_time=source.end_time, duration_seconds=source.duration_seconds, error_message=source.error_message
+        WHEN NOT MATCHED THEN INSERT
+            (run_id, notebook, layer, status, rows_written, start_time, end_time, duration_seconds,
+             project_version, environment, error_message)
+        VALUES (source.run_id, '06_realtime_streaming', 'realtime', source.status, source.rows_written,
+                source.start_time, source.end_time, source.duration_seconds, source.project_version,
+                'free-edition', source.error_message)
+        """, args={"invocation": RUN_ID, "status": status, "rows": rows, "started": _stream_start,
+                    "finished": finished, "duration": duration, "project": PROJECT_VERSION,
+                    "message": "Stream attempt did not finalize" if status == "FAILED" else ""}).collect()
+
+
+def finish_stream_receipt(status, rows=None):
+    spark.sql(f"""
+        UPDATE {executions_table} SET status = :status, rows_written = :rows,
+            finished_at = current_timestamp()
         WHERE workflow_run_id = :workflow AND invocation_id = :invocation AND checkpoint_id = :checkpoint
-        """, args=execution_identity)
-    except Exception as audit_error:
-        print(f"Unable to record stream failure ({type(audit_error).__name__}).")
-    raise
-print(f"✅ AvailableNow streaming run completed successfully: {query.name}")
+          AND status = 'RUNNING'
+        """, args={**execution_identity, "status": status, "rows": rows}).collect()
+    results = spark.sql(f"""
+        SELECT status, rows_written FROM {executions_table}
+        WHERE workflow_run_id = :workflow AND invocation_id = :invocation AND checkpoint_id = :checkpoint
+        LIMIT 2
+        """, args=execution_identity).collect()
+    if len(results) != 1:
+        raise RuntimeError("Expected one stream execution receipt.")
+    return results[0]
+
+
+def mark_stream_succeeded(rows):
+    receipt = finish_stream_receipt("SUCCEEDED", rows)
+    if receipt.status != "SUCCEEDED" or receipt.rows_written != rows:
+        raise RuntimeError("Stream execution did not confirm committed rows.")
+
+
+def mark_stream_failed():
+    return finish_stream_receipt("FAILED").status
+
+
+def run_and_finalize():
+    rows = 0
+    finalizing = False
+    try:
+        run_available_now()
+        rows = collect_committed_stream_rows()
+        write_stream_summary("SUCCEEDED", rows)
+        finalizing = True
+        mark_stream_succeeded(rows)
+    except Exception:
+        try:
+            # An acknowledged SQL exception may arrive after the Delta write.
+            # The conditional update never overwrites a terminal success.
+            actual = mark_stream_failed()
+            if finalizing and actual == "SUCCEEDED":
+                return
+            write_stream_summary("FAILED", rows)
+        except Exception as audit_error:
+            print(f"Unable to reconcile stream failure ({type(audit_error).__name__}).")
+        raise
+
+
+run_and_finalize()
+print("AvailableNow streaming and monitoring completed.")
 print("Re-run this notebook later to land and process the next incremental event batch.")
 
 # COMMAND ----------
 
-# DBTITLE 1,Streaming Display & Monitoring
-display(spark.sql(f"""SELECT event_minute, channel, order_count, unique_customers, revenue, avg_order_value, last_updated FROM {CAT}.retail_gold.live_sales_minute ORDER BY event_minute DESC, revenue DESC LIMIT 30"""))
-display(spark.sql(f"""SELECT stream_name, microbatch_id, input_rows, processing_ms, event_lag_seconds, status, batch_finished_at FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='{STREAM_NAME}' ORDER BY microbatch_id DESC LIMIT 20"""))
-print("Free Edition streaming pattern: finite landing batch + Trigger.AvailableNow() + persistent checkpoint.")
-# foreachBatch runs in a separate serverless process, so read persisted metrics.
-# The persistent checkpoint excludes concurrent writers to this stream.
-_stream_end = datetime.now(timezone.utc).replace(tzinfo=None)
-rows_written = int(spark.sql(f"""SELECT COALESCE(SUM(bronze_rows),0) AS n
- FROM {CAT}.retail_monitoring.streaming_metrics
- WHERE stream_name=:stream AND status='SUCCEEDED' AND checkpoint_id=:checkpoint AND invocation_id=:invocation""",
- args={"stream": STREAM_NAME, "checkpoint": CHECKPOINT_ID, "invocation": RUN_ID}).first().n)
-_stream_duration = round((_stream_end - _stream_start).total_seconds(), 2)
-_run_df = spark.createDataFrame([(RUN_ID,'06_realtime_streaming','realtime','SUCCEEDED',rows_written,_stream_start,_stream_end,_stream_duration,PROJECT_VERSION,'free-edition','')],['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
-_run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")
-print(f"Pipeline monitoring row recorded | Bronze rows={rows_written} | duration={_stream_duration}s")
-
-spark.sql(f"""
-UPDATE {executions_table} SET status = 'SUCCEEDED', rows_written = :rows,
-    finished_at = current_timestamp()
-WHERE workflow_run_id = :workflow AND invocation_id = :invocation AND checkpoint_id = :checkpoint
-""", args={**execution_identity, "rows": rows_written})
+# DBTITLE 1,Streaming Display
+try:
+    display(spark.sql(f"""SELECT event_minute, channel, order_count, unique_customers, revenue, avg_order_value, last_updated
+        FROM {CAT}.retail_gold.live_sales_minute ORDER BY event_minute DESC, revenue DESC LIMIT 30"""))
+    display(spark.sql(f"""SELECT stream_name, microbatch_id, input_rows, processing_ms, event_lag_seconds, status, batch_finished_at
+        FROM {CAT}.retail_monitoring.streaming_metrics WHERE stream_name='{STREAM_NAME}' ORDER BY microbatch_id DESC LIMIT 20"""))
+except Exception as error:
+    print(f"Streaming preview unavailable ({type(error).__name__}).")
