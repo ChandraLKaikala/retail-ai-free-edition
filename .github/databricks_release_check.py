@@ -294,6 +294,7 @@ def check_saved_job_entrypoints(plan, config):
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
         check_job_entrypoints(observed, config["resources"]["jobs"][key], resource, saved_plan=True)
         check_job_schedule(observed, config["resources"]["jobs"][key], resource)
+        check_job_timeouts(observed, config["resources"]["jobs"][key], resource)
 
 
 def smoke_check(summary, config):
