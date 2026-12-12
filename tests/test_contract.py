@@ -15,6 +15,7 @@ A missing file is never a silent pass:
 """
 
 import ast
+import runpy
 import json
 import re
 from pathlib import Path
@@ -208,6 +209,8 @@ def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
     queries = next(n for n in tree.body if isinstance(n, ast.Assign)
                    and any(isinstance(x, ast.Name) and x.id == "queries" for x in n.targets))
     scope = {"CAT": "workspace"}
+    date_queries = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["required_business_date_queries"]
+    scope["reviewed_date_queries"] = date_queries(scope["CAT"])
     exec(compile(ast.Module(body=[queries], type_ignores=[]), "<runtime queries>", "exec"), scope)
     checks = {name: (sql, expected) for name, sql, expected in scope["queries"]}
     for name in ("silver_bronze_order_reconciliation", "gold_silver_customer_reconciliation",
@@ -949,7 +952,7 @@ def test_stream_run_log_uses_committed_rows():
     assert 'counters["inserted"] = int(merge_result["num_inserted_rows"])' in notebook
     assert "COALESCE(SUM(bronze_rows),0)" in notebook
     assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
-    assert "'realtime','SUCCEEDED',rows_written" in notebook
+    assert "write_stream_summary(\"SUCCEEDED\", rows)" in notebook
 
 def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
     source = (ROOT / "scripts/review_ml_retention.py").read_text()
@@ -1125,8 +1128,8 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert "AND t.microbatch_id = s.microbatch_id AND t.invocation_id = s.invocation_id" in stream
     assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
     assert stream.index("INSERT INTO {executions_table}") < stream.index("query.awaitTermination()")
-    assert stream.index("query.awaitTermination()") < stream.index("SET status = 'SUCCEEDED', rows_written")
-    assert "SET status = 'FAILED', finished_at" in stream
+    assert "AND status = 'RUNNING'" in stream
+    assert "return finish_stream_receipt(\"FAILED\").status" in stream
     assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
     assert "latest_readback.name == latest_commit.name" in maintenance
