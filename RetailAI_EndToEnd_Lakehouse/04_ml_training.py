@@ -421,16 +421,33 @@ previous_row = next((r for r in release_rows if r.release_week<week), None)
 def previous_release():
     return verified_week_payload(previous_row) if previous_row is not None else None
 
+class AmbiguousTrainingCandidate(RuntimeError):
+    """Recovery cannot prove which training evidence owns a weekly release."""
+
+
+def finished_training_candidate(experiment_id):
+    trained = registry.search_runs([experiment_id],
+        filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
+        max_results=2, order_by=["attributes.start_time DESC"])
+    if len(trained) > 1 or getattr(trained, "token", None):
+        raise AmbiguousTrainingCandidate("Multiple finished training candidates for the weekly release")
+    if not trained:
+        return None
+    run_id = trained[0].info.run_id
+    if not isinstance(run_id, str) or not run_id.strip() or run_id != run_id.strip():
+        raise AmbiguousTrainingCandidate("Invalid finished training candidate identity")
+    return run_id
+
+
 def get_or_train():
     if current_row is not None:
         return verified_week_payload(current_row)
     if bounds.train_through is None:
         raise ValueError("No uninterrupted 210-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
-    trained = registry.search_runs([experiment.experiment_id],
-        filter_string=f"tags.release_key = '{release_key}' AND attributes.status = 'FINISHED'",
-        max_results=1, order_by=["attributes.start_time DESC"])
-    run_id = trained[0].info.run_id if trained else train_release(bounds.train_through, previous_release())
+    run_id = finished_training_candidate(experiment.experiment_id)
+    if run_id is None:
+        run_id = train_release(bounds.train_through, previous_release())
     if published_input() != (curation_version,publication_id):
         raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
@@ -446,6 +463,9 @@ def select_release(select_current, read_previous, loader):
     try:
         payload = select_current()
         return payload, loader(payload), None
+    except AmbiguousTrainingCandidate:
+        # Ambiguous input cannot produce correct release or fallback provenance.
+        raise
     except Exception as exc:
         previous = read_previous()
         if previous is None:
