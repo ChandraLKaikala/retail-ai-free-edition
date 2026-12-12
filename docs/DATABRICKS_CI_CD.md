@@ -88,6 +88,10 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
+
 ## Read the scheduled run status
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
