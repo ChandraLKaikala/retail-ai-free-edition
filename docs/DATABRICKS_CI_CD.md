@@ -175,6 +175,8 @@ changes into those folders.
 
 ## Verify the existing Retail deployment
 
+Runtime validation stores exception types in the latest and historical check rows. Use the check name, run ID and task outcome for diagnosis before reviewing restricted provider diagnostics. Raw provider messages are excluded from these result tables.
+
 CI reuses target `free` and its existing workspace root. Run
 `databricks bundle summary -t free` and check these mappings.
 
