@@ -32,7 +32,7 @@ _silver_start = datetime.now(timezone.utc).replace(tzinfo=None)
 NOW = _silver_start
 MANIFEST = f"{CAT}.retail_monitoring.ingestion_manifest"
 PUBLICATION = f"{CAT}.retail_monitoring.curation_publication"
-CURATION_VERSION = "retail-curation-v3"
+CURATION_VERSION = "retail-curation-v4"
 publication = read_publication(spark, PUBLICATION)
 revision_refresh = publication is None or publication.published_version != CURATION_VERSION
 # Fail before opening a publication rather than partially committing a large backlog.
@@ -228,12 +228,18 @@ SELECT payment_id, order_id, amount, method, status as payment_status,
 FROM {CAT}.retail_bronze.payments WHERE amount>0 AND {affected('retail_silver.fact_payments')}
 """)
 publish("retail_silver.fact_shipments", "shipment_id", f"""
-SELECT shipment_id, order_id, carrier, tracking_number, status as shipment_status,
-       TRY_CAST(ship_date AS DATE) as ship_date, TRY_CAST(estimated_delivery AS DATE) as estimated_delivery,
-       TRY_CAST(actual_delivery AS DATE) as actual_delivery, weight_kg,
-       CASE WHEN actual_delivery IS NULL THEN CAST(NULL AS BOOLEAN)
-            WHEN TRY_CAST(actual_delivery AS DATE)<=TRY_CAST(estimated_delivery AS DATE) THEN true ELSE false END as delivered_on_time
-FROM {CAT}.retail_bronze.shipments
+WITH dated_shipments AS (
+    SELECT shipment_id, order_id, carrier, tracking_number, status as shipment_status,
+           TRY_CAST(ship_date AS DATE) as ship_date, TRY_CAST(estimated_delivery AS DATE) as estimated_delivery,
+           TRY_CAST(actual_delivery AS DATE) as actual_delivery, weight_kg
+    FROM {CAT}.retail_bronze.shipments
+)
+SELECT shipment_id, order_id, carrier, tracking_number, shipment_status,
+       ship_date, estimated_delivery, actual_delivery, weight_kg,
+       CASE WHEN ship_date IS NOT NULL AND estimated_delivery >= ship_date
+                  AND actual_delivery BETWEEN ship_date AND current_date()
+            THEN actual_delivery <= estimated_delivery END AS delivered_on_time
+FROM dated_shipments
 """)
 print("Created: fact_payments, fact_shipments")
 

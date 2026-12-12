@@ -22,6 +22,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
+from retail_quality_policy import required_business_date_queries
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW=datetime.now(timezone.utc).replace(tzinfo=None); checks=[]
@@ -37,20 +38,21 @@ expected = [
 'retail_ml.churn_predictions','retail_monitoring.ingestion_manifest']
 for obj in expected:
     ok=spark.catalog.tableExists(f"{CAT}.{obj}"); add(f"object:{obj}","objects","PASS" if ok else "FAIL",ok,True)
+reviewed_date_queries = required_business_date_queries(CAT)
 queries=[
 ("uncurated_ingestion_batches",f"SELECT COUNT(*) FROM {CAT}.retail_monitoring.ingestion_manifest WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')",0),
 ("orders_customer_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT ANTI JOIN {CAT}.retail_bronze.customers c ON o.customer_id=c.customer_id",0),
 ("items_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items i LEFT ANTI JOIN {CAT}.retail_bronze.orders o ON i.order_id=o.order_id",0),
 ("returns_product_order_fk",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r LEFT ANTI JOIN {CAT}.retail_bronze.order_items i ON r.order_id=i.order_id AND r.product_id=i.product_id",0),
 ("cancelled_shipments",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments s JOIN {CAT}.retail_bronze.orders o ON s.order_id=o.order_id WHERE o.status='Cancelled'",0),
-("future_orders",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE try_cast(order_date AS DATE)>current_date()",0),
+("future_orders",reviewed_date_queries["QR007"],0),
 ("order_gross_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o LEFT JOIN (SELECT order_id,ROUND(SUM(line_total),2) x FROM {CAT}.retail_bronze.order_items GROUP BY order_id HAVING COUNT(*) = COUNT(line_total)) i ON o.order_id=i.order_id WHERE o.order_total IS NULL OR i.x IS NULL OR ROUND(ABS(o.order_total-i.x),2)>0.01",0),
 ("returned_orders_have_approved_return",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE o.status='Returned' AND NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.returns r WHERE r.order_id=o.order_id AND r.status='Approved')",0),
 ("noncancelled_orders_have_completed_payment",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE o.status<>'Cancelled' AND NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.payments p WHERE p.order_id=o.order_id AND p.status='Completed')",0),
 ("cancelled_orders_have_no_completed_payment",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE o.status='Cancelled' AND EXISTS (SELECT 1 FROM {CAT}.retail_bronze.payments p WHERE p.order_id=o.order_id AND p.status='Completed')",0),
 ("negative_inventory_stock",f"SELECT COUNT(*) FROM (SELECT product_id,warehouse_id,SUM(quantity) stock FROM {CAT}.retail_bronze.inventory_events GROUP BY product_id,warehouse_id) x WHERE stock<0",0),
-("shipment_delivery_temporal",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE actual_delivery IS NOT NULL AND (try_cast(actual_delivery AS DATE)<try_cast(ship_date AS DATE) OR try_cast(actual_delivery AS DATE)>current_date())",0),
-("return_date_temporal",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE try_cast(r.return_date AS DATE)<=try_cast(o.order_date AS DATE) OR try_cast(r.return_date AS DATE)>current_date()",0),
+("shipment_delivery_temporal",reviewed_date_queries["QR035"],0),
+("return_date_temporal",reviewed_date_queries["QR036"],0),
 ("dq_rule_errors",f"SELECT COUNT(*) FROM {CAT}.retail_quality.quality_results WHERE status='ERROR'",0),
 ("bronze_silver_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders b LEFT ANTI JOIN {CAT}.retail_silver.fact_orders s ON b.order_id=s.order_id",0),
 ("silver_gold_customer_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_gold.customer_360 g ON s.customer_id=g.customer_id",0),

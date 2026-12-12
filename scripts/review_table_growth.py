@@ -27,7 +27,7 @@ def growth_query(catalog):
     selects = []
     for table, (stamp, _) in TABLES.items():
         selects.append(f"""SELECT '{table}' AS asset, count(*) AS total,
-            count_if({stamp} IS NULL) AS missing_date,
+            count_if(TRY_CAST({stamp} AS DATE) IS NULL) AS missing_date,
             count_if(TRY_CAST({stamp} AS DATE) > current_date()) AS future_date,
             count_if(TRY_CAST({stamp} AS DATE) BETWEEN date_sub(current_date(),29) AND current_date()) AS recent_30d,
             count_if(TRY_CAST({stamp} AS DATE) < date_sub(current_date(),365)) AS older_than_365d,

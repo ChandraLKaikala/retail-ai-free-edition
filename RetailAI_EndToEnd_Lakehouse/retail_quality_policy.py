@@ -32,15 +32,26 @@ def settled_payment_mismatches(CAT):
     """
 
 
+def required_business_date_queries(CAT):
+    """Share exact reviewed SQL with the independent runtime validator."""
+    return {
+        "QR004": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE try_cast(registration_date AS DATE) IS NULL OR try_cast(registration_date AS DATE) > current_date()",
+        "QR007": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE try_cast(order_date AS DATE) IS NULL OR try_cast(order_date AS DATE) > current_date()",
+        "QR035": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE try_cast(ship_date AS DATE) IS NULL OR try_cast(ship_date AS DATE) > current_date() OR (actual_delivery IS NOT NULL AND (try_cast(actual_delivery AS DATE) IS NULL OR try_cast(actual_delivery AS DATE)<try_cast(ship_date AS DATE) OR try_cast(actual_delivery AS DATE)>current_date()))",
+        "QR036": f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE try_cast(r.return_date AS DATE) IS NULL OR try_cast(o.order_date AS DATE) IS NULL OR try_cast(r.return_date AS DATE)<=try_cast(o.order_date AS DATE) OR try_cast(r.return_date AS DATE)>current_date()",
+    }
+
+
 def reviewed_rules(CAT):
+    date_queries = required_business_date_queries(CAT)
     return [
       ("QR001","customers","customer_id","uniqueness","No duplicate customer IDs","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT customer_id) FROM {CAT}.retail_bronze.customers"),
       ("QR002","customers","email","completeness","Email is populated","error",1.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email IS NULL OR TRIM(email) = ''"),
       ("QR003","customers","email","validity","Email has a basic valid shape","warning",5.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE email IS NULL OR email NOT LIKE '%@%.%'"),
-      ("QR004","customers","registration_date","validity","Registration date is present, valid and not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.customers WHERE try_cast(registration_date AS DATE) IS NULL OR try_cast(registration_date AS DATE) > current_date()"),
+      ("QR004","customers","registration_date","validity","Registration date is present, valid and not in the future","error",0.0,True,date_queries["QR004"]),
       ("QR005","orders","customer_id","referential_integrity","Orders reference valid customers","critical",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.customers c WHERE c.customer_id = o.customer_id)"),
       ("QR006","orders","order_total","validity","Gross order total is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE order_total IS NULL OR order_total <= 0"),
-      ("QR007","orders","order_date","timeliness","Order date is present, valid and not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders WHERE try_cast(order_date AS DATE) IS NULL OR try_cast(order_date AS DATE) > current_date()"),
+      ("QR007","orders","order_date","timeliness","Order date is present, valid and not in the future","error",0.0,True,date_queries["QR007"]),
       ("QR008","order_items","quantity","validity","Item quantity is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE quantity IS NULL OR quantity <= 0"),
       ("QR009","order_items","unit_price","validity","Item price is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.order_items WHERE unit_price IS NULL OR unit_price <= 0"),
       ("QR010","payments","amount","validity","Payment/refund amount is positive","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.payments WHERE amount IS NULL OR amount <= 0"),
@@ -68,8 +79,8 @@ def reviewed_rules(CAT):
       ("QR032","payments","status","consistency","Every non-cancelled order has a completed payment","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE o.status<>'Cancelled' AND NOT EXISTS (SELECT 1 FROM {CAT}.retail_bronze.payments p WHERE p.order_id=o.order_id AND p.status='Completed')"),
       ("QR033","payments","status","consistency","Cancelled orders do not retain a completed payment","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders o WHERE o.status='Cancelled' AND EXISTS (SELECT 1 FROM {CAT}.retail_bronze.payments p WHERE p.order_id=o.order_id AND p.status='Completed')"),
       ("QR034","inventory_events","quantity","consistency","Aggregate physical stock is not negative","error",0.0,True,f"SELECT COUNT(*) FROM (SELECT product_id,warehouse_id,SUM(quantity) AS stock FROM {CAT}.retail_bronze.inventory_events GROUP BY product_id,warehouse_id) x WHERE stock<0"),
-      ("QR035","shipments","actual_delivery","consistency","Actual delivery is on/after ship date and not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.shipments WHERE try_cast(ship_date AS DATE) IS NULL OR try_cast(ship_date AS DATE) > current_date() OR (actual_delivery IS NOT NULL AND (try_cast(actual_delivery AS DATE) IS NULL OR try_cast(actual_delivery AS DATE)<try_cast(ship_date AS DATE) OR try_cast(actual_delivery AS DATE)>current_date()))"),
-      ("QR036","returns","return_date","consistency","Return date is after the order date and not in the future","error",0.0,True,f"SELECT COUNT(*) FROM {CAT}.retail_bronze.returns r JOIN {CAT}.retail_bronze.orders o ON r.order_id=o.order_id WHERE try_cast(r.return_date AS DATE) IS NULL OR try_cast(o.order_date AS DATE) IS NULL OR try_cast(r.return_date AS DATE)<=try_cast(o.order_date AS DATE) OR try_cast(r.return_date AS DATE)>current_date()"),
+      ("QR035","shipments","actual_delivery","consistency","Actual delivery is on/after ship date and not in the future","error",0.0,True,date_queries["QR035"]),
+      ("QR036","returns","return_date","consistency","Return date is after the order date and not in the future","error",0.0,True,date_queries["QR036"]),
       ("QR037","orders","order_id","uniqueness","Order keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT order_id) FROM {CAT}.retail_bronze.orders"),
       ("QR038","order_items","item_id","uniqueness","Item keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT item_id) FROM {CAT}.retail_bronze.order_items"),
       ("QR039","payments","payment_id","uniqueness","Payment keys are present and unique","critical",0.0,True,f"SELECT COUNT(*) - COUNT(DISTINCT payment_id) FROM {CAT}.retail_bronze.payments"),

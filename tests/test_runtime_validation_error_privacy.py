@@ -2,6 +2,7 @@
 
 import ast
 from pathlib import Path
+import runpy
 from types import SimpleNamespace
 
 
@@ -30,6 +31,9 @@ def test_persisted_validation_rows_exclude_provider_error_payloads():
     checks = []
     scope = {"spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
              "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "checks": checks}
+    scope["required_business_date_queries"] = runpy.run_path(
+        str(NOTEBOOK.with_name("retail_quality_policy.py"))
+    )["required_business_date_queries"]
     exec(compile(ast.Module(body=tree.body[first:last], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
     by_name = {row["check_name"]: row for row in checks}
     for name in ("uncurated_ingestion_batches", "ml_customer_coverage", "agent_routing_eval",

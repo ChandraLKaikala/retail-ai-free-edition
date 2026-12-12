@@ -1,5 +1,6 @@
 from pathlib import Path
 import sqlite3
+import re
 import sys
 from datetime import date, timedelta
 
@@ -15,25 +16,28 @@ def test_growth_review_counts_dates_without_mutating_source_tables():
     conn.create_function("to_date", 1, lambda stamp: stamp)
     conn.create_function("fixture_date", 0, today.isoformat)
     conn.create_function("date_sub", 2, lambda stamp,days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
-    # SQLite doesn't support TRY_CAST or proper DATE casting like Databricks.
-    # For this test, we simplify the query to work in SQLite while preserving the logic.
-    query = growth_query("fixture")
-    query = query.replace("current_date()", "fixture_date()")
-    query = query.replace("count_if(", "sum(")
-    # For SQLite: min/max on timestamp strings, comparisons work as strings, no TRY_CAST needed
-    query = query.replace("TRY_CAST(", "")
-    query = query.replace(" AS DATE)", "")
-    offsets = (None,-366,-365,-30,-29,0,1)
+    def cast_fixture(stamp):
+        try:
+            return date.fromisoformat(stamp).isoformat()
+        except (TypeError, ValueError):
+            return None
+
+    conn.create_function("cast_fixture", 1, cast_fixture)
+    # Preserve the query's SQL structure. Native TRY_CAST is tested separately.
+    query = growth_query("fixture").replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
+    query = re.sub(r"TRY_CAST\(([^()]+) AS DATE\)", r"cast_fixture(\1)", query)
+    offsets = (None, -366, -365, -30, -29, 0, 1)
     for name,(stamp,_) in TABLES.items():
         table = name.replace(".", "_")
         query = query.replace("fixture."+name, table)
         conn.execute(f"CREATE TABLE {table} ({stamp} TEXT)")
         conn.executemany(f"INSERT INTO {table} VALUES (?)", [
-            (None if n is None else (today+timedelta(days=n)).isoformat(),) for n in offsets])
+            (None if n is None else (today+timedelta(days=n)).isoformat(),) for n in offsets] + [("impossible-date",)])
     rows = list(conn.execute(query))
     inventory = summarize(rows)
     for row in inventory.values():
-        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [7,1,1,2,1]
+        assert [row[k] for k in ("rows","undated","future","recent_30d","older_than_365d")] == [8,2,1,2,1]
+        assert row["days_30_to_365"] == 2
     with pytest.raises(ValueError, match="Incomplete"):
         summarize(rows[:-1])
     with pytest.raises(ValueError, match="duplicate"):

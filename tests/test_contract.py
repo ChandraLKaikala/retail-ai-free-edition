@@ -15,6 +15,7 @@ A missing file is never a silent pass:
 """
 
 import ast
+import runpy
 import json
 import re
 from pathlib import Path
@@ -208,6 +209,8 @@ def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
     queries = next(n for n in tree.body if isinstance(n, ast.Assign)
                    and any(isinstance(x, ast.Name) and x.id == "queries" for x in n.targets))
     scope = {"CAT": "workspace"}
+    date_queries = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["required_business_date_queries"]
+    scope["reviewed_date_queries"] = date_queries(scope["CAT"])
     exec(compile(ast.Module(body=[queries], type_ignores=[]), "<runtime queries>", "exec"), scope)
     checks = {name: (sql, expected) for name, sql, expected in scope["queries"]}
     for name in ("silver_bronze_order_reconciliation", "gold_silver_customer_reconciliation",
