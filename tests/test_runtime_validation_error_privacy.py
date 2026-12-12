@@ -1,6 +1,7 @@
 """Exercise the notebook's validation handlers without live data."""
 
 import ast
+import runpy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,14 +22,18 @@ def test_persisted_validation_rows_exclude_provider_error_payloads():
     fixture = SimpleNamespace(
         conf=None,
         sql=fail,
+        table=fail,
         catalog=SimpleNamespace(tableExists=lambda _: True),
     )
     widgets = SimpleNamespace(
         dropdown=lambda *args: None, text=lambda *args: None,
-        get=lambda name: "true" if name == "validate_optional_paths" else "123",
+        get=lambda name: {
+            "validate_optional_paths": "true", "deployed_source_revision": "a" * 64, "evaluation_run_id": "b" * 32,
+        }.get(name, "123"),
     )
     checks = []
-    scope = {"spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
+    contract = runpy.run_path(str(NOTEBOOK.with_name("retail_agent_contract.py")))
+    scope = {**contract, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
              "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "checks": checks}
     exec(compile(ast.Module(body=tree.body[first:last], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
     by_name = {row["check_name"]: row for row in checks}
