@@ -17,6 +17,7 @@
 
 # DBTITLE 1,Agent Tools & Routing
 from pyspark.sql import functions as F
+import json
 import re
 _default_catalog = spark.sql("SELECT current_catalog() AS catalog").first()["catalog"]
 if not isinstance(_default_catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", _default_catalog):
@@ -196,6 +197,30 @@ def get_executive_kpi():
             f"| Active Products | {int(r.active_products):,} |\n"
             f"| Open Tickets | {int(r.open_tickets):,} |")
 
+def get_release_model_labels():
+    """Derive algorithm labels from the weekly release receipt, not assumptions."""
+    try:
+        rows = spark.sql(f"""SELECT payload FROM {CAT}.retail_ml.verified_releases
+            ORDER BY release_week DESC LIMIT 1""").collect()
+    except Exception:
+        return None
+    if len(rows) != 1 or not isinstance(rows[0].payload, str) or not rows[0].payload.strip():
+        return None
+    try:
+        payload = json.loads(rows[0].payload)
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    algorithm = payload.get("churn_algorithm_name")
+    k = payload.get("segmentation_k")
+    labels = {}
+    if isinstance(algorithm, str) and algorithm.strip():
+        labels["churn_algorithm"] = algorithm.strip()
+    if type(k) is int and 1 <= k <= 20:
+        labels["segmentation_k"] = k
+    return labels or None
+
 def get_ml_model_summary():
     churn = spark.sql(f"""SELECT COUNT(*) as total,
         SUM(churn_predicted) as high_risk,
@@ -208,11 +233,17 @@ def get_ml_model_summary():
     if len(segs) > 4 or any(not isinstance(row.segment_label, str) or not row.segment_label.strip()
                             or type(row.n) is not int or row.n < 1 for row in segs) or sum(row.n for row in segs) != churn.total:
         raise RuntimeError("Segmentation does not reconcile with pinned scores")
-    out = (f"**Churn Model** (Random Forest)\n"
+    release_labels = get_release_model_labels() or {}
+    churn_algorithm = release_labels.get("churn_algorithm")
+    segmentation_k = release_labels.get("segmentation_k")
+    churn_title = f"**Churn Model** ({churn_algorithm})\n" if churn_algorithm else "**Churn Model**\n"
+    segmentation_title = (f"**Segmentation** (KMeans k={segmentation_k})\n" if segmentation_k is not None
+                          else "**Segmentation**\n")
+    out = (f"{churn_title}"
            f"- Scored: {int(churn.total):,} customers\n"
            f"- High Risk (>=50%): {int(churn.high_risk):,}\n"
            f"- Avg Churn Probability: {churn.avg_prob}%\n\n"
-           f"**Segmentation** (KMeans k=4)\n")
+           f"{segmentation_title}")
     for segment in segs:
         out += f"- {segment.segment_label}: {segment.n:,} customers\n"
     return out
