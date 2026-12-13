@@ -267,6 +267,11 @@ def train_release(as_of, previous, report_only=False):
         model.fit(train[CHURN_FEAT], train.churn_label)
         candidates.append((churn_metrics(model, validation)["f1"], model))
     churn = max(candidates, key=lambda result: result[0])[1]
+    # Track winning algorithm name for downstream consumers (R07)
+    churn_algorithm_name = type(churn).__name__
+    if hasattr(churn, "named_steps") and "standardscaler" in churn.named_steps:
+        # It's a Pipeline, get the final estimator name
+        churn_algorithm_name = type(list(churn.named_steps.values())[-1]).__name__
     development = pd.concat([train, validation], ignore_index=True)
     # Freeze the validation-selected fit before loading either holdout.
     gate_metrics = churn_metrics(churn, gate)
@@ -317,6 +322,7 @@ def train_release(as_of, previous, report_only=False):
                   "gate_passed":gate_reason is None,"gate_reason":gate_reason,"gate_prevalence":prevalence,
                   "gate_metrics":gate_metrics,"incumbent_gate_metrics":incumbent_scores,
                   "incumbent_version":previous["churn_model"]["version"] if previous else None,
+                  "churn_algorithm_name":churn_algorithm_name,"segmentation_k":TRAIN_CONFIG["frequency_groups"],
                   "final_metrics":metrics,"final_cohorts":cohorts,
                   "incumbent_final_metrics":churn_metrics(incumbent,test) if previous else None}
         mlflow.log_dict(report,"evaluation/report.json")
@@ -346,6 +352,8 @@ def train_release(as_of, previous, report_only=False):
             "configuration_digest":CONFIG_DIGEST,"training_config":TRAIN_CONFIG,"final_cohorts":cohorts,"gate_metrics":gate_metrics,
             "incumbent_gate_metrics": incumbent_scores,
             "incumbent_final_metrics": report["incumbent_final_metrics"], "labels": {str(cluster): label for cluster, label in zip(centres.sort_values().index, ["Low frequency","Medium frequency","High frequency"])},
+            "churn_algorithm_name":churn_algorithm_name,
+            "segmentation_k":TRAIN_CONFIG["frequency_groups"],
             "baseline_orders_90d": float(development.orders_90d.mean()),
             "baseline_sd_orders_90d": float(development.orders_90d.std()), **metrics,
             "example": example.to_dict(orient="records"),
@@ -374,8 +382,7 @@ def publish_release(run_id):
 
 # Publish the complete verified set in one Delta transaction. Retry an already
 # committed week by reading its release record. The job permits one active run.
-if not evaluation_only:
-    spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.verified_releases
  (release_week DATE, payload STRING, published_at TIMESTAMP) USING DELTA""")
 # Consecutive committed dates certify zero-activity days. A recent order alone
 # cannot establish that its preceding lookback or a subsequent label is complete.
