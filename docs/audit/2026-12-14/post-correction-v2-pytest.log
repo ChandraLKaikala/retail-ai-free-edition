@@ -1,0 +1,28 @@
+.................................F...................................... [ 22%]
+........................................................................ [ 44%]
+........................................................................ [ 66%]
+........................................................................ [ 88%]
+................................... [ 99%]
+...                                                                      [100%]
+=================================== FAILURES ===================================
+______________ test_app_product_revenue_is_labeled_net_of_refunds ______________
+
+    def test_app_product_revenue_is_labeled_net_of_refunds():
+        tree = ast.parse((ROOT / "extensions/app/app.py").read_text(encoding="utf-8"))
+        assignment = next(node for node in tree.body if isinstance(node, ast.Assign)
+                          and getattr(node.targets[0], "id", None) == "QUERIES")
+        query_node = next(value for key, value in zip(assignment.value.keys, assignment.value.values)
+                          if ast.literal_eval(key) == "products")
+>       statement = eval(compile(ast.Expression(query_node), "<app-products>", "eval"), {"CAT": "fixture"})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_validation_guards.py:120:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+>   ???
+E   NameError: name 'CATALOG' is not defined
+
+<app-products>:343: NameError
+=========================== short test summary info ============================
+FAILED tests/test_audit_validation_guards.py::test_app_product_revenue_is_labeled_net_of_refunds
+1 failed, 325 passed, 37 subtests passed in 2.80s

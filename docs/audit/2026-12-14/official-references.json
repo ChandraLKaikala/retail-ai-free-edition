@@ -1,0 +1,111 @@
+{
+  "accessed_on": "2026-12-14",
+  "source_policy": "Primary official documentation; statements are source constraints, not observed workspace behavior",
+  "references": [
+    {
+      "id": "FE",
+      "url": "https://docs.databricks.com/aws/en/getting-started/free-edition-limitations",
+      "verified_scope": "Serverless only; one 2X-Small SQL warehouse; five concurrent job tasks/account; one active pipeline/type; up to three Apps that stop after24h; fair-use quota; no SLA; account-level APIs and SCIM/SSO admin unsupported."
+    },
+    {
+      "id": "SERVERLESS",
+      "url": "https://docs.databricks.com/aws/en/compute/serverless/limitations",
+      "verified_scope": "AvailableNow supported; ProcessingTime/Continuous notebook/job triggers not supported; task notebook libraries use notebook-scoped environment."
+    },
+    {
+      "id": "AVAILABLE_NOW",
+      "url": "https://docs.databricks.com/aws/en/compute/serverless/streaming",
+      "verified_scope": "Triggered AvailableNow processes finite available input and exits; do not call continuous live real-time."
+    },
+    {
+      "id": "CHECKPOINTS",
+      "url": "https://docs.databricks.com/aws/en/structured-streaming/checkpoints",
+      "verified_scope": "Deleting/changing checkpoint starts fresh; incompatible source/state/sink schema changes need reviewed migration."
+    },
+    {
+      "id": "DELTA_STREAM",
+      "url": "https://docs.delta.io/delta-streaming/",
+      "verified_scope": "foreachBatch requires idempotent sink handling; transaction identifiers can deduplicate retries."
+    },
+    {
+      "id": "DELTA_CONCURRENCY",
+      "url": "https://docs.delta.io/concurrency-control/",
+      "verified_scope": "Delta optimistic concurrency/table transactions do not establish multi-table atomic publication."
+    },
+    {
+      "id": "BINDING",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands",
+      "verified_scope": "Bind existing resources before deployment; validate/plan need credentials and state readback."
+    },
+    {
+      "id": "TARGETS",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/bundles/overrides",
+      "verified_scope": "Target overrides merge with base settings; compare effective target, not partial YAML alone."
+    },
+    {
+      "id": "MLFLOW_UC",
+      "url": "https://docs.databricks.com/aws/en/machine-learning/manage-model-lifecycle/",
+      "verified_scope": "UC three-part model names; mutable aliases instead of unsupported stages; privilege scope matters."
+    },
+    {
+      "id": "MLFLOW_ALIAS",
+      "url": "https://www.mlflow.org/docs/latest/ml/model-registry/workflow/",
+      "verified_scope": "Aliases are mutable model-version references; source release manifests and retries still require independent verification."
+    },
+    {
+      "id": "SKLEARN_LEAKAGE",
+      "url": "https://scikit-learn.org/stable/common_pitfalls.html",
+      "verified_scope": "Split before preprocessing; fitting feature preparation on holdout leaks information."
+    },
+    {
+      "id": "DASHBOARD",
+      "url": "https://docs.databricks.com/aws/en/dashboards/share/share",
+      "verified_scope": "Published dashboards can use publisher credentials; draft permission behavior differs; source JSON cannot establish live ACL/sharing."
+    },
+    {
+      "id": "SQL_PARAMETERS",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/python-sql-connector",
+      "verified_scope": "Native parameter queries supported in connector3+; identifiers still require allowlists."
+    },
+    {
+      "id": "STATEMENT_API",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/sql-execution-tutorial",
+      "verified_scope": "Use parameterized values, bounded result sizes and cancellation; asynchronous success must be checked."
+    },
+    {
+      "id": "DECIMAL",
+      "url": "https://docs.python.org/3/library/decimal.html",
+      "verified_scope": "Decimal arithmetic represents decimal amounts; binary floats may not exactly represent cent values."
+    },
+    {
+      "id": "GITHUB_CONCURRENCY",
+      "url": "https://docs.github.com/en/enterprise-cloud%40latest/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency",
+      "verified_scope": "Concurrency groups are repository-scoped; same group across independent repos is not a workspace lock."
+    },
+    {
+      "id": "JOB_RETRY",
+      "url": "https://docs.databricks.com/api/jobs/v2/job",
+      "verified_scope": "min_retry_interval_millis defaults to0; interval is between attempts start times; disable_auto_optimization defaultsfalse."
+    },
+    {
+      "id": "SDP",
+      "url": "https://docs.databricks.com/aws/en/ldp/developer/python-ref",
+      "verified_scope": "pyspark.pipelines recommended; dlt imports remain supported. Pipeline definitions return DataFrames without imperative actions."
+    },
+    {
+      "id": "APP_AUTH",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/databricks-apps/auth",
+      "verified_scope": "App service principal authorization and per-user forwarded identity are distinct; app sharing alone does not establish per-user data access."
+    },
+    {
+      "id": "APP_RESOURCES",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/databricks-apps/resources",
+      "verified_scope": "Use resource bindings; CAN_USE warehouse, SELECT data when sufficient; auto-injected dedicated app OAuth credentials instead of hardcoded tokens."
+    },
+    {
+      "id": "APP_PERMISSIONS",
+      "url": "https://docs.databricks.com/aws/en/dev-tools/databricks-apps/permissions",
+      "verified_scope": "CAN_USE, CAN_BUILD, CAN_MANAGE differ; live permissions require actual metadata inspection."
+    }
+  ]
+}

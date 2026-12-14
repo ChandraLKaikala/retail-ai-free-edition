@@ -1,0 +1,461 @@
+FFFFFFF....FF.FFFFFFFFFF                                                 [100%]
+=================================== FAILURES ===================================
+___________ test_setup_fails_when_required_volume_cannot_be_created ____________
+
+capsys = <_pytest.capture.CaptureFixture object at 0x7f901ffde150>
+
+    def test_setup_fails_when_required_volume_cannot_be_created(capsys):
+        path = NOTEBOOKS / "00_setup.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        guard = next(node for node in tree.body if isinstance(node, ast.Try)
+                     and "CREATE VOLUME IF NOT EXISTS" in ast.unparse(node))
+
+        def denied(_statement):
+            raise PermissionError("synthetic-private-error-detail")
+
+        scope = {"spark": SimpleNamespace(sql=denied), "CAT": "retail_demo_test",
+                 "FILE_VOLUME": "retail_ai_files"}
+>       with pytest.raises(RuntimeError, match="PermissionError") as caught:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'RuntimeError'>
+
+tests/test_audit_validation_guards.py:26: Failed
+----------------------------- Captured stdout call -----------------------------
+⚠ Could not create the managed volume automatically.
+  Grant CREATE VOLUME on retail_demo_test.retail_monitoring or create retail_demo_test.retail_monitoring.retail_ai_files manually.
+  Details: synthetic-private-error-detail
+_______ test_unrecognized_quality_severity_cannot_disable_the_gate[None] _______
+
+severity = None
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+_________ test_unrecognized_quality_severity_cannot_disable_the_gate[] _________
+
+severity = ''
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+_____ test_unrecognized_quality_severity_cannot_disable_the_gate[Critical] _____
+
+severity = 'Critical'
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+_______ test_unrecognized_quality_severity_cannot_disable_the_gate[warn] _______
+
+severity = 'warn'
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+_____ test_unrecognized_quality_severity_cannot_disable_the_gate[disabled] _____
+
+severity = 'disabled'
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+_______ test_unrecognized_quality_severity_cannot_disable_the_gate[True] _______
+
+severity = True
+
+    @pytest.mark.parametrize("severity", [None, "", "Critical", "warn", "disabled", True])
+    def test_unrecognized_quality_severity_cannot_disable_the_gate(severity):
+        policy = runpy.run_path(str(NOTEBOOKS / "retail_quality_policy.py"))
+        reviewed = {rule[0]: rule for rule in policy["reviewed_rules"]("retail_demo_test")}
+        source = reviewed["QR001"]
+        rule = SimpleNamespace(rule_id=source[0], dataset=source[1], field=source[2],
+                               check_expression=source[8], severity=severity)
+>       with pytest.raises(ValueError, match="severity"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_audit_validation_guards.py:39: Failed
+______ test_runtime_validation_counts_every_unfinished_or_unknown_receipt ______
+
+    def test_runtime_validation_counts_every_unfinished_or_unknown_receipt():
+        tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text(encoding="utf-8"))
+        queries = next(node.value for node in tree.body if isinstance(node, ast.Assign)
+                       and getattr(node.targets[0], "id", None) == "queries")
+        row = next(node for node in queries.elts if ast.literal_eval(node.elts[0]) == "uncurated_ingestion_batches")
+        statement = eval(compile(ast.Expression(row.elts[1]), "<manifest-check>", "eval"), {"CAT": "fixture"})
+        statement = statement.replace("fixture.retail_monitoring.ingestion_manifest", "manifest")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE manifest(status TEXT)")
+            db.executemany("INSERT INTO manifest VALUES (?)", [(value,) for value in (
+                "CURATED", "STARTED", "BRONZE_WRITTEN", "TRANSFORMED", "UNKNOWN", None
+            )])
+>           assert db.execute(statement).fetchone()[0] == 5
+E           assert 2 == 5
+
+tests/test_audit_validation_guards.py:65: AssertionError
+_ test_supplier_aggregate_refreshes_when_expanded_products_are_ingested[True-1] _
+
+expanded = True, expected_merges = 1
+
+    @pytest.mark.parametrize("expanded, expected_merges", [(True, 1), (False, 0)])
+    def test_supplier_aggregate_refreshes_when_expanded_products_are_ingested(expanded, expected_merges):
+        path = NOTEBOOKS / "02_silver_gold_pipeline.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "publish")
+        assignments = [node for node in tree.body if isinstance(node, ast.Assign)
+                       and getattr(node.targets[0], "id", None) in {
+                           "expanded_dimensions_and_returns", "incremental_silver", "incremental_gold", "date_sensitive"
+                       }]
+        fields = ["supplier_id", "supplier_name", "country", "tier", "rating", "lead_time_days", "product_count"]
+        calls = []
+
+        def sql(statement):
+            calls.append(statement)
+            return SimpleNamespace(columns=fields)
+
+        scope = {"spark": SimpleNamespace(sql=sql, table=lambda _: SimpleNamespace(columns=fields),
+                                         catalog=SimpleNamespace(tableExists=lambda _: True)),
+                 "CAT": "fixture", "batch_sql": "'expanded_v1_20261210'", "full_snapshot": False,
+                 "has_expanded_batch": expanded, "has_daily_batch": True}
+        exec(compile(ast.Module(body=assignments + [definition], type_ignores=[]), str(path), "exec"), scope)
+        scope["publish"]("retail_gold.supplier_performance", "supplier_id", "SELECT generated_supplier_fixture")
+        merges = [query for query in calls if "MERGE INTO" in query]
+>       assert len(merges) == expected_merges
+E       assert 0 == 1
+E        +  where 0 = len([])
+
+tests/test_audit_validation_guards.py:91: AssertionError
+____________ test_results_dashboard_uses_exact_thirty_calendar_days ____________
+
+    def test_results_dashboard_uses_exact_thirty_calendar_days():
+        path = NOTEBOOKS / "RESULTS_DASHBOARD.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        query = next(node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)
+                     and any(isinstance(part, ast.Constant) and isinstance(part.value, str)
+                             and "retail_gold.daily_sales_summary" in part.value for part in node.values))
+        statement = eval(compile(ast.Expression(query), str(path), "eval"), {"CAT": "fixture"})
+        statement = statement.replace("fixture.retail_gold.daily_sales_summary", "sales")
+        statement = statement.replace("try_cast(order_date AS DATE)", "order_date")
+        statement = statement.replace("current_date()", "'2026-12-14'")
+        with sqlite3.connect(":memory:") as db:
+            from datetime import date, timedelta
+            db.create_function("date_sub", 2, lambda day, count: str(date.fromisoformat(day) - timedelta(days=count)))
+            db.execute("CREATE TABLE sales(order_date, channel, total_orders, total_revenue, avg_order_value)")
+            db.executemany("INSERT INTO sales VALUES (?, 'web', 1, 10, 10)",
+                           [(value,) for value in ("2026-11-14", "2026-11-15", "2026-12-14", "2026-12-15")])
+>           assert [row[0] for row in db.execute(statement)] == ["2026-12-14", "2026-11-15"]
+E           AssertionError: assert ['2026-12-15'... '2026-11-14'] == ['2026-12-14', '2026-11-15']
+E
+E             At index 0 diff: '2026-12-15' != '2026-12-14'
+E             Left contains 2 more items, first extra item: '2026-11-15'
+E             Use -v to get more diff
+
+tests/test_audit_validation_guards.py:111: AssertionError
+___________ test_model_summary_labels_follow_pinned_fallback_scores ____________
+
+    def test_model_summary_labels_follow_pinned_fallback_scores():
+        path = NOTEBOOKS / "AGENT_CHAT.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                          and node.name == "get_release_model_labels")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE verified_releases(release_week, payload)")
+            db.execute("CREATE TABLE pinned_churn_predictions(model_version, model_run_id, segmentation_version)")
+            db.execute("INSERT INTO pinned_churn_predictions VALUES ('1', 'approved-original-run', '1')")
+            for week, version, run_id, algorithm in (
+                ("2026-12-07", "1", "approved-original-run", "LogisticRegression"),
+                ("2026-12-14", "2", "unavailable-new-run", "RandomForestClassifier"),
+            ):
+                payload = {"churn_model": {"version": version, "run_id": run_id},
+                           "segmentation_model": {"version": version},
+                           "churn_algorithm_name": algorithm, "segmentation_k": 3}
+                db.execute("INSERT INTO verified_releases VALUES (?, ?)", (week, json.dumps(payload)))
+
+            def sql(statement):
+                statement = statement.replace("fixture.retail_ml.verified_releases", "verified_releases")
+                statement = statement.replace("get_json_object", "json_extract")
+                statement = statement.replace("GROUP BY ALL", "GROUP BY model_version, model_run_id, segmentation_version")
+                return SimpleNamespace(collect=lambda: [SimpleNamespace(payload=row[0]) for row in db.execute(statement)])
+
+            scope = {"spark": SimpleNamespace(sql=sql), "CAT": "fixture", "json": json}
+            exec(compile(ast.Module(body=[definition], type_ignores=[]), str(path), "exec"), scope)
+>           assert scope[definition.name]() == {"churn_algorithm": "LogisticRegression", "segmentation_k": 3}
+E           AssertionError: assert {'churn_algor...ntation_k': 3} == {'churn_algor...ntation_k': 3}
+E
+E             Omitting 1 identical items, use -vv to show
+E             Differing items:
+E             {'churn_algorithm': 'RandomForestClassifier'} != {'churn_algorithm': 'LogisticRegression'}
+E             Use -v to get more diff
+
+tests/test_audit_reader_publication.py:41: AssertionError
+_____________ test_dashboard_reads_refuse_unpublished_inputs[None] _____________
+
+marker = None
+
+    @pytest.mark.parametrize("marker", [None, publication(status="TRANSFORMING"), publication(status="VERIFYING")])
+    def test_dashboard_reads_refuse_unpublished_inputs(marker):
+>       read, spark, calls = reader_fixture(marker, marker, [])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:77:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = None, after = None, rows = []
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+___________ test_dashboard_reads_refuse_unpublished_inputs[marker1] ____________
+
+marker = namespace(publication_id='published-1', status='TRANSFORMING')
+
+    @pytest.mark.parametrize("marker", [None, publication(status="TRANSFORMING"), publication(status="VERIFYING")])
+    def test_dashboard_reads_refuse_unpublished_inputs(marker):
+>       read, spark, calls = reader_fixture(marker, marker, [])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:77:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='TRANSFORMING')
+after = namespace(publication_id='published-1', status='TRANSFORMING')
+rows = []
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+___________ test_dashboard_reads_refuse_unpublished_inputs[marker2] ____________
+
+marker = namespace(publication_id='published-1', status='VERIFYING')
+
+    @pytest.mark.parametrize("marker", [None, publication(status="TRANSFORMING"), publication(status="VERIFYING")])
+    def test_dashboard_reads_refuse_unpublished_inputs(marker):
+>       read, spark, calls = reader_fixture(marker, marker, [])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:77:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='VERIFYING')
+after = namespace(publication_id='published-1', status='VERIFYING'), rows = []
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+___ test_dashboard_does_not_display_rows_from_overlapping_publications[None] ___
+
+after = None
+
+    @pytest.mark.parametrize("after", [None, publication("new-generation"), publication(status="VERIFYING")])
+    def test_dashboard_does_not_display_rows_from_overlapping_publications(after):
+>       read, spark, calls = reader_fixture(publication(), after, [{"value": 1}])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:85:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='PUBLISHED')
+after = None, rows = [{'value': 1}]
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+__ test_dashboard_does_not_display_rows_from_overlapping_publications[after1] __
+
+after = namespace(publication_id='new-generation', status='PUBLISHED')
+
+    @pytest.mark.parametrize("after", [None, publication("new-generation"), publication(status="VERIFYING")])
+    def test_dashboard_does_not_display_rows_from_overlapping_publications(after):
+>       read, spark, calls = reader_fixture(publication(), after, [{"value": 1}])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:85:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='PUBLISHED')
+after = namespace(publication_id='new-generation', status='PUBLISHED')
+rows = [{'value': 1}]
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+__ test_dashboard_does_not_display_rows_from_overlapping_publications[after2] __
+
+after = namespace(publication_id='published-1', status='VERIFYING')
+
+    @pytest.mark.parametrize("after", [None, publication("new-generation"), publication(status="VERIFYING")])
+    def test_dashboard_does_not_display_rows_from_overlapping_publications(after):
+>       read, spark, calls = reader_fixture(publication(), after, [{"value": 1}])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:85:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='PUBLISHED')
+after = namespace(publication_id='published-1', status='VERIFYING')
+rows = [{'value': 1}]
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+__________ test_dashboard_materializes_only_a_complete_bounded_result __________
+
+    def test_dashboard_materializes_only_a_complete_bounded_result():
+        marker = publication()
+>       read, spark, calls = reader_fixture(marker, marker, [{"value": 1}])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_audit_reader_publication.py:93:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+before = namespace(publication_id='published-1', status='PUBLISHED')
+after = namespace(publication_id='published-1', status='PUBLISHED')
+rows = [{'value': 1}]
+
+    def reader_fixture(before, after, rows):
+        helpers = runpy.run_path(str(NOTEBOOKS / "retail_publication.py"))
+>       read = helpers["published_frame"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'published_frame'
+
+tests/test_audit_reader_publication.py:52: KeyError
+___ test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs ____
+
+    def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
+        statement = SQL.read_text(encoding="utf-8")
+        assert "last_minute <= first_minute + INTERVAL 1 DAY" in statement
+        # Substitute fixture identifiers and local timestamp handling. The
+        # comparison, set differences and classification SQL run unchanged.
+        fixture_tables = {
+            "retail_bronze.realtime_order_events": "available_bronze",
+            "retail_realtime.orders_bronze_stream": "managed_bronze",
+            "retail_gold.live_sales_minute": "available_minute",
+            "retail_realtime.live_sales_minute_pipeline": "managed_minute",
+        }
+        for relation, fixture in fixture_tables.items():
+            statement = statement.replace(f"IDENTIFIER(:target_catalog || '.{relation}')", fixture)
+        statement = re.sub(r"try_cast\((:\w+) AS TIMESTAMP\)", r"\1", statement)
+        statement = statement.replace("date_trunc('MINUTE', first_minute)", "first_minute")
+        statement = statement.replace("date_trunc('MINUTE', last_minute)", "last_minute")
+        statement = statement.replace("first_minute + INTERVAL 1 DAY", "datetime(first_minute, '+1 day')")
+        statement = statement.replace("current_timestamp()", ":observed_at")
+        params = {"start_minute": "2026-12-10 00:00:00", "end_minute": "2026-12-10 01:00:00",
+                  "observed_at": "2026-12-10 01:00:00"}
+        event = ("e1", "o1", "c1", "store", "2026-12-10 00:01:00", "web", 10, 1, 1, "Completed", "fixture")
+        gold = ("2026-12-10 00:01:00", "web", 1, 1, 10, 1, 9, 9)
+        zones = {"name": "UTC"}
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("current_timezone", 0, lambda: zones["name"])
+            for side in ("available", "managed"):
+                db.execute(f"""CREATE TABLE {side}_bronze (event_id,order_id,customer_id,store_id,event_time,
+                           channel,order_total,discount_amount,tax_amount,status,source)""")
+                db.execute(f"""CREATE TABLE {side}_minute (event_minute,channel,order_count,unique_customers,
+                           gross_sales,discounts,revenue,avg_order_value)""")
+
+            def status(bindings=params):
+                return db.execute(statement, bindings).fetchone()[0]
+
+            assert status() == "NO_SOURCE_EVIDENCE"
+            zones["name"] = "Etc/UTC"
+            assert status() == "NO_SOURCE_EVIDENCE"
+            zones["name"] = "America/Chicago"
+            assert status() == "INVALID_WINDOW"
+            zones["name"] = "UTC"
+            assert status({**params, "end_minute": "2026-12-12 00:00:00"}) == "INVALID_WINDOW"
+>           assert status({**params, "end_minute": "2026-12-10 02:00:00"}) == "INVALID_WINDOW"
+E           AssertionError: assert 'NO_SOURCE_EVIDENCE' == 'INVALID_WINDOW'
+E
+E             - INVALID_WINDOW
+E             + NO_SOURCE_EVIDENCE
+
+tests/test_realtime_parity_query.py:51: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_audit_validation_guards.py::test_setup_fails_when_required_volume_cannot_be_created
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[None]
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[]
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[Critical]
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[warn]
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[disabled]
+FAILED tests/test_audit_validation_guards.py::test_unrecognized_quality_severity_cannot_disable_the_gate[True]
+FAILED tests/test_audit_validation_guards.py::test_runtime_validation_counts_every_unfinished_or_unknown_receipt
+FAILED tests/test_audit_validation_guards.py::test_supplier_aggregate_refreshes_when_expanded_products_are_ingested[True-1]
+FAILED tests/test_audit_validation_guards.py::test_results_dashboard_uses_exact_thirty_calendar_days
+FAILED tests/test_audit_reader_publication.py::test_model_summary_labels_follow_pinned_fallback_scores
+FAILED tests/test_audit_reader_publication.py::test_dashboard_reads_refuse_unpublished_inputs[None]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_reads_refuse_unpublished_inputs[marker1]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_reads_refuse_unpublished_inputs[marker2]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_does_not_display_rows_from_overlapping_publications[None]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_does_not_display_rows_from_overlapping_publications[after1]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_does_not_display_rows_from_overlapping_publications[after2]
+FAILED tests/test_audit_reader_publication.py::test_dashboard_materializes_only_a_complete_bounded_result
+FAILED tests/test_realtime_parity_query.py::test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs
+19 failed, 5 passed in 0.26s

@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/test_audit_validation_guards.py",
+    "tests/test_audit_reader_publication.py",
+    "tests/test_realtime_parity_query.py"
+  ],
+  "exit_code": 1,
+  "purpose": "new regressions run against baseline implementation before corrections"
+}

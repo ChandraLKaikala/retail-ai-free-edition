@@ -1,0 +1,121 @@
+........................................................................ [ 22%]
+.F......................F...............F............................... [ 44%]
+........................................................................ [ 67%]
+......................FF................................................ [ 89%]
+.................................   [100%]
+=================================== FAILURES ===================================
+__________ test_notebook_chat_bounds_input_and_sanitizes_query_errors __________
+
+    def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
+        import re
+        tree = ast.parse(read_notebook("AGENT_CHAT.py"))
+        fn = next(node for node in tree.body if getattr(node, "name", "") == "ask_agent")
+        calls = []
+        request = next(node for node in tree.body if getattr(node, "name", "") == "sales_request")
+        scope = {"re": re, "is_safe": lambda q: (True, None), "route": lambda q: "sales",
+                 "get_sales_summary": lambda days, channel: calls.append((days, channel)) or "fixture"}
+        exec(compile(ast.Module(body=[request, fn], type_ignores=[]), "<chat>", "exec"), scope)
+        ask = scope["ask_agent"]
+        for query in (None, "", "x"*2001, "sales last 0 days", "sales last -3 days", "sales last 100 years 100 months"):
+            assert ask(query)["status"] == "REJECTED"
+        assert not calls
+>       assert ask("Sales last 2 WEEKS")["status"] == "OK" and calls == [(14, None)]
+E       AssertionError: assert ('ERROR' == 'OK'
+E
+E         - OK
+E         + ERROR)
+
+tests/test_contract.py:730: AssertionError
+_____________ test_reviewed_quality_queries_and_empty_dataset_gate _____________
+
+    def test_reviewed_quality_queries_and_empty_dataset_gate():
+        import runpy
+        from types import SimpleNamespace
+
+        policy = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))
+        rules = {rule[0]: rule for rule in policy["reviewed_rules"]("workspace")}
+        approved = rules["QR025"]
+        valid = SimpleNamespace(rule_id=approved[0], dataset=approved[1], field=approved[2],
+                                check_expression=approved[8], threshold=0.1)
+>       assert policy["authorized_query"](valid, rules) == approved[8]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_contract.py:1099:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+rule = namespace(rule_id='QR025', dataset='orders', field='order_total', check_expression='SELECT COUNT(*) FROM workspace.ret...d WHERE o.order_total IS NULL OR i.item_total IS NULL OR ROUND(ABS(o.order_total-i.item_total),2)>0.01', threshold=0.1)
+reviewed = {'QR001': ('QR001', 'customers', 'customer_id', 'uniqueness', 'No duplicate customer IDs', 'critical', ...), 'QR002': ...ers', 'registration_date', 'validity', 'Registration date is present, valid and not in the future', 'error', ...), ...}
+
+    def authorized_query(rule, reviewed):
+        expected = reviewed.get(rule.rule_id)
+        if expected is None or (rule.dataset, rule.field, rule.check_expression) != (expected[1], expected[2], expected[8]):
+            raise ValueError("Quality rule definition requires repository approval.")
+>       if not isinstance(rule.severity, str) or rule.severity not in {"critical", "error", "warning", "informational"}:
+                          ^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'severity'
+
+RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py:150: AttributeError
+____________ test_curated_schema_drift_fails_before_table_mutation _____________
+
+    def test_curated_schema_drift_fails_before_table_mutation():
+        from unittest.mock import MagicMock
+
+        tree = ast.parse(read_notebook("02_silver_gold_pipeline.py"))
+        publish = next(node for node in tree.body if getattr(node, "name", "") == "publish")
+        spark = MagicMock()
+        spark.catalog.tableExists.return_value = True
+        spark.table.return_value.columns = ["order_id", "amount"]
+        spark.sql.return_value.columns = ["order_id", "amount", "unexpected"]
+        scope = {
+            "spark": spark, "CAT": "workspace", "full_snapshot": False, "date_sensitive": set(),
+            "expanded_dimensions_and_returns": set(), "has_daily_batch": True,
+            "incremental_silver": {"fact_orders": "true"}, "incremental_gold": {},
+        }
+        exec(compile(ast.Module(body=[publish], type_ignores=[]), "curation_schema_test", "exec"), scope)
+        source = "SELECT order_id, amount, unexpected FROM versioned_source"
+        with pytest.raises(RuntimeError, match="Reviewed curation schema differs"):
+>           scope["publish"]("retail_silver.fact_orders", "order_id", source)
+
+tests/test_contract.py:1463:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+table = 'retail_silver.fact_orders', key = 'order_id'
+source = 'SELECT order_id, amount, unexpected FROM versioned_source'
+
+>   ???
+E   NameError: name 'has_expanded_batch' is not defined
+
+curation_schema_test:88: NameError
+_________________ test_interactive_calendar_and_channel_scope __________________
+
+chat = {'ANALYTICS_LABELS': {'active_customers': 'Active customers', 'avg_order_value': 'Average order value for recognized o...CESS', 'avg_order_value'), ...), 'EVALUATION_CONTRACT_VERSION': 4, 'FRESHNESS_WINDOW': datetime.timedelta(days=2), ...}
+
+    def test_interactive_calendar_and_channel_scope(chat):
+        ask = chat["ask_agent"]
+>       assert ask("Show mobile sales for the last 2 weeks")["status"] == "OK"
+E       AssertionError: assert 'ERROR' == 'OK'
+E
+E         - OK
+E         + ERROR
+
+tests/test_retail_agent_evidence.py:187: AssertionError
+________ test_interactive_customer_scope_propagates_missing_data_or_id _________
+
+chat = {'ANALYTICS_LABELS': {'active_customers': 'Active customers', 'avg_order_value': 'Average order value for recognized o...CESS', 'avg_order_value'), ...), 'EVALUATION_CONTRACT_VERSION': 4, 'FRESHNESS_WINDOW': datetime.timedelta(days=2), ...}
+
+    def test_interactive_customer_scope_propagates_missing_data_or_id(chat):
+        ask = chat["ask_agent"]
+>       assert ask("Show customer profile")["status"] == "CLARIFICATION"
+E       AssertionError: assert 'ERROR' == 'CLARIFICATION'
+E
+E         - CLARIFICATION
+E         + ERROR
+
+tests/test_retail_agent_evidence.py:201: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_contract.py::test_notebook_chat_bounds_input_and_sanitizes_query_errors
+FAILED tests/test_contract.py::test_reviewed_quality_queries_and_empty_dataset_gate
+FAILED tests/test_contract.py::test_curated_schema_drift_fails_before_table_mutation
+FAILED tests/test_retail_agent_evidence.py::test_interactive_calendar_and_channel_scope
+FAILED tests/test_retail_agent_evidence.py::test_interactive_customer_scope_propagates_missing_data_or_id
+5 failed, 316 passed, 37 subtests passed in 2.53s
