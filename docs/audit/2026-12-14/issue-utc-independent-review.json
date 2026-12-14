@@ -1,0 +1,95 @@
+{
+  "reviewer": "root",
+  "independent_of_implementation_authors": true,
+  "observed_at_utc": "2026-12-14T22:31:20.796668+00:00",
+  "repository": "retail-ai-free-edition",
+  "canonical_source_commit": "0b98050a86de137522fd426c0621cd384c5082c7",
+  "equivalent_local_source_commit": "624e630d2bbb2ecf64b26dd54ad25eece42080da",
+  "source_tree": "8d1779e65d1a7c2410451995a5a0de44536b0cef",
+  "status": "PASS_SCOPED_UTC_SOURCE_AND_REGRESSION_EVIDENCE_REVIEW",
+  "findings_reviewed": [
+    "RET-AGENT-001",
+    "RET-TIME-001"
+  ],
+  "source_sha256": {
+    "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py": "9de2287b50c9cc13a60889514217c31833a97b3613150fdf436b9de0502da0cd",
+    "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py": "032e46de16dfd914adf8c95f3b4728aa60e25cc7f000a18fe9ca3078b4866229",
+    "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py": "4ccf636d536ed3a3d3c8be2912c611e5bbb51a544acc6224798f915844918a4b",
+    "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py": "f2dc9b2f9008ef6160848d7e84b4e88e68335c78a982699163df72d6ea4e81d7",
+    "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py": "9f7eef336662174b1006678ffbcaa98891432b58986f1f2a615c555d170576ea",
+    "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py": "3d07797cc275b144c153e8997c85075eff9008a140159889a441b9e89934a1f4",
+    "tests/test_agent_metric_sql.py": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
+    "tests/test_agent_quality_safety.py": "638520ef2e7e149767da6fd799961a97deaa856f1d92865e1c4a8a2c9a25b92c",
+    "tests/test_contract.py": "686f3e78bef942242d12f73c9cd730cb72fedbe3f45a996df2875e074dbbfc52",
+    "tests/test_runtime_validation_error_privacy.py": "b63c9cf1d77f9fef283d2a343260b3832a44a515339ed45c88d2aa86e3ecc51a",
+    "tests/test_utc_spark_boundaries.py": "1671bda5e32926946966b8ae1728f9c5e83ae3eb18ba1df30e58d1a189acebac"
+  },
+  "checks": [
+    "Inspected complete production diffs for six affected notebook/helper files and all new UTC regression definitions.",
+    "Confirmed aware UTC values survive createDataFrame, bound SQL parameters and F.lit rather than being interpreted as driver-local wall time.",
+    "Confirmed actual event lag uses epoch microseconds from the existing aggregate, adding no Spark action and preserving sink/checkpoint schema.",
+    "Confirmed reconciliation preserves validated UTC offsets through historical cohort filtering and source-digest binding forces fresh dry-run evidence.",
+    "Confirmed optional score, quality and alert freshness is evaluated by Spark SQL; pipeline/evaluation timestamp collection uses explicit offsets.",
+    "Confirmed the existing pure Python naive-UTC comparison contract is maintained at its documented boundary, while all changed Spark writes receive aware UTC instants.",
+    "Reviewed before/after real Spark fixtures under UTC, America/Chicago and Asia/Kolkata and dependent retry/quality fixtures; original assertions remain.",
+    "Notebook02 literal timestamps already execute in the UTC SQL session and are preserved."
+  ],
+  "regression_evidence": [
+    {
+      "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_AGENT_COMPLETE_VERIFIED.xml",
+      "sha256": "83d42c5cf588bf2b50aa7dbd6e82ede712896e74603a85d756a8f4a06dffc4b9",
+      "reported_cases": 59,
+      "failures": 0,
+      "skipped": 0,
+      "overlaps_with_other_targeted_receipts": true
+    },
+    {
+      "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_AGENT_SQL_PORTABLE.xml",
+      "sha256": "0b74abb55d2d7132ede3364ab2863f57d011301fa686d9ce08b5470f4eb57418",
+      "reported_cases": 6,
+      "failures": 0,
+      "skipped": 0,
+      "overlaps_with_other_targeted_receipts": true
+    },
+    {
+      "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_AFTER.xml",
+      "sha256": "6cd4b51a030c62b2183d204508dc35fdbca8f49a64a6ec1e6c0e84bbe6f4cfc0",
+      "reported_cases": 7,
+      "failures": 0,
+      "skipped": 0,
+      "overlaps_with_other_targeted_receipts": true
+    },
+    {
+      "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_QUALITY_UTC_FINAL.xml",
+      "sha256": "c1d95bc877818f2491f2c4970ba27fb5b094ac70cd18e45d153ff26c46860f09",
+      "reported_cases": 5,
+      "failures": 0,
+      "skipped": 0,
+      "overlaps_with_other_targeted_receipts": true
+    },
+    {
+      "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_STREAM_RETRY_UTC_FINAL.xml",
+      "sha256": "47b597b4e62ed305f390b6934c20886b71e597ec2f0b7c0254b726b7c16b1df7",
+      "reported_cases": 2,
+      "failures": 0,
+      "skipped": 0,
+      "overlaps_with_other_targeted_receipts": true
+    }
+  ],
+  "prior_money_review": {
+    "path": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_ROOT_RETAIL_INDEPENDENT_REVIEW.json",
+    "sha256": "45934aa86c3851fb6b733d38b3ce2ed7f39908b62dc556a76bc5ebf00cdace0f"
+  },
+  "historical_failures_preserved": [
+    "ISSUE_RETAIL_AGENT_COMPLETE_FINAL.xml is an earlier59-case run with1 test-fixture import-order failure; subsequent COMPLETE_VERIFIED.xml contains59 passes. It is not silently treated as passing.",
+    "ISSUE_RETAIL_AGENT_SQL_FINAL.xml is earlier9-case baseline with1 future-score failure; corrected evidence is separately retained."
+  ],
+  "new_product_tests_run_by_reviewer": 0,
+  "native_calls": 0,
+  "new_findings": [],
+  "limits": [
+    "Local Spark3.5.8 generated fixtures do not certify native Databricks serverless behavior.",
+    "Historical cohorts and existing timestamps are not rewritten; approved native reconciliation is required before candidate consumer cutover.",
+    "Exact final review-tree full CI is pending; no deployment, migration, checkpoint change or schedule change was performed."
+  ]
+}

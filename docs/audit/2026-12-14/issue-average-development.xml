@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5" time="14.812" timestamp="2026-12-14T15:26:30.902794-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_money_migration_spark" name="test_exact_money_ratio_matches_rational_oracle_at_boundaries[true-true]" time="9.379" /><testcase classname="tests.test_money_migration_spark" name="test_exact_money_ratio_matches_rational_oracle_at_boundaries[true-false]" time="0.422"><failure message="py4j.protocol.Py4JJavaError: An error occurred while calling o84.collectToPython.&#10;: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 1.0 failed 1 times, most recent failure: Lost task 0.0 in stage 1.0 (TID 1) (localhost executor driver): org.apache.spark.SparkArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE] 9999999999999999999999.000000000000000000000000000000000000000 cannot be represented as Decimal(38, 17). If necessary set &quot;spark.sql.ansi.enabled&quot; to &quot;false&quot; to bypass this error, and return NULL instead.&#10;== SQL(line 1, position 234) ==&#10;...0)) &gt; 0 THEN TRY_CAST((TRY_CAST((TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)) - PMOD(TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)), NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))))) / NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))) AS DECIMAL(22,0)) + (CASE WHEN ...&#10;                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;&#10;&#09;at org.apache.spark.sql.errors.DataTypeErrors$.cannotChangeDecimalPrecisionError(DataTypeErrors.scala:219)&#10;&#09;at org.apache.spark.sql.types.Decimal.toPrecision(Decimal.scala:353)&#10;&#09;at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)&#10;&#09;at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)&#10;&#09;at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)&#10;&#09;at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)&#10;&#09;at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)&#10;&#09;at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)&#10;&#09;at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)&#10;&#09;at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)&#10;&#09;at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)&#10;&#09;at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)&#10;&#09;at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)&#10;&#09;at org.apache.spark.scheduler.Task.run(Task.scala:141)&#10;&#09;at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:621)&#10;&#09;at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)&#10;&#09;at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)&#10;&#09;at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)&#10;&#09;at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:624)&#10;&#09;at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)&#10;&#09;at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)&#10;&#09;at java.base/java.lang.Thread.run(Thread.java:1583)&#10;&#10;Driver stacktrace:&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.failJobAndIndependentStages(DAGScheduler.scala:2898)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2(DAGScheduler.scala:2834)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2$adapted(DAGScheduler.scala:2833)&#10;&#09;at scala.collection.mutable.ResizableArray.foreach(ResizableArray.scala:62)&#10;&#09;at scala.collection.mutable.ResizableArray.foreach$(ResizableArray.scala:55)&#10;&#09;at scala.collection.mutable.ArrayBuffer.foreach(ArrayBuffer.scala:49)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.abortStage(DAGScheduler.scala:2833)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1(DAGScheduler.scala:1253)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1$adapted(DAGScheduler.scala:1253)&#10;&#09;at scala.Option.foreach(Option.scala:407)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.handleTaskSetFailed(DAGScheduler.scala:1253)&#10;&#09;at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.doOnReceive(DAGScheduler.scala:3102)&#10;&#09;at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.onReceive(DAGScheduler.scala:3036)&#10;&#09;at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.onReceive(DAGScheduler.scala:3025)&#10;&#09;at org.apache.spark.util.EventLoop$$anon$1.run(EventLoop.scala:49)&#10;&#09;at org.apache.spark.scheduler.DAGScheduler.runJob(DAGScheduler.scala:995)&#10;&#09;at org.apache.spark.SparkContext.runJob(SparkContext.scala:2393)&#10;&#09;at org.apache.spark.SparkContext.runJob(SparkContext.scala:2414)&#10;&#09;at org.apache.spark.SparkContext.runJob(SparkContext.scala:2433)&#10;&#09;at org.apache.spark.SparkContext.runJob(SparkContext.scala:2458)&#10;&#09;at org.apache.spark.rdd.RDD.$anonfun$collect$1(RDD.scala:1049)&#10;&#09;at org.apache.spark.rdd.RDDOperationScope$.withScope(RDDOperationScope.scala:151)&#10;&#09;at org.apache.spark.rdd.RDDOperationScope$.withScope(RDDOperationScope.scala:112)&#10;&#09;at org.apache.spark.rdd.RDD.withScope(RDD.scala:410)&#10;&#09;at org.apache.spark.rdd.RDD.collect(RDD.scala:1048)&#10;&#09;at org.apache.spark.sql.execution.SparkPlan.executeCollect(SparkPlan.scala:448)&#10;&#09;at org.apache.spark.sql.Dataset.$anonfun$collectToPython$1(Dataset.scala:4149)&#10;&#09;at org.apache.spark.sql.Dataset.$anonfun$withAction$2(Dataset.scala:4323)&#10;&#09;at org.apache.spark.sql.execution.QueryExecution$.withInternalError(QueryExecution.scala:546)&#10;&#09;at org.apache.spark.sql.Dataset.$anonfun$withAction$1(Dataset.scala:4321)&#10;&#09;at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId$6(SQLExecution.scala:125)&#10;&#09;at org.apache.spark.sql.execution.SQLExecution$.withSQLConfPropagated(SQLExecution.scala:201)&#10;&#09;at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId$1(SQLExecution.scala:108)&#10;&#09;at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:900)&#10;&#09;at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId(SQLExecution.scala:66)&#10;&#09;at org.apache.spark.sql.Dataset.withAction(Dataset.scala:4321)&#10;&#09;at org.apache.spark.sql.Dataset.collectToPython(Dataset.scala:4146)&#10;&#09;at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)&#10;&#09;at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:75)&#10;&#09;at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:52)&#10;&#09;at java.base/java.lang.reflect.Method.invoke(Method.java:580)&#10;&#09;at py4j.reflection.MethodInvoker.invoke(MethodInvoker.java:244)&#10;&#09;at py4j.reflection.ReflectionEngine.invoke(ReflectionEngine.java:374)&#10;&#09;at py4j.Gateway.invoke(Gateway.java:282)&#10;&#09;at py4j.commands.AbstractCommand.invokeMethod(AbstractCommand.java:132)&#10;&#09;at py4j.commands.CallCommand.execute(CallCommand.java:79)&#10;&#09;at py4j.ClientServerConnection.waitForCommands(ClientServerConnection.java:182)&#10;&#09;at py4j.ClientServerConnection.run(ClientServerConnection.java:106)&#10;&#09;at java.base/java.lang.Thread.run(Thread.java:1583)&#10;Caused by: org.apache.spark.SparkArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE] 9999999999999999999999.000000000000000000000000000000000000000 cannot be represented as Decimal(38, 17). If necessary set &quot;spark.sql.ansi.enabled&quot; to &quot;false&quot; to bypass this error, and return NULL instead.&#10;== SQL(line 1, position 234) ==&#10;...0)) &gt; 0 THEN TRY_CAST((TRY_CAST((TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)) - PMOD(TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)), NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))))) / NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))) AS DECIMAL(22,0)) + (CASE WHEN ...&#10;                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;&#10;&#09;at org.apache.spark.sql.errors.DataTypeErrors$.cannotChangeDecimalPrecisionError(DataTypeErrors.scala:219)&#10;&#09;at org.apache.spark.sql.types.Decimal.toPrecision(Decimal.scala:353)&#10;&#09;at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)&#10;&#09;at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)&#10;&#09;at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)&#10;&#09;at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)&#10;&#09;at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)&#10;&#09;at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)&#10;&#09;at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)&#10;&#09;at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)&#10;&#09;at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)&#10;&#09;at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)&#10;&#09;at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)&#10;&#09;at org.apache.spark.scheduler.Task.run(Task.scala:141)&#10;&#09;at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:621)&#10;&#09;at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)&#10;&#09;at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)&#10;&#09;at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)&#10;&#09;at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:624)&#10;&#09;at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)&#10;&#09;at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)&#10;&#09;... 1 more">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f0d917d7c80&gt;
+ansi = 'true', precision_loss = 'false'
+
+    @pytest.mark.parametrize('ansi,precision_loss', [('true', 'true'), ('true', 'false'), ('false', 'true'), ('false', 'false')])
+    def test_exact_money_ratio_matches_rational_oracle_at_boundaries(spark, ansi, precision_loss):
+        maximum_count = 2**63 - 1
+        maximum_cents = 10**22 - 1
+        # Use exact rational arithmetic as the independent oracle, including counts
+        # too large to materialize as rows and cent totals beyond BIGINT capacity.
+        def currency(cents):
+            return f'{cents // 100}.{cents % 100:02d}'
+        def expected(total, count):
+            exact = Fraction(total) / Fraction(count) * 100 + Fraction(1, 2)
+            cents = exact.numerator // exact.denominator
+            return Decimal(currency(cents))
+        pairs = [('20098.99', '19999'), ('20099.00', '19999'), ('2.01', '2'),
+                 ('0.01', '3'), ('0.02', '3'), ('0.00', str(maximum_count)),
+                 (currency(maximum_cents), '1'), (currency(maximum_cents), '2'),
+                 (currency(maximum_cents), str(maximum_count))]
+        for count in (maximum_count, maximum_count - 1):
+            for remainder in (count // 2 - 1, count // 2, count // 2 + 1):
+                pairs.append((currency(100 * count + remainder), str(count)))
+        generator = random.Random(261214)
+        pairs.extend((currency(generator.randrange(maximum_cents + 1)), str(generator.randrange(1, maximum_count + 1)))
+                     for _ in range(100))
+        invalid = [(None, '1'), ('1.00', None), ('1.00', '0'), ('1.00', '-1'),
+                   ('-1.00', '2'), ('0.001', '1'), ('1.00', '1.5'),
+                   ('100000000000000000000.00', '1'), ('1.00', '100000000000000000000')]
+        observations = [(str(index), total, count) for index, (total, count) in enumerate(pairs + invalid)]
+        previous = {key: spark.conf.get(key) for key in ('spark.sql.ansi.enabled', 'spark.sql.decimalOperations.allowPrecisionLoss')}
+        try:
+            spark.conf.set('spark.sql.ansi.enabled', ansi)
+            spark.conf.set('spark.sql.decimalOperations.allowPrecisionLoss', precision_loss)
+            inputs = spark.createDataFrame(observations, 'id string, raw_total string, raw_count string').selectExpr(
+                'id', 'CAST(raw_total AS DECIMAL(38,3)) total', 'CAST(raw_count AS DECIMAL(22,1)) denominator')
+            actual = inputs.select('id', F.expr(money_ratio_sql('total', 'denominator')).alias('average'))
+            assert actual.schema['average'].dataType.simpleString() == 'decimal(22,2)'
+&gt;           values = {int(row.id): row.average for row in actual.collect()}
+                                                          ^^^^^^^^^^^^^^^^
+
+tests/test_money_migration_spark.py:165: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../audit-venv/lib/python3.12/site-packages/pyspark/sql/dataframe.py:1262: in collect
+    sock_info = self._jdf.collectToPython()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../audit-venv/lib/python3.12/site-packages/py4j/java_gateway.py:1362: in __call__
+    return_value = get_return_value(
+../audit-venv/lib/python3.12/site-packages/pyspark/errors/exceptions/captured.py:179: in deco
+    return f(*a, **kw)
+           ^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+answer = 'xro86'
+gateway_client = &lt;py4j.clientserver.JavaClient object at 0x7f0d919a68a0&gt;
+target_id = 'o84', name = 'collectToPython'
+
+    def get_return_value(answer, gateway_client, target_id=None, name=None):
+        """Converts an answer received from the Java gateway into a Python object.
+    
+        For example, string representation of integers are converted to Python
+        integer, string representation of objects are converted to JavaObject
+        instances, etc.
+    
+        :param answer: the string returned by the Java gateway
+        :param gateway_client: the gateway client used to communicate with the Java
+            Gateway. Only necessary if the answer is a reference (e.g., object,
+            list, map)
+        :param target_id: the name of the object from which the answer comes from
+            (e.g., *object1* in `object1.hello()`). Optional.
+        :param name: the name of the member from which the answer comes from
+            (e.g., *hello* in `object1.hello()`). Optional.
+        """
+        if is_error(answer)[0]:
+            if len(answer) &gt; 1:
+                type = answer[1]
+                value = OUTPUT_CONVERTER[type](answer[2:], gateway_client)
+                if answer[1] == REFERENCE_TYPE:
+&gt;                   raise Py4JJavaError(
+                        "An error occurred while calling {0}{1}{2}.\n".
+                        format(target_id, ".", name), value)
+E                   py4j.protocol.Py4JJavaError: An error occurred while calling o84.collectToPython.
+E                   : org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 1.0 failed 1 times, most recent failure: Lost task 0.0 in stage 1.0 (TID 1) (localhost executor driver): org.apache.spark.SparkArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE] 9999999999999999999999.000000000000000000000000000000000000000 cannot be represented as Decimal(38, 17). If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error, and return NULL instead.
+E                   == SQL(line 1, position 234) ==
+E                   ...0)) &gt; 0 THEN TRY_CAST((TRY_CAST((TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)) - PMOD(TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)), NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))))) / NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))) AS DECIMAL(22,0)) + (CASE WHEN ...
+E                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                   
+E                   	at org.apache.spark.sql.errors.DataTypeErrors$.cannotChangeDecimalPrecisionError(DataTypeErrors.scala:219)
+E                   	at org.apache.spark.sql.types.Decimal.toPrecision(Decimal.scala:353)
+E                   	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+E                   	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+E                   	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+E                   	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+E                   	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+E                   	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+E                   	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+E                   	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+E                   	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+E                   	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+E                   	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+E                   	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+E                   	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:621)
+E                   	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+E                   	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+E                   	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+E                   	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:624)
+E                   	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+E                   	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+E                   	at java.base/java.lang.Thread.run(Thread.java:1583)
+E                   
+E                   Driver stacktrace:
+E                   	at org.apache.spark.scheduler.DAGScheduler.failJobAndIndependentStages(DAGScheduler.scala:2898)
+E                   	at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2(DAGScheduler.scala:2834)
+E                   	at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2$adapted(DAGScheduler.scala:2833)
+E                   	at scala.collection.mutable.ResizableArray.foreach(ResizableArray.scala:62)
+E                   	at scala.collection.mutable.ResizableArray.foreach$(ResizableArray.scala:55)
+E                   	at scala.collection.mutable.ArrayBuffer.foreach(ArrayBuffer.scala:49)
+E                   	at org.apache.spark.scheduler.DAGScheduler.abortStage(DAGScheduler.scala:2833)
+E                   	at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1(DAGScheduler.scala:1253)
+E                   	at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1$adapted(DAGScheduler.scala:1253)
+E                   	at scala.Option.foreach(Option.scala:407)
+E                   	at org.apache.spark.scheduler.DAGScheduler.handleTaskSetFailed(DAGScheduler.scala:1253)
+E                   	at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.doOnReceive(DAGScheduler.scala:3102)
+E                   	at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.onReceive(DAGScheduler.scala:3036)
+E                   	at org.apache.spark.scheduler.DAGSchedulerEventProcessLoop.onReceive(DAGScheduler.scala:3025)
+E                   	at org.apache.spark.util.EventLoop$$anon$1.run(EventLoop.scala:49)
+E                   	at org.apache.spark.scheduler.DAGScheduler.runJob(DAGScheduler.scala:995)
+E                   	at org.apache.spark.SparkContext.runJob(SparkContext.scala:2393)
+E                   	at org.apache.spark.SparkContext.runJob(SparkContext.scala:2414)
+E                   	at org.apache.spark.SparkContext.runJob(SparkContext.scala:2433)
+E                   	at org.apache.spark.SparkContext.runJob(SparkContext.scala:2458)
+E                   	at org.apache.spark.rdd.RDD.$anonfun$collect$1(RDD.scala:1049)
+E                   	at org.apache.spark.rdd.RDDOperationScope$.withScope(RDDOperationScope.scala:151)
+E                   	at org.apache.spark.rdd.RDDOperationScope$.withScope(RDDOperationScope.scala:112)
+E                   	at org.apache.spark.rdd.RDD.withScope(RDD.scala:410)
+E                   	at org.apache.spark.rdd.RDD.collect(RDD.scala:1048)
+E                   	at org.apache.spark.sql.execution.SparkPlan.executeCollect(SparkPlan.scala:448)
+E                   	at org.apache.spark.sql.Dataset.$anonfun$collectToPython$1(Dataset.scala:4149)
+E                   	at org.apache.spark.sql.Dataset.$anonfun$withAction$2(Dataset.scala:4323)
+E                   	at org.apache.spark.sql.execution.QueryExecution$.withInternalError(QueryExecution.scala:546)
+E                   	at org.apache.spark.sql.Dataset.$anonfun$withAction$1(Dataset.scala:4321)
+E                   	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId$6(SQLExecution.scala:125)
+E                   	at org.apache.spark.sql.execution.SQLExecution$.withSQLConfPropagated(SQLExecution.scala:201)
+E                   	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId$1(SQLExecution.scala:108)
+E                   	at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:900)
+E                   	at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId(SQLExecution.scala:66)
+E                   	at org.apache.spark.sql.Dataset.withAction(Dataset.scala:4321)
+E                   	at org.apache.spark.sql.Dataset.collectToPython(Dataset.scala:4146)
+E                   	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+E                   	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:75)
+E                   	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:52)
+E                   	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+E                   	at py4j.reflection.MethodInvoker.invoke(MethodInvoker.java:244)
+E                   	at py4j.reflection.ReflectionEngine.invoke(ReflectionEngine.java:374)
+E                   	at py4j.Gateway.invoke(Gateway.java:282)
+E                   	at py4j.commands.AbstractCommand.invokeMethod(AbstractCommand.java:132)
+E                   	at py4j.commands.CallCommand.execute(CallCommand.java:79)
+E                   	at py4j.ClientServerConnection.waitForCommands(ClientServerConnection.java:182)
+E                   	at py4j.ClientServerConnection.run(ClientServerConnection.java:106)
+E                   	at java.base/java.lang.Thread.run(Thread.java:1583)
+E                   Caused by: org.apache.spark.SparkArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE] 9999999999999999999999.000000000000000000000000000000000000000 cannot be represented as Decimal(38, 17). If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error, and return NULL instead.
+E                   == SQL(line 1, position 234) ==
+E                   ...0)) &gt; 0 THEN TRY_CAST((TRY_CAST((TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)) - PMOD(TRY_CAST(TRY_CAST((total) AS DECIMAL(22,2)) * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0)), NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))))) / NULLIF(TRY_CAST((denominator) AS DECIMAL(20,0)), CAST(0 AS DECIMAL(20,0))) AS DECIMAL(22,0)) + (CASE WHEN ...
+E                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                   
+E                   	at org.apache.spark.sql.errors.DataTypeErrors$.cannotChangeDecimalPrecisionError(DataTypeErrors.scala:219)
+E                   	at org.apache.spark.sql.types.Decimal.toPrecision(Decimal.scala:353)
+E                   	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+E                   	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+E                   	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+E                   	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+E                   	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+E                   	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+E                   	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+E                   	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+E                   	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+E                   	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+E                   	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+E                   	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+E                   	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:621)
+E                   	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+E                   	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+E                   	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+E                   	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:624)
+E                   	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+E                   	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+E                   	... 1 more
+
+../audit-venv/lib/python3.12/site-packages/py4j/protocol.py:327: Py4JJavaError</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_exact_money_ratio_matches_rational_oracle_at_boundaries[false-true]" time="0.519" /><testcase classname="tests.test_money_migration_spark" name="test_exact_money_ratio_matches_rational_oracle_at_boundaries[false-false]" time="1.292"><failure message="AssertionError: ('99999999999999999999.99', '1', None)&#10;assert None == Decimal('99999999999999999999.99')&#10; +  where Decimal('99999999999999999999.99') = &lt;function test_exact_money_ratio_matches_rational_oracle_at_boundaries.&lt;locals&gt;.expected at 0x7f0d90a179c0&gt;('99999999999999999999.99', '1')">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f0d917d7c80&gt;
+ansi = 'false', precision_loss = 'false'
+
+    @pytest.mark.parametrize('ansi,precision_loss', [('true', 'true'), ('true', 'false'), ('false', 'true'), ('false', 'false')])
+    def test_exact_money_ratio_matches_rational_oracle_at_boundaries(spark, ansi, precision_loss):
+        maximum_count = 2**63 - 1
+        maximum_cents = 10**22 - 1
+        # Use exact rational arithmetic as the independent oracle, including counts
+        # too large to materialize as rows and cent totals beyond BIGINT capacity.
+        def currency(cents):
+            return f'{cents // 100}.{cents % 100:02d}'
+        def expected(total, count):
+            exact = Fraction(total) / Fraction(count) * 100 + Fraction(1, 2)
+            cents = exact.numerator // exact.denominator
+            return Decimal(currency(cents))
+        pairs = [('20098.99', '19999'), ('20099.00', '19999'), ('2.01', '2'),
+                 ('0.01', '3'), ('0.02', '3'), ('0.00', str(maximum_count)),
+                 (currency(maximum_cents), '1'), (currency(maximum_cents), '2'),
+                 (currency(maximum_cents), str(maximum_count))]
+        for count in (maximum_count, maximum_count - 1):
+            for remainder in (count // 2 - 1, count // 2, count // 2 + 1):
+                pairs.append((currency(100 * count + remainder), str(count)))
+        generator = random.Random(261214)
+        pairs.extend((currency(generator.randrange(maximum_cents + 1)), str(generator.randrange(1, maximum_count + 1)))
+                     for _ in range(100))
+        invalid = [(None, '1'), ('1.00', None), ('1.00', '0'), ('1.00', '-1'),
+                   ('-1.00', '2'), ('0.001', '1'), ('1.00', '1.5'),
+                   ('100000000000000000000.00', '1'), ('1.00', '100000000000000000000')]
+        observations = [(str(index), total, count) for index, (total, count) in enumerate(pairs + invalid)]
+        previous = {key: spark.conf.get(key) for key in ('spark.sql.ansi.enabled', 'spark.sql.decimalOperations.allowPrecisionLoss')}
+        try:
+            spark.conf.set('spark.sql.ansi.enabled', ansi)
+            spark.conf.set('spark.sql.decimalOperations.allowPrecisionLoss', precision_loss)
+            inputs = spark.createDataFrame(observations, 'id string, raw_total string, raw_count string').selectExpr(
+                'id', 'CAST(raw_total AS DECIMAL(38,3)) total', 'CAST(raw_count AS DECIMAL(22,1)) denominator')
+            actual = inputs.select('id', F.expr(money_ratio_sql('total', 'denominator')).alias('average'))
+            assert actual.schema['average'].dataType.simpleString() == 'decimal(22,2)'
+            values = {int(row.id): row.average for row in actual.collect()}
+            for index, (total, count) in enumerate(pairs):
+&gt;               assert values[index] == expected(total, count), (total, count, values[index])
+E               AssertionError: ('99999999999999999999.99', '1', None)
+E               assert None == Decimal('99999999999999999999.99')
+E                +  where Decimal('99999999999999999999.99') = &lt;function test_exact_money_ratio_matches_rational_oracle_at_boundaries.&lt;locals&gt;.expected at 0x7f0d90a179c0&gt;('99999999999999999999.99', '1')
+
+tests/test_money_migration_spark.py:167: AssertionError</failure></testcase><testcase classname="tests.test_stream_candidate_contract" name="test_stream_candidate_average_matches_exact_recognized_order_mean" time="2.614" /></testsuite></testsuites>

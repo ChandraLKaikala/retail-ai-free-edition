@@ -1,0 +1,594 @@
+{
+  "finding_id": "RET-TIME-001",
+  "severity": "P1",
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "reviewer": "/root/careflow_issue_reconciliation",
+  "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+  "local_correction_status": "FIXED AND VERIFIED",
+  "baseline_local_source_commit": "b264dd71b408e5e70630a726386d581d3fb93118",
+  "source_frozen": true,
+  "resulting_commit": "Assigned by repository owner after the seven explicitly scoped paths are committed; hashes below bind the tested source independently of commit creation.",
+  "title": "Preserve UTC instants at Python/Spark serialization and historical reconciliation boundaries",
+  "root_cause": "UTC offsets were discarded before Python datetime values entered createDataFrame, F.lit and SQL arguments. PySpark TimestampType and DatetimeConverter interpret naive values in the driver timezone. Collected TimestampType values were also treated as naive UTC when calculating lag, and validated UTC reconciliation interval bounds were stripped before F.lit.",
+  "technical_impact": "A non-UTC driver shifts ingestion/quality/stream telemetry timestamps, misstates event lag, and selects the wrong closed UTC reconciliation interval. An engine-correct event within the requested interval is falsely reported as NO_SOURCE_EVIDENCE. The UTC driver control does not expose the error.",
+  "business_impact": "Incorrect freshness/lag evidence can mislead operations, and a shifted retained-history interval can incorrectly reject or assess migration parity. No live data incident is asserted; deployed driver timezone and native behavior remain unverified.",
+  "before_evidence": {
+    "receipt": "audit_evidence/ISSUE_RETAIL_TIMESTAMP_BOUNDARY_REPRO.json",
+    "boundaries": [
+      {
+        "driver_timezone": "UTC",
+        "spark_session_timezone": "UTC",
+        "expected_epoch": 1797249600,
+        "create_dataframe": {
+          "naive_epoch": 1797249600,
+          "aware_epoch": 1797249600
+        },
+        "literal_column": {
+          "naive_epoch": 1797249600,
+          "aware_epoch": 1797249600
+        },
+        "sql_parameter_vs_string_literal": {
+          "naive_epoch": 1797249600,
+          "aware_epoch": 1797249600,
+          "sql_literal_epoch": 1797249600
+        },
+        "collected_python_event_time": "2026-12-14 12:00:00",
+        "actual_event_lag_seconds": 60.0,
+        "existing_lag_expression_seconds": 60.0
+      },
+      {
+        "driver_timezone": "America/Chicago",
+        "spark_session_timezone": "UTC",
+        "expected_epoch": 1797249600,
+        "create_dataframe": {
+          "naive_epoch": 1797271200,
+          "aware_epoch": 1797249600
+        },
+        "literal_column": {
+          "naive_epoch": 1797271200,
+          "aware_epoch": 1797249600
+        },
+        "sql_parameter_vs_string_literal": {
+          "naive_epoch": 1797271200,
+          "aware_epoch": 1797249600,
+          "sql_literal_epoch": 1797249600
+        },
+        "collected_python_event_time": "2026-12-14 06:00:00",
+        "actual_event_lag_seconds": 60.0,
+        "existing_lag_expression_seconds": 21660.0
+      },
+      {
+        "driver_timezone": "Asia/Kolkata",
+        "spark_session_timezone": "UTC",
+        "expected_epoch": 1797249600,
+        "create_dataframe": {
+          "naive_epoch": 1797229800,
+          "aware_epoch": 1797249600
+        },
+        "literal_column": {
+          "naive_epoch": 1797229800,
+          "aware_epoch": 1797249600
+        },
+        "sql_parameter_vs_string_literal": {
+          "naive_epoch": 1797229800,
+          "aware_epoch": 1797249600,
+          "sql_literal_epoch": 1797249600
+        },
+        "collected_python_event_time": "2026-12-14 17:30:00",
+        "actual_event_lag_seconds": 60.0,
+        "existing_lag_expression_seconds": 0.0
+      }
+    ],
+    "actual_reconciliation": {
+      "driver_timezone": "Asia/Kolkata",
+      "session_timezone": "UTC",
+      "real_source_event_epoch": 1797249610,
+      "true_closed_interval_source_orders": 1,
+      "observed": "REJECTED",
+      "error": "NO_SOURCE_EVIDENCE: the closed interval has no source orders"
+    }
+  },
+  "correction": [
+    "Retain timezone-aware UTC clocks for Bronze, quality, microbatch and summary Python-to-Spark values. Keep duration arithmetic consistently aware.",
+    "Calculate maximum accepted event epoch microseconds in the existing aggregate, then compare that numeric epoch with the aware UTC clock. No additional Spark action and no physical output schema change.",
+    "Keep validated UTC-aware start/end bounds when constructing F.lit predicates in actual retained-history reconciliation.",
+    "Keep the existing UTC business date and generator string semantics; leave notebook02 explicit UTC-session SQL timestamp strings unchanged.",
+    "Update two existing behavioral fixture values to match the aware clock/numeric aggregate contract without changing any assertions."
+  ],
+  "source_files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "before_sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5",
+      "after_sha256": "9de2287b50c9cc13a60889514217c31833a97b3613150fdf436b9de0502da0cd",
+      "before_line_count": 843,
+      "after_line_count": 843,
+      "changed_before_cells": [
+        3,
+        9
+      ],
+      "changed_after_cells": [
+        3,
+        9
+      ],
+      "changed_line_ranges_inclusive": [
+        {
+          "before_lines": [
+            44,
+            44
+          ],
+          "after_lines": [
+            44,
+            44
+          ],
+          "before_cells": [
+            3
+          ],
+          "after_cells": [
+            3
+          ]
+        },
+        {
+          "before_lines": [
+            837,
+            837
+          ],
+          "after_lines": [
+            837,
+            837
+          ],
+          "before_cells": [
+            9
+          ],
+          "after_cells": [
+            9
+          ]
+        }
+      ]
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "before_sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772",
+      "after_sha256": "032e46de16dfd914adf8c95f3b4728aa60e25cc7f000a18fe9ca3078b4866229",
+      "before_line_count": 233,
+      "after_line_count": 233,
+      "changed_before_cells": [
+        3
+      ],
+      "changed_after_cells": [
+        3
+      ],
+      "changed_line_ranges_inclusive": [
+        {
+          "before_lines": [
+            49,
+            49
+          ],
+          "after_lines": [
+            49,
+            49
+          ],
+          "before_cells": [
+            3
+          ],
+          "after_cells": [
+            3
+          ]
+        },
+        {
+          "before_lines": [
+            223,
+            223
+          ],
+          "after_lines": [
+            223,
+            223
+          ],
+          "before_cells": [
+            3
+          ],
+          "after_cells": [
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "before_sha256": "51c52df7e845e263f5b2bad0e4bbbabcc6fd4702e2621c91cee1b8fe5923a11c",
+      "after_sha256": "f2dc9b2f9008ef6160848d7e84b4e88e68335c78a982699163df72d6ea4e81d7",
+      "before_line_count": 555,
+      "after_line_count": 556,
+      "changed_before_cells": [
+        3,
+        8,
+        9
+      ],
+      "changed_after_cells": [
+        3,
+        8,
+        9
+      ],
+      "changed_line_ranges_inclusive": [
+        {
+          "before_lines": [
+            48,
+            48
+          ],
+          "after_lines": [
+            48,
+            48
+          ],
+          "before_cells": [
+            3
+          ],
+          "after_cells": [
+            3
+          ]
+        },
+        {
+          "before_lines": [
+            301,
+            301
+          ],
+          "after_lines": [
+            301,
+            301
+          ],
+          "before_cells": [
+            8
+          ],
+          "after_cells": [
+            8
+          ]
+        },
+        {
+          "before_lines": [
+            314,
+            314
+          ],
+          "after_lines": [
+            314,
+            314
+          ],
+          "before_cells": [
+            8
+          ],
+          "after_cells": [
+            8
+          ]
+        },
+        {
+          "before_lines": [
+            433,
+            434
+          ],
+          "after_lines": [
+            433,
+            435
+          ],
+          "before_cells": [
+            8
+          ],
+          "after_cells": [
+            8
+          ]
+        },
+        {
+          "before_lines": [
+            468,
+            468
+          ],
+          "after_lines": [
+            469,
+            469
+          ],
+          "before_cells": [
+            9
+          ],
+          "after_cells": [
+            9
+          ]
+        }
+      ]
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "before_sha256": "1808a14bdd18db42bbe855c2f26dfc26c4a5494bdfdc0acdcc2c44668a8b8eb3",
+      "after_sha256": "3d07797cc275b144c153e8997c85075eff9008a140159889a441b9e89934a1f4",
+      "before_line_count": 212,
+      "after_line_count": 213,
+      "changed_before_cells": [],
+      "changed_after_cells": [],
+      "changed_line_ranges_inclusive": [
+        {
+          "before_lines": [
+            75,
+            75
+          ],
+          "after_lines": [
+            75,
+            76
+          ],
+          "before_cells": [],
+          "after_cells": []
+        }
+      ]
+    },
+    {
+      "path": "tests/test_utc_spark_boundaries.py",
+      "before_sha256": null,
+      "after_sha256": "1671bda5e32926946966b8ae1728f9c5e83ae3eb18ba1df30e58d1a189acebac",
+      "before_line_count": 0,
+      "after_line_count": 149,
+      "changed_before_cells": [],
+      "changed_after_cells": [],
+      "changed_line_ranges_inclusive": [
+        {
+          "before_lines": [],
+          "after_lines": [
+            1,
+            149
+          ],
+          "before_cells": [],
+          "after_cells": []
+        }
+      ]
+    },
+    {
+      "path": "tests/test_contract.py",
+      "before_sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351",
+      "after_sha256": "686f3e78bef942242d12f73c9cd730cb72fedbe3f45a996df2875e074dbbfc52",
+      "owner": "/root/retail_issue_reconciliation",
+      "change": "Fixture matches the aware UTC production clock or numeric aggregate output; original behavioral assertions retained."
+    },
+    {
+      "path": "tests/test_agent_quality_safety.py",
+      "before_sha256": "8ea43462a37a88ad0e83e77be82c07b623b54f5cfdef8566113652c91a68be2f",
+      "after_sha256": "638520ef2e7e149767da6fd799961a97deaa856f1d92865e1c4a8a2c9a25b92c",
+      "owner": "/root/retail_issue_reconciliation",
+      "change": "Fixture matches the aware UTC production clock or numeric aggregate output; original behavioral assertions retained."
+    }
+  ],
+  "changed_notebook_cells_in_this_fix": 6,
+  "new_test_methods": 3,
+  "new_parametrized_cases": 7,
+  "environment": {
+    "python": "3.12.16",
+    "pyspark": "3.5.8",
+    "os": "Linux",
+    "spark_master": "local[1]",
+    "spark_session_timezone": "UTC",
+    "driver_timezones": [
+      "UTC",
+      "America/Chicago",
+      "Asia/Kolkata"
+    ],
+    "generated_only": true,
+    "delta_operations": 0,
+    "native_databricks_calls": 0
+  },
+  "commands": [
+    {
+      "phase": "initial_reproduction",
+      "cwd": "/workspace/scratch/643f3d67d927",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 audit-venv/bin/python audit_evidence/ISSUE_RETAIL_TIMESTAMP_BOUNDARY_PROBES.py > audit_evidence/ISSUE_RETAIL_TIMESTAMP_BOUNDARY_PROBES.log 2>&1",
+      "exit_code": 0,
+      "scope": "Actual PySpark serialization, collected-timestamp lag and compare_candidate_histories; generated data, read-only Spark queries."
+    },
+    {
+      "phase": "baseline_original_test_oracle",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_utc_spark_boundaries.py --junitxml=../audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_BEFORE.xml > ../audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_BEFORE.log 2>&1",
+      "exit_code": 1,
+      "passed": 2,
+      "failed": 5,
+      "skipped": 0,
+      "seconds": 14.459,
+      "note": "Expected failing baseline. Initial metrics test used actual engine-collected timestamp supplied to the actual lag expression; later strengthened to execute the actual aggregate too."
+    },
+    {
+      "phase": "baseline_strengthened_aggregate_oracle",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_utc_spark_boundaries.py -k actual_stream_metrics --basetemp=../audit_evidence/retail-utc-aggregate-before-temp --junitxml=../audit_evidence/ISSUE_RETAIL_UTC_AGGREGATE_BEFORE.xml > ../audit_evidence/ISSUE_RETAIL_UTC_AGGREGATE_BEFORE.log 2>&1",
+      "exit_code": 1,
+      "passed": 1,
+      "failed": 2,
+      "skipped": 0,
+      "deselected": 4,
+      "seconds": 9.65,
+      "note": "Expected failing baseline against unchanged production; actual process_microbatch aggregate evaluated by Spark."
+    },
+    {
+      "phase": "corrected_frozen_source",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_utc_spark_boundaries.py --basetemp=../audit_evidence/retail-utc-boundaries-after-temp --junitxml=../audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_AFTER.xml > ../audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_AFTER.log 2>&1",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 21.758
+    },
+    {
+      "phase": "dependent_quality_fixture",
+      "executor": "/root/retail_issue_reconciliation",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_agent_quality_safety.py -q --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_QUALITY_UTC_FINAL.xml > /workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_QUALITY_UTC_FINAL.log 2>&1",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 0.125
+    },
+    {
+      "phase": "dependent_retry_fixture",
+      "executor": "/root/retail_issue_reconciliation",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_contract.py -q -k test_stream_recovers_after_partial_table_write --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_STREAM_RETRY_UTC_FINAL.xml > /workspace/scratch/643f3d67d927/audit_evidence/ISSUE_RETAIL_STREAM_RETRY_UTC_FINAL.log 2>&1",
+      "exit_code": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "deselected": 69,
+      "seconds": 0.277
+    },
+    {
+      "phase": "diff_integrity",
+      "cwd": "/workspace/scratch/643f3d67d927/retail-ai-free-edition",
+      "command": "git diff --check -- RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py tests/test_utc_spark_boundaries.py tests/test_contract.py tests/test_agent_quality_safety.py",
+      "exit_code": 0
+    },
+    {
+      "phase": "syntax_integrity",
+      "command": "compile(raw_source_bytes, absolute_file_path, \"exec\") for all seven frozen source/test paths",
+      "exit_code": 0,
+      "compiled_files": 7
+    }
+  ],
+  "validation": {
+    "post_fix_scoped_executions": 14,
+    "passed": 14,
+    "failed": 0,
+    "skipped": 0,
+    "counting_rule": "7 new real-Spark cases plus 5 quality and 2 retry existing cases re-executed by repository owner. These existing fixture runs may overlap earlier repository-suite results; do not count duplicate case identities as additional unique tests. Baseline failures document the defect, not remaining corrected-source failures. Deselected cases are not skips.",
+    "test_artifacts": [
+      {
+        "artifact": "audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_BEFORE.xml",
+        "sha256": "eab5bf9e536cd7805c6346b7dc977550921e635f24d38a67340fd7ab3832bdd7",
+        "suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "5",
+            "skipped": "0",
+            "tests": "7",
+            "time": "14.459",
+            "timestamp": "2026-12-14T16:09:58.132992-06:00",
+            "hostname": "e5b1f63cca6f"
+          }
+        ],
+        "case_names": [
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[UTC]",
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[America/Chicago]",
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[Asia/Kolkata]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[UTC]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[America/Chicago]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[Asia/Kolkata]",
+          "test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driver"
+        ]
+      },
+      {
+        "artifact": "audit_evidence/ISSUE_RETAIL_UTC_AGGREGATE_BEFORE.xml",
+        "sha256": "05b59ae94af7d9624e44d74390565ef6b3b72a2b104ad3dc6a58f22fbf02864a",
+        "suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "2",
+            "skipped": "0",
+            "tests": "3",
+            "time": "9.650",
+            "timestamp": "2026-12-14T16:12:11.715086-06:00",
+            "hostname": "e5b1f63cca6f"
+          }
+        ],
+        "case_names": [
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[UTC]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[America/Chicago]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[Asia/Kolkata]"
+        ]
+      },
+      {
+        "artifact": "audit_evidence/ISSUE_RETAIL_UTC_BOUNDARIES_AFTER.xml",
+        "sha256": "6cd4b51a030c62b2183d204508dc35fdbca8f49a64a6ec1e6c0e84bbe6f4cfc0",
+        "suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "0",
+            "skipped": "0",
+            "tests": "7",
+            "time": "21.758",
+            "timestamp": "2026-12-14T16:12:41.472974-06:00",
+            "hostname": "e5b1f63cca6f"
+          }
+        ],
+        "case_names": [
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[UTC]",
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[America/Chicago]",
+          "test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[Asia/Kolkata]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[UTC]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[America/Chicago]",
+          "test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[Asia/Kolkata]",
+          "test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driver"
+        ]
+      },
+      {
+        "artifact": "audit_evidence/ISSUE_RETAIL_QUALITY_UTC_FINAL.xml",
+        "sha256": "c1d95bc877818f2491f2c4970ba27fb5b094ac70cd18e45d153ff26c46860f09",
+        "suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "0",
+            "skipped": "0",
+            "tests": "5",
+            "time": "0.125",
+            "timestamp": "2026-12-14T16:14:37.566203-06:00",
+            "hostname": "e5b1f63cca6f"
+          }
+        ],
+        "case_names": [
+          "test_sql_tool_executes_only_exact_reviewed_query",
+          "test_missing_metric_is_not_a_zero",
+          "test_blocking_quality_attempt_persists_summary_before_publication",
+          "test_publication_failure_leaves_no_passing_gate_or_raw_error",
+          "test_rule_execution_error_does_not_claim_records_passed"
+        ]
+      },
+      {
+        "artifact": "audit_evidence/ISSUE_RETAIL_STREAM_RETRY_UTC_FINAL.xml",
+        "sha256": "47b597b4e62ed305f390b6934c20886b71e597ec2f0b7c0254b726b7c16b1df7",
+        "suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "0",
+            "skipped": "0",
+            "tests": "2",
+            "time": "0.277",
+            "timestamp": "2026-12-14T16:14:52.291307-06:00",
+            "hostname": "e5b1f63cca6f"
+          }
+        ],
+        "case_names": [
+          "test_stream_recovers_after_partial_table_write[fact_orders_realtime]",
+          "test_stream_recovers_after_partial_table_write[live_sales_minute]"
+        ]
+      }
+    ],
+    "no_full_suite_claim": true
+  },
+  "independent_review": {
+    "reviewer": "/root",
+    "status": "PASS",
+    "evidence": "Root message confirms independent review of all four production diffs and the dedicated Spark regression, no material issue found; root owns final independent review receipt.",
+    "additional_spark_rerun": "Not required; root accepted the seven executed actual Spark cases and seven dependent fixture cases."
+  },
+  "deployment_implications": "Repository-only source change. No deployment performed. Existing job/pipeline bindings, schedules, source records, checkpoint paths, tables and history are unchanged. Native UTC/type behavior and existing consumer telemetry must be verified in an authorized isolated runtime before deployment approval.",
+  "historical_implications": "Do not bulk-adjust old telemetry without determining the driver timezone and exact affected intervals from native evidence. Original records/history are retained; this fix does not claim to reconstruct or migrate historical values.",
+  "rollback_implications": "Source rollback is a reviewed commit revert and requires deployment approval if applied live. No table rollback, data deletion, checkpoint reset or stream-operator migration is required by this change. Reverting restores the known non-UTC defect.",
+  "blockers": [
+    {
+      "status": "BLOCKED",
+      "item": "Native Databricks validation",
+      "reason": "Approved connector is DISABLED_BY_ADMIN / NOT_AVAILABLE; no alternate route used.",
+      "next_action": "Owner restores approved access, authorizes isolated native tests, then verifies native timezone/type serialization, retained-history closed intervals and stream lag. Existing live resources remain unchanged."
+    }
+  ],
+  "references": [
+    "https://docs.databricks.com/aws/en/sql/language-manual/functions/unix_micros",
+    "https://spark.apache.org/docs/3.5.7/api/python/reference/pyspark.sql/api/pyspark.sql.functions.unix_micros.html",
+    "Installed PySpark 3.5.8 TimestampType.toInternal/fromInternal and DatetimeConverter.convert; exact local probes are in ISSUE_RETAIL_TIMESTAMP_BOUNDARY_PROBES.py."
+  ],
+  "handoff": "Retail repository owner integrates the seven frozen paths, affected findings/docs/coverage and exact source revision. This subagent made no Retail commit, deployment, merge, checkpoint write or native call."
+}

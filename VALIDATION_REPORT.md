@@ -1,6 +1,8 @@
 # Retail AI validation report — December 14, 2026
 
-**Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
+**Current issue-reconciliation source:** `0b98050a86de137522fd426c0621cd384c5082c7` on `audit/2026-12-14-retail-issue-reconciliation`, based on verified main `b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef`. Tested local source `624e630d2bbb2ecf64b26dd54ad25eece42080da` has the identical complete Git tree. [Exact commands, source digests and preserved failures](docs/audit/2026-12-14/issue-reconciliation-validation.json) bind the current correction phases. [All 60 current Retail requirements](docs/audit/2026-12-14/issue-requirements.json), [all 153 overlapping historical annex identifiers](docs/audit/2026-12-14/issue-historical-annex.json) and [9 extra standalone legacy requirements](docs/audit/2026-12-14/issue-legacy-requirements.json) are individually accounted for. These inventories are separate namespaces and are not additive defect counts. Databricks access remains `DISABLED_BY_ADMIN / NOT_AVAILABLE`; no live Databricks resource was accessed or changed. Older lifecycle and continuation sections retain their historical evidence scope.
+
+**Historical lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
 
 ## Result and reproducibility boundary
 
@@ -142,7 +144,7 @@ The preceding branch `audit/2026-12-14-retail-contract-guards` started from the 
 
 ## Lifecycle completion validation snapshot
 
-This is an affected-scope source snapshot, not a substitute for the final full exact-head CI run. Current collection contains **464 main cases**, retaining the earlier 416 IDs; collection does not imply execution. The 48 added cases cover the new release/refresh/consumer paths and their empty-window/metadata guards. The unchanged 60 standalone helper and four Delta-RS cases are not newly claimed as executed by this narrow pass.
+This is an affected-scope source snapshot, not a substitute for the final full exact-head CI run. That lifecycle snapshot collected **464 main cases**, retaining the earlier 416 IDs; collection does not imply execution. The 48 added cases cover the new release/refresh/consumer paths and their empty-window/metadata guards. The unchanged 60 standalone helper and four Delta-RS cases are not newly claimed as executed by this narrow pass.
 
 | Execution scope | Observed local result | Interpretation |
 | --- | --- | --- |
@@ -153,3 +155,34 @@ This is an affected-scope source snapshot, not a substitute for the final full e
 | Native candidate writes, concurrency, permissions, browser and live migration | BLOCKED / not executed | Databricks connector remains disabled by administrator; no runtime access was inferred from local tests |
 
 Prior failed tests, scanner runs and artifact snapshots remain unchanged historical evidence. New protocol receipts distinguish a completed release from an initial/partial candidate, catch competing conditional updates and preserve outputs on failure. Retry after a lost acknowledgement is accepted only for the exact visible operation. A rollback requires the actual earlier head Delta version and retains the high-water source frontier. Genie table bindings identify an immutable generation, while supplied benchmark SQL includes version pins; instructions do not enforce every arbitrary Genie-generated query.
+
+## Current issue-reconciliation validation
+
+Source `0b98050a86de137522fd426c0621cd384c5082c7` is bound by exact source hashes to the commands in [the current receipt](docs/audit/2026-12-14/issue-reconciliation-validation.json). Local generated Spark and metadata test doubles are separate from native Databricks/Delta evidence. No complete local suite was unnecessarily repeated; final publication must supply the full exact-head CI result.
+
+| Executed final scope | Exit | Passed main cases | Failed / skipped | Evidence |
+| --- | --- | ---: | --- | --- |
+| `issue-affected-final.xml` | 0 | 138 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-affected-final.xml) |
+| `issue-refresh-final.xml` | 0 | 7 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-refresh-final.xml) |
+| `issue-ratio-limit-final.xml` | 0 | 4 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-ratio-limit-final.xml) |
+| `issue-release-guard.log` | 0 | 36 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-release-guard.log) |
+| `issue-agent-final.xml` | 0 | 59 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-agent-final.xml) |
+| `issue-agent-portable-sql.xml` | 0 | 6 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-agent-portable-sql.xml) |
+| `issue-schedule-guard.log` | 0 | 14 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-schedule-guard.log) |
+| `issue-core-utc-final.xml` | 0 | 7 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-core-utc-final.xml) |
+| `issue-quality-utc-final.xml` | 0 | 5 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-quality-utc-final.xml) |
+| `issue-stream-retry-utc-final.xml` | 0 | 2 | 0 / 0 | [Evidence](docs/audit/2026-12-14/issue-stream-retry-utc-final.xml) |
+
+These final command receipts represent **256 distinct affected cases**, **278 case executions** and **33 separately counted subtests**. There are 22 intentional repeat executions; initial reproductions and development attempts are recorded separately. Newly added main/helper cases: 39; no claim that each oracle observation is a separate test. The monetary oracle uses 123 valid and 9 invalid inputs per 4 arithmetic settings. The optional agent suite includes 88 reader freshness observations and 12 exact writer instant observations under UTC/Chicago drivers. The core UTC receipt separately records its own timezones and scope.
+
+All expected baseline and development failures remain in the receipt and linked JUnit files: four incorrect candidate averages; one future-score acceptance; three dependent reader boundaries; one writer instant; the separately reproduced core UTC interval failure; and intermediate arithmetic/test-harness failures. Corrected final assertions pass without suppressing errors. The privacy fixture now sets its own notebook import path so a standalone test does not depend on another test mutating sys.path.
+
+Current notebook changes preserve explicit UTC at actual Spark serialization boundaries; the pure evaluation verifier still accepts its documented naive-UTC fixtures. The existing 48-hour policy is unchanged. Python 3.12.16/PySpark 3.5.8 converter source and actual driver timezone are recorded in [environment evidence](docs/audit/2026-12-14/issue-timestamp-environment.json). These results do not establish current native timezone exposure or repaired historical timestamps.
+
+The baseline [CI49386266429](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49386266429) checked out `b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef` and passed 528 cases/70 subtests, with no test failures/skips and a skipped deployment job. It certifies that baseline only. New exact-head CI/security/dependency status is supplied by the final publication receipt. Native model/Delta/streaming/browser/permission checks and authenticated deployment plans remain blocked. No dependency environment was reinstalled, live resource mutated or disabled connection bypassed.
+
+The [independent exact-money review](docs/audit/2026-12-14/issue-independent-review.json) binds the earlier source phase and its unchanged monetary module hashes. Later independent UTC/release reviews are linked by the current receipt; they do not claim duplicate native execution.
+
+[Independent final UTC flow review](docs/audit/2026-12-14/issue-utc-independent-review.json) binds the canonical source and 11 source/test hashes. It verifies the observed optional/core reader/writer tests, explicitly distinguishes repeat executions and preserves failed historical artifacts. [Current stream-digest probes](docs/audit/2026-12-14/issue-stream-digest-refresh.json) confirm an old reconciliation hash cannot pass no-change validation even when source pins are unchanged.
+
+Final fast artifact checks parse all 96 Python sources using Python 3.11 syntax, 5 YAML, 1 TOML, 51 JSON, 48 XML and 4 CSV files; every relative Markdown target resolves. Failed historical JUnit records remain evidence. An initial CSV writer emitted CRLF and failed the whitespace check; LF was restored, inventory reconciled and the source/document diff check passed. Original failed JUnit traceback text retains its recorded bytes, including trailing spaces in five XML files; the full archival whitespace result is explicitly recorded rather than rewriting failure evidence. The two CSV self-hashes are bound externally to the enclosing immutable Git commit.

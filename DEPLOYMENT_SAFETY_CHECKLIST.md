@@ -1,6 +1,8 @@
 # Retail AI deployment safety checklist — December 14, 2026
 
-**Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
+**Current issue-reconciliation source:** `0b98050a86de137522fd426c0621cd384c5082c7` on `audit/2026-12-14-retail-issue-reconciliation`, based on verified main `b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef`. Tested local source `624e630d2bbb2ecf64b26dd54ad25eece42080da` has the identical complete Git tree. [Exact commands, source digests and preserved failures](docs/audit/2026-12-14/issue-reconciliation-validation.json) bind the current correction phases. [All 60 current Retail requirements](docs/audit/2026-12-14/issue-requirements.json), [all 153 overlapping historical annex identifiers](docs/audit/2026-12-14/issue-historical-annex.json) and [9 extra standalone legacy requirements](docs/audit/2026-12-14/issue-legacy-requirements.json) are individually accounted for. These inventories are separate namespaces and are not additive defect counts. Databricks access remains `DISABLED_BY_ADMIN / NOT_AVAILABLE`; no live Databricks resource was accessed or changed. Older lifecycle and continuation sections retain their historical evidence scope.
+
+**Historical lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
 
 **Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`; preceding continuation implementation: `827cc85582066f3ac8d8b5eb03d3727265f777ec`. No resource YAML, existing IDs, schedules, checkpoint path, active data schema or live permission was changed.
 
@@ -8,7 +10,7 @@
 
 | Asset / constraint | Recorded value | Evidence level |
 | --- | --- | --- |
-| Default/review branches | `main` / `audit/2026-12-14-retail-financial-lifecycle` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
+| Default/review branches | `main` / `audit/2026-12-14-retail-issue-reconciliation` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
 | Active target | `free`; catalog `workspace`; UNPAUSED | Current repository; historical free-target deploy log |
 | Isolated default target | `dev`; catalog `retail_demo_dev`; PAUSED | Current YAML and local guards; actual resources unknown |
 | Existing job | `811838708955398`; `retail_ai_e2e_job` | Repository/documented history; current API readback BLOCKED |
@@ -26,11 +28,11 @@ Historical CI run [49036308406](https://github.com/ChandraLKaikala/retail-ai-fre
 ## Required before approving any deployment
 
 - [x] Isolated review branch and exact tested implementation identified; full baseline coverage recorded.
-- [x] Fifteen direct corrections and two versioned candidate implementations are reviewable; native preparation and consumer migrations remain explicitly approval-gated.
+- [x] Twenty direct corrections and two versioned candidate implementations are reviewable; native preparation and consumer migrations remain explicitly approval-gated.
 - [x] Existing resource files and checkpoint identities unchanged; no audit-agent merge/deploy or permission action performed. Owner independently merged PR194.
 - [x] Composed offline bundle schema and local release/schedule guards pass.
 - [x] Independent source/workflow review and required local Spark regressions pass; the initial failed secret scan is retained and narrowly resolved.
-- [ ] Refreshed remote PR CI must pass on this new branch from owner main; prior success included a skipped Spark module and defective scanner config.
+- [ ] Require remote validation on this exact new review revision. Verified baseline main b7c7b955 passed 528 cases with no skipped tests; historical early skipped-module/scanner failures do not describe that baseline, and its success does not certify the new source.
 - [ ] Read current main-push deployment variables and protected-environment policy. The observed owner run49261486048 explicitly skipped deploy; that does not establish the current settings or future push behavior.
 - [ ] Read current job, pipeline, schedule, task dependencies and bound deployment state with authorized credentials.
 - [ ] Reconcile actual deployed notebook/module digests to a Git tree. Inspect live status and historical table/checkpoint versions without reading or printing unnecessary customer-level content.
@@ -76,3 +78,22 @@ The repository lifecycle is now executable; see [exact procedures](docs/CANDIDAT
 A release publishes only after PREPARED/COMPLETE and every persisted output pass approved-content checks. One conditional Delta head update selects the complete immutable generation. Normal release source versions cannot regress; historical rollback requires an earlier recorded head version and keeps the maximum accepted frontier. Native acceptance must test actual concurrent writers, interrupted CTAS, lost acknowledgements, source advancement/replacement and historical reads before approving an operating cadence.
 
 The proposed App package/configuration and dashboard/Genie files are local review artifacts. They do not deploy, rebind a resource, publish a dashboard, alter sharing or change credentials. Candidate App mode defaults off and has no legacy financial fallback. Real warehouse Decimal rendering, App authentication, metadata-query cost and Genie benchmark answers remain approval/runtime gates. Capture original consumer definitions and the exact successful head receipt before a later approved cutover.
+
+## Additional prerequisites from issue reconciliation
+
+- [x] New monetary rounding and environment guard corrections are isolated in the review branch; active eight-task resource YAML, schedule and checkpoint sources match the verified baseline byte-for-byte.
+- [x] Saved/live generated payload checks now compare the complete environment specification and references, beyond matching `environment_key`.
+- [x] Old money/stream module receipts cannot be reused as no-change acceptance after the exact-average correction.
+- [ ] Obtain fresh native full-history dry-runs and independently compare every monetary candidate, both streaming paths, incremental late/revised events and all intended consumers. Preserve every old generation.
+- [ ] Review the actual bound free-target plan and environment dependencies/runtime after authorized access returns. Source guard success is not authenticated bundle validation.
+- [ ] Obtain explicit approval for isolated native resource execution, historical migration and consumer cutover separately from repository review. No existing resource may be duplicated or rebound implicitly.
+
+R26's conditional retraining trigger and R38's effective App grants are documented blockers in the sixty-row requirement map. No schedule, dependency/runtime setting, credential or sharing change is bundled with this correction.
+
+## Current UTC and historical-reconciliation prerequisites
+
+The new UTC corrections retain existing timestamp schemas and resource identities. Before any approved deployment, compare exact notebook/source digests against the reviewed source and retain a concrete bound-free saved plan. Verify job 811838708955398, pipeline 1db25312-b953-48a5-8a4f-93911b371c9d, eight tasks and 22:00 America/Chicago against current read-only workspace evidence; they remain documented identifiers here. Dev isolation, the existing AvailableNow checkpoint path and all physical history remain preserved in source.
+
+A current monetary or stream reconciliation receipt must bind the corrected module hashes, complete retained source history and exact UTC interval. Do not reuse a no-change receipt or cut over only new batches. Existing historical timestamps are not automatically shifted or repaired: inspect their actual originating runtime timezone, raw/source instants, downstream consumers and retained history first. Any resulting historical mutation, native candidate execution, deployment, consumer cutover or permission change requires separate approval.
+
+The read-only schedule helper now reports unknown malformed schedule metadata while retaining observed failure history. It does not authorize a schedule change. Effective App grants, protected deployment policy, actual serverless resources, shared quotas and native plans remain separately blocked until access is restored.
