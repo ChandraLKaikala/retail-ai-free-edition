@@ -1,0 +1,1695 @@
+{
+  "source_commit": "6417f06690a96fc033fb5f35f587ec8fb051ffd2",
+  "tested_local_source_commit": "2eadd89d830da0edecafc6e25c0738004f1681fb",
+  "source_tree_equivalence": "898b1b78df938e412c94aa0e5f767a5438c4fe2b",
+  "scope": "Syntax/config parsing and structured all-record artifact validation; not execution of the final full test suite. Failed historical JUnit records are preserved, not converted into passing tests. This artifact and final CSV ledgers are validated separately after generation.",
+  "command": "audit-venv/bin/python audit_evidence/finalize_retail_lifecycle_coverage.py",
+  "exit_code": 0,
+  "counts": {
+    "bash_syntax": 3,
+    "python_ast_311": 94,
+    "recorded_output_review": 23,
+    "yaml_parse": 5,
+    "toml_parse": 1,
+    "json_parse": 41,
+    "csv_records": 2,
+    "junit_xml_records": 32
+  },
+  "errors": [],
+  "checks": [
+    {
+      "path": ".github/audit_test_dependencies.sh",
+      "check": "bash_syntax",
+      "status": "PASS",
+      "sha256": "dac016af3f4496593c4e6d7453f5c22df1d9b81f4f7f7929f721fa3595b187ce"
+    },
+    {
+      "path": ".github/databricks_release_check.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3"
+    },
+    {
+      "path": ".github/databricks_schedule_status.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "d1891b7042332ae7b3a6c0adc6fbcbff140660dace9d7d8722338475320c1ba2"
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.txt",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "lines": 227,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": ".github/install_databricks_cli.sh",
+      "check": "bash_syntax",
+      "status": "PASS",
+      "sha256": "9ccd8c2b3d74d3dad975c6536f3ec8028d5d44f426c947f46cd539eb96adb1b5"
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "check": "bash_syntax",
+      "status": "PASS",
+      "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2"
+    },
+    {
+      "path": ".github/test_databricks_cli_installer.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "3553344a41fa39c7efc07fffdefdb879098a8fb80ca5c8c0d0ae7709e951e706"
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3"
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d"
+    },
+    {
+      "path": ".github/test_databricks_schedule_status.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "cedcc0d904d67f343d0fc1105202bebf0969425811732745fb86bc30a29899df"
+    },
+    {
+      "path": ".github/test_delta_release_acceptance.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58"
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161"
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "check": "yaml_parse",
+      "status": "PASS",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81"
+    },
+    {
+      "path": ".gitleaks.toml",
+      "check": "toml_parse",
+      "status": "PASS",
+      "sha256": "7a6d57e8804f6b9a6cd1623b18e5f25d8d4f2a3c9bd87d97dc94b36b5ec586ce"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "58d2af8fb36f95f88c89d503874351014c0762b993f4b26aeef95a41e8eb2ce5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "d239a8c93970ad5b80c228686001015b5ab477238a1ac9c3010a5c6daac763b3"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "51c52df7e845e263f5b2bad0e4bbbabcc6fd4702e2621c91cee1b8fe5923a11c"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f1a9e9023e61c9bd9b6ecf4e953cc81b94ad5f24bcab6e0d6632983ba9b98a2c"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/08_DAB_DEPLOYMENT_GUIDE.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "43cba8470382980062f7c26703e3096d37891ad93a657dba78e7c06216c29a1e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "9d898d35905d6b12aef6b0eb44329ac0c11d8bf7d991e0b4e07a4ebc8d4526f1"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2c34ec4ef9824193eaaa43bffd4d1ed04e775481fc0fc55a7f9839a2cbeecc79"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/CANDIDATE_RELEASE_RUNNER.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "3194f9b580b03242429a200f00683277a9b061f876d0a3fb71e97155919f0ada"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "de6d6278b24bfb281c76305aec3114ef0a3a80c3560dd30a089215a41402e1bc"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "02a022e4e7b20794e79574cb9ce3967c30726f7d60ee9f2dc974a1a32f4c8035"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "47f96508bd041c9032247f9b6c197cd2a001636139ad2ae67d70a584dfc49c92"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_refresh.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f32ec44ec7f25e595f5bc115e18de4435c34ba69756108d2b9777ff01261495d"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "60089b705aae122394c7759f37d039a5eb0b1fe94e0349752a0b31251e193b99"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f21be635fddb112884c461159f0cc4176346daec7e8f7b35f1e988f23e6a5320"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_knowledge_guides.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "56123e8aed677c8e7dc567ce9c3eaf2fec330c36d2d7daf5a06b8ccbe0f000e9"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c9a1b3761d96034d4b0aa6b66ba0407bccc21d0513e874395aa99b77cd45cb32"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "41f3f3c44deca60a87ae8b3529b33598cfd6ca1dff5bdae3a4f9bad48bc9f5c7"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "9572f10cf3d429f1a5576132d43af2986cd6ea459308b34067b142686c0434d5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "1808a14bdd18db42bbe855c2f26dfc26c4a5494bdfdc0acdcc2c44668a8b8eb3"
+    },
+    {
+      "path": "dashboards/retail_gold_explorer.lvdash.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "e59788fa059232a0a8825148ceee12588e0db431bdfac2844d9be2e7d99e82d9"
+    },
+    {
+      "path": "databricks.yml",
+      "check": "yaml_parse",
+      "status": "PASS",
+      "sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146"
+    },
+    {
+      "path": "docs/audit/2026-12-14/BASELINE_COVERAGE.csv",
+      "check": "csv_records",
+      "status": "PASS",
+      "sha256": "12225f481affadb2f36a307c74406a19044e32de2138f4da99679840bcaba05d"
+    },
+    {
+      "path": "docs/audit/2026-12-14/NOTEBOOK_CELL_REVIEW.csv",
+      "check": "csv_records",
+      "status": "PASS",
+      "sha256": "08188c6b0608116716cc01548c6d95ae003840367881f4c778495da1eab2fecb"
+    },
+    {
+      "path": "docs/audit/2026-12-14/app-http-error-evidence.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "e1f7c829a030369ac3d21b0cd769d5111cc0d911e958fbe172aca33e130f4e8a"
+    },
+    {
+      "path": "docs/audit/2026-12-14/approved-content-guards.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "5a448dcbfc304549179cd9a1e3b953b760ff89f613d9fab0e14c2ba1f52ea21a",
+      "testcase_nodes": 22,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "22",
+          "time": "0.073",
+          "timestamp": "2026-12-14T04:54:37.365494-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/baseline-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "5791a06c7053f9df725ab53d3fb36f812ed7dbd81741eeb71b3139d7cd3f125e",
+      "lines": 5,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/baseline-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "05e716af9293ec27e5ce7c6a5eccf618c628832e16203eb01cf2948d7e5aa9d9",
+      "testcase_nodes": 298,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "335",
+          "time": "2.744",
+          "timestamp": "2026-12-14T03:07:25.076295-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/baseline-test-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "d2b0b4c6b7df1e2a0d5b47c8aabef3bfe886f02751c54fe76979e3a0fb32c62c"
+    },
+    {
+      "path": "docs/audit/2026-12-14/baseline.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "09051fb98431425bf8fb5e0ae78c78f5cd102545c7a2ec5fb3e83c3b82b8a3a6"
+    },
+    {
+      "path": "docs/audit/2026-12-14/bundle-validate.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "db6b43815b8ffd5b0fc9cc7ed4e5309042acbfc6ce23fe17ff37bfcf9322cce5"
+    },
+    {
+      "path": "docs/audit/2026-12-14/candidate-binding-review.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "58018783698b3f802f4dff38c21d7d8b21f06263ccfacd0a94b0f31f2bb9b9f7"
+    },
+    {
+      "path": "docs/audit/2026-12-14/ci-followup-before.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "61bf644193c140ccaac7b500504077b5bd8c6a78be9a7fd403f5c7145ad023ae",
+      "lines": 80,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/ci-followup-evidence.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "5cab428fa874f86695802e9b76b059dcd67cf968d57c950dc50c34d544f1f0ba"
+    },
+    {
+      "path": "docs/audit/2026-12-14/ci-followup-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "198cac1f17412b32125e85144071908d4b6025feabf757ac32b626964b30fa04",
+      "lines": 7,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/ci-followup-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "8dbd96798d067190947fad1f12391b35c47d5008d4409c0674001ec01b26550d",
+      "testcase_nodes": 330,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "367",
+          "time": "13.168",
+          "timestamp": "2026-12-14T03:59:30.704208-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/concurrent-owner-before.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "b2110c86615ce5d488dab9fde6451e4c3e4539fa357b07d03831ec826eb8f6ba",
+      "lines": 17,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/concurrent-owner-evidence.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "ea6777fcc12eac116f9ba0daaeb868bee422cc0bd8d53836d7740cc154d88be3"
+    },
+    {
+      "path": "docs/audit/2026-12-14/concurrent-owner-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "b489bb951b66fa1c332a79a87e2ec06f4ed0b365f40ef9ae70c14fae062c1db9",
+      "lines": 7,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/concurrent-owner-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "7ece772878a54d00586293fe6d2b6a3464c12a3ebc933ba3f8804199053c1a9b",
+      "testcase_nodes": 331,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "368",
+          "time": "15.251",
+          "timestamp": "2026-12-14T04:12:52.595514-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/content-fingerprint-spark.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "171ff3e8a270305ec435f0499257b3f77523ddf74726f8c7dac075c6ef09d6aa",
+      "testcase_nodes": 2,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "2",
+          "time": "12.303",
+          "timestamp": "2026-12-14T04:52:05.617754-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-app-after.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "fe89c6f96d06b9af6acbd99bfb3bbe040a3a16d3a05e0ae02e1936966f34e319",
+      "testcase_nodes": 8,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "8",
+          "time": "0.624",
+          "timestamp": "2026-12-14T06:07:59.355975-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-app-before.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "7d1ab3d4616e95876a026cc0730674d3869188e584dbe6c2039863afbc681318",
+      "testcase_nodes": 2,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "2",
+          "time": "0.470",
+          "timestamp": "2026-12-14T06:07:41.066195-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-app-empty-before.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "c720d1137bd6e3e062c4a197e8cb55a5341bdb1e44f2d752556a26fef662d209",
+      "testcase_nodes": 1,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "1",
+          "time": "0.089",
+          "timestamp": "2026-12-14T06:23:48.817074-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-app-final.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "199f4a5cbb66d7e5eb4fdf31a03401bf1fa1620c31070a350a73a3654f700668",
+      "testcase_nodes": 9,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "9",
+          "time": "0.715",
+          "timestamp": "2026-12-14T06:24:42.576543-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-app-fixture-failure.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "34c2e1339b97725f113576a3564cce941c3d9751d6e84274d201f463ce832bd4",
+      "testcase_nodes": 9,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "9",
+          "time": "0.818",
+          "timestamp": "2026-12-14T06:23:54.265867-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-artifact-validation.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "7534a5f3eb098998340a18d6caa1f98cf5c82a554935626a1718c4a5ce30eaa7"
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-branch-equivalence.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "e97ded564ea61bf137ab92225ac5ec0a1702f51680687dd9701b9e583ea1c1f8"
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-collection.txt",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "64cb620277d8498ac8c7e31385a18b3283b87f366cb68044c3af433780f5de35",
+      "lines": 418,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-money-after.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "50ae64483593680ae9e20339c60c1741459f9a1b8619a33b0eef17b60b3b1636",
+      "testcase_nodes": 27,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "60",
+          "time": "64.614",
+          "timestamp": "2026-12-14T06:12:46.423725-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-money-before.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "e10bd89664b62430fecc9f370f822ad161234a24966a3a36db2236eeb5f90b69",
+      "testcase_nodes": 7,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "7",
+          "skipped": "0",
+          "tests": "7",
+          "time": "42.256",
+          "timestamp": "2026-12-14T06:11:13.279256-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-probes.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "2f672a7c0fc8df73fcd061f988938fcb70307eb98bd019b512bb908f4f8307c0"
+    },
+    {
+      "path": "docs/audit/2026-12-14/continuation-validation.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "f4d7f01f46beb7974e41abdba3a7df00b46c1923208c655cc914bffc62a69739"
+    },
+    {
+      "path": "docs/audit/2026-12-14/ctas-policy-after.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "33db34e7f5506ed71e630aa6296e67f6d162f80a43c52e136a7a700c69b09ee6",
+      "testcase_nodes": 31,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "68",
+          "time": "0.432",
+          "timestamp": "2026-12-14T05:02:23.067638-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/final-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "43d7feab0892543b2d72dc304f863894afda7a623209704b598e690eeb364914",
+      "lines": 7,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/final-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "c07a238d05cc27bd56a5efad1f73ca2aef3906161353cd567b793474b422f36f",
+      "testcase_nodes": 328,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "365",
+          "time": "14.024",
+          "timestamp": "2026-12-14T03:25:43.331291-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/final-test-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "d609239a7afc863ee1d558bf564376e2cb9cb8ef36541f621b1e9a1c73d4c75c"
+    },
+    {
+      "path": "docs/audit/2026-12-14/findings.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "96326c87fb95a8484148ebdb983f88baba62e95ea96b8d29ac783d7d3b963d81"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent-ctas-final-probes.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "80c70ceb0199c699f16a7de04221f6ac9563dece2807338afdb9cb53bbe1127b"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent-precision-oracle-fixed.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "ee0b6dd1be31137bc171410891fee3b8329fa1d530fa3bb4bede8b5f46dc60c4"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_continuation_review.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "245606ab6b4b8241100a99fa80f52d04cc6a3b3c7983b0d27b41c91c2e2b2825"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_lifecycle_consumers.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "a5798e30ab298e33b3456d14351c330a8b6acc3ddb8aa43f042d9ea1e59f94bc"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_lifecycle_release.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "9dba9f043df26cef8dfdac895c367d8a55f7c12b53ccd3dbdff3ef2df90de267"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_remaining_review.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "f9407ec7a57a81058aea1e465dac4bc2ec70db27e316f69f0ad9276c64b07981"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_review.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "5121bf05e621bd64bb3e9d108b0ad80d81c550c757f3c520ddee312580736c5e"
+    },
+    {
+      "path": "docs/audit/2026-12-14/independent_security_followup.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "dda518d561427f97e26ce57eb368d628bad9f8feb55094082caa85404dda7961"
+    },
+    {
+      "path": "docs/audit/2026-12-14/lifecycle-collection.txt",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "f1c1dc891a2d29101f12bcaa6a442ad67aa316ea8a83fb90e9c60931cd729503",
+      "lines": 466,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/lifecycle-consumer.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "1e412e170f5dab1f5b5862ca66a4d1487f673157c92e0664b1c6608da4af8d20",
+      "testcase_nodes": 27,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "27",
+          "time": "1.342",
+          "timestamp": "2026-12-14T07:18:21.604682-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/lifecycle-protocol.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "058acbfb2da296b77a548906f5c5edcef6289a99f07ad6d4665bab63574eea09",
+      "testcase_nodes": 35,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "35",
+          "time": "0.238",
+          "timestamp": "2026-12-14T07:21:51.587359-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/lifecycle-spark.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "f9ed5a737dd5e179a1708c1547f916c85936cd2b100d2df8676672de9dfcd85c",
+      "testcase_nodes": 4,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "4",
+          "time": "70.201",
+          "timestamp": "2026-12-14T07:11:58.886561-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/lifecycle-validation.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "48096236dfd1ed97ffdf8d871c5d471ec4ee1cabafea02287efbbb4e862ae5f4"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-artifact-validation.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "3bd28d000fea63a1d9d80643bcf8e8a5dbeb2be5312a5ca01be4e151e7f35a1f"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-change-summary.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "2a9ae4449c9cea38a96187b096bd794351edcbf6e255b72b5c6a441fd6c13d27"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-evidence.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "0a0b947cee450c887365ed58a87af0293647b839cf080dfd24ddf8175c464e4d"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-final-collection.txt",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "a6a4592ad8a2ec37485dfac7bb5aca7e9952aeaa83bb27f03ad96684af3a2634",
+      "lines": 408,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-final-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "b815c399ce3db6e78927278e2ba9b9c3891841bff84ab7fbc314009852de88fa"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-final-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "dfad43b50551e38a026d49940f21a6fb716a94d1b082d5a611859278caa97186",
+      "lines": 58,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-final-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "0f75e700521c07968135b9dba7880e65bf0793b5f24205b830ca62e81c783fd1",
+      "testcase_nodes": 402,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "463",
+          "time": "140.355",
+          "timestamp": "2026-12-14T04:57:47.635053-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-targeted-final-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "1f58ef905c11befa8448e1b011201c51e9c5a57900265d6dbf9b809585960f8c"
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-targeted-final.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "e7308c31c8b02316c9498ef76e39f92989078fa94bdab7182ae05c74bb5d7d8f",
+      "lines": 3,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/migration-targeted-final.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "97dd2148c2151155cd2cc1fd0422e7275136d11032755d6ec695a25805767776",
+      "testcase_nodes": 45,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "115",
+          "time": "0.750",
+          "timestamp": "2026-12-14T05:10:40.846772-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-connect-lifecycle-unit.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "6410f20bb971245dae7097c0c9a3d496d05d6d2cf1f5451b7057cb62510f0537",
+      "lines": 2,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-connect-lifecycle-unit.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "6de39ce207ea8fdd5b912479086f05dfa274c204608f68f5c99fd24cdf02b078",
+      "testcase_nodes": 12,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "36",
+          "time": "0.296",
+          "timestamp": "2026-12-14T04:54:20.453514-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-connect-lifecycle.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "5e690180a87a54552a511ca681660a33dfeacdaeccb68de5b5c262fce070f601"
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-handoff.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "3edbddf94541d6971a2053620a27e37d3cf1c1dea2069c93e8adf9ae6f44f6ca"
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-margin-targeted.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "93c7f12aeb6c7e616032d67c408cdc1967db7f7fc6e07f87f34e2c5a3f426194",
+      "lines": 2,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-margin-targeted.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "c638c81adf4aa5df49b7690fcb513943fce68d87ad47a9ae1d4e5b8060d8dbaf",
+      "testcase_nodes": 1,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1",
+          "time": "9.386",
+          "timestamp": "2026-12-14T04:46:52.888138-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-reader-http-unit.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "43b7da13cc39a124137b79c56773174828c4723f67875b3b190a6061e9c769ca",
+      "lines": 3,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-reader-http-unit.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "ae862c287433815af5f53a329d9f5eee30cd0d05c9644263209ea41259f415da",
+      "testcase_nodes": 50,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "74",
+          "time": "1.204",
+          "timestamp": "2026-12-14T04:45:24.295094-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-reader-unit.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "83a4b0f9d3f7a1d6ce2a000b74767371d2fc62113ec89b2e2d06c7aca8afbb4c",
+      "lines": 3,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-reader-unit.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "35feaa35954a0f3fc6ffb9f395c14a3cd7ba260714a3e1e7e3a3199ade012f26",
+      "testcase_nodes": 49,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "73",
+          "time": "1.165",
+          "timestamp": "2026-12-14T04:39:00.473927-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-spark-development.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "debd9961a4b07aee1397593117eed8a9bbbfcd6def3c8f80416a3fe70435988d",
+      "lines": 2,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-spark-development.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "f1e1d87321316113c227e768f6428e3abe879cdd6f106656e81f6930d505bdd4",
+      "testcase_nodes": 4,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "4",
+          "time": "69.564",
+          "timestamp": "2026-12-14T04:35:41.138905-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-spark-targeted.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "04a7489b32823fedcd984cb6848ccb1caca13fb39a608e20398f60a7b89e68bd",
+      "lines": 2,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/money-spark-targeted.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "0250b9f9c92cc607eb537e520001e9d549a0c8d1f94339aea58d8e2db707e308",
+      "testcase_nodes": 5,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "5",
+          "time": "45.805",
+          "timestamp": "2026-12-14T04:39:56.900433-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/new-regressions.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "8ec55f22ffb6398902172b461111bdd19c006936b1194fbfd5b1ade3b570f6d5"
+    },
+    {
+      "path": "docs/audit/2026-12-14/official-references.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "c7da43b0e2248730d56cd4c727ce4cb1e58cc99d55689cdac590b150015b98ea"
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "20602f30ec0ed4aac3b0869ce9a52a1ebcd7244b02b66f26f70b2f134fafb724"
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "541e9089019a023ebb908328a0bfe7b27532e5a4a3c2e3c844da3a98ed9310f7",
+      "lines": 121,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "da10542d9a20091c8ff1e12e81818f5ec9747d84066e50bf24b1d3def3cbd724",
+      "testcase_nodes": 321,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "5",
+          "skipped": "0",
+          "tests": "358",
+          "time": "2.530",
+          "timestamp": "2026-12-14T03:12:40.001828-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v2-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "165c5329e2adb5df792bb14edd9d9027e3bbb5680c92b6b2a6b0896434e5885d",
+      "lines": 28,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v2-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "2783b81a068680b91c4c7d5e2ad2f65dd9a477f4c5e003beded3dc41c36ad2f3",
+      "testcase_nodes": 326,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "363",
+          "time": "2.797",
+          "timestamp": "2026-12-14T03:17:01.472510-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v2-test-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "7c4bfdcd3b4c585a2738b656fcad3baa6b5aed51be87b47f44d01eae626641b9"
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v3-pytest.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "a63e0ef7ee03a79a4e478a68b0d451b87edf996088b439c2be3310560cd84b1e",
+      "lines": 68,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v3-pytest.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "a7a8a81ea6d66a049ea129c511d8ac75a4402fa14700b9b284c519fe90a2e8b5",
+      "testcase_nodes": 328,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "365",
+          "time": "13.421",
+          "timestamp": "2026-12-14T03:23:08.249602-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/post-correction-v3-test-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "267359ef7933c93e80a93bfbad71cd3f403539a85d3a11c422fe81405bb09b28"
+    },
+    {
+      "path": "docs/audit/2026-12-14/precision-oracle-after.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "cdd6e87392126c2b91dac20f2dc783e1a150fabbe067a63804af344702954343",
+      "testcase_nodes": 14,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "47",
+          "time": "0.562",
+          "timestamp": "2026-12-14T05:09:30.746187-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/precision-oracle-before.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "874a550aef994569042bfe49cda6cb3af4797f687179a0f000ebac6546e68dbb",
+      "testcase_nodes": 2,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "11",
+          "time": "0.232",
+          "timestamp": "2026-12-14T05:09:23.950718-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/precision-oracle-correction.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "c355a2a158ed762c254188315620b968b21dee5935ab35c9795c2584b2674211"
+    },
+    {
+      "path": "docs/audit/2026-12-14/regression-before-command.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "073f7cc013ce708292c95a3fef83f92723ef4eedca3e5c21249f3b4806315e18"
+    },
+    {
+      "path": "docs/audit/2026-12-14/regression-before.log",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "d26f58d6f27343d14b8f06bc63cc825a39ee9e8f5d6b90b79c30c7abef12b8c9",
+      "lines": 461,
+      "failure_evidence_preserved": true
+    },
+    {
+      "path": "docs/audit/2026-12-14/root-receipts.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "d66602a21e74af957c79a2139e8b097d7b420cfa20dd53506a8a9ef718f98814"
+    },
+    {
+      "path": "docs/audit/2026-12-14/static-validation.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "cd26fadce6df928cf8526ed20073875c6b2d2af20f9417d6ad27022ad5e81e5b"
+    },
+    {
+      "path": "docs/audit/2026-12-14/stream-development-failure.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "fd27bdc871959cfabddfe1e4758b9b7783f8443f18eddc173a5604db1c3867b4",
+      "testcase_nodes": 28,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "28",
+          "time": "54.018",
+          "timestamp": "2026-12-14T04:37:40.716584-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/stream-retry-after.xml",
+      "check": "junit_xml_records",
+      "status": "PASS",
+      "sha256": "31bf1db8c1dc08ad86dfb35faa8573cf017bfff2200ff93c17302f05b97cc994",
+      "testcase_nodes": 1,
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1",
+          "time": "33.588",
+          "timestamp": "2026-12-14T04:38:51.765962-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ]
+    },
+    {
+      "path": "docs/audit/2026-12-14/tested-source-digests.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "f8823e2f1268fbf61711b584b50d2be4c82668f58ad81a2608cf0177fd177aa9"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1"
+    },
+    {
+      "path": "extensions/app/app.yaml",
+      "check": "yaml_parse",
+      "status": "PASS",
+      "sha256": "27c9b877876c7498d493de25afd0a4b7dcc0665abe8acfa55969001c6aa77a88"
+    },
+    {
+      "path": "extensions/app/requirements.txt",
+      "check": "recorded_output_review",
+      "status": "PASS",
+      "sha256": "adf3853eb75832c84298666d056311f524b9e36f6f380cda88bed893798b86f2",
+      "lines": 543,
+      "failure_evidence_preserved": false
+    },
+    {
+      "path": "extensions/genie/retail_ai_space.json",
+      "check": "json_parse",
+      "status": "PASS",
+      "sha256": "ea52cdadaeafb080ec53704671e8e789c6250438f4160256d7c96747bb6ac2eb"
+    },
+    {
+      "path": "resources/job.yml",
+      "check": "yaml_parse",
+      "status": "PASS",
+      "sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4"
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "check": "yaml_parse",
+      "status": "PASS",
+      "sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049"
+    },
+    {
+      "path": "scripts/audit_churn_signal.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2ad9118f3550454750d757c939b3aba491680d5694ce7d907fa9d865e0e9b577"
+    },
+    {
+      "path": "scripts/prepare_candidate_consumers.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c4f9ad2821b9da60c400c8a1ae4fb7ac44080720698d86ee53d5b03295f13447"
+    },
+    {
+      "path": "scripts/prepare_score_readers.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "72cb05a244957e51b1d2931b53e209f5c94040509e5117fd3e8203cf78cfb682"
+    },
+    {
+      "path": "scripts/review_app_grants.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f4030e60f01fed33442a7c5fda3aed20a10d26c2cf782d9e2ac9eecf4a4614c1"
+    },
+    {
+      "path": "scripts/review_ml_retention.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "da989222fe272ce9763ffde31bc75076897ea23c5f3b47de24f05f3638ffdba0"
+    },
+    {
+      "path": "scripts/review_table_growth.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a"
+    },
+    {
+      "path": "scripts/smoke_score_publication.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "803a1d0ecea11de8de9a2b84777d1a1ba6cef7e25c6ac2443d532e32b8452bb6"
+    },
+    {
+      "path": "tests/retail_temporal_smoke.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "9c3a692ac07aa042ce0b422523de9369461d4012e185693305d615b71df83a53"
+    },
+    {
+      "path": "tests/test_agent_quality_safety.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "0e0e2d1a14631659d6341bcae63703f0a889de6bb035d2dd82634cc4d0742a4a"
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355"
+    },
+    {
+      "path": "tests/test_audit_ci_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "e956d1e843c735fa0e75342aa5c3a2560c15309917ecb8c53f0e75c80216486b"
+    },
+    {
+      "path": "tests/test_audit_reader_publication.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2902d1fb4cb288f7a4f7b27fe0e2c979f8cdcdf3203c3635b58ffd20a0d50a10"
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23"
+    },
+    {
+      "path": "tests/test_audit_validation_guards.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "d448d9901b4f0705f2aec0c6a906bac7ea0573fe39e60a0ba9b7c8aee4b659aa"
+    },
+    {
+      "path": "tests/test_bounded_curation_batch.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "0d36dd417d0bf79c4b21b4cb7894e98c031cb11b8bf988b2460ddd283c3b5b64"
+    },
+    {
+      "path": "tests/test_candidate_consumers.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "d4a15acb462ea7c663dbe5704a0ec430c49d734f32a5c4d42343299054d706cd"
+    },
+    {
+      "path": "tests/test_candidate_materialization.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "4ebb8a17fc8f6daa60a721b5de797977a1d897c4fb8f6be4a76b64573aef0e11"
+    },
+    {
+      "path": "tests/test_candidate_refresh.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "7b646b5229ac1a3ac834ef83882eb30b8d88cb1f6ed8e61394fbc02e9b4130d8"
+    },
+    {
+      "path": "tests/test_candidate_release.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c3a97222b5729932b1b6972566932ca28fe53e79c90e242998a6d6a9a00238f7"
+    },
+    {
+      "path": "tests/test_checkpoint_receipt_safety.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "a43bc297b035e294105134639d224d6659be3e2775e1f041c89fbfa479175cbc"
+    },
+    {
+      "path": "tests/test_churn_signal.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c40590418e1ec1891552a53b7015e00d6066d610affd6df697dc14ee899d1955"
+    },
+    {
+      "path": "tests/test_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351"
+    },
+    {
+      "path": "tests/test_curation_publication_integrity_batch2.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "7521950751ea49a77f7a5ad532fde976ff0427cc24a130d3d0fd73f61f7a00f4"
+    },
+    {
+      "path": "tests/test_daily_business_key_reconciliation.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "59151ab6bc63f2a2e0a9190c8bceef6e85df9808426ee45630b7924719c79de6"
+    },
+    {
+      "path": "tests/test_daily_receipt_integrity.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c32fb6f3776be4deb452a952db3b98de64d8e9f8c43d22fae9bf0668cb05d1e6"
+    },
+    {
+      "path": "tests/test_dashboard_forecast_and_cohorts.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "0d1bf42fdd9420951a41408bc77cfa5823009217343515fea10a48f989e906d9"
+    },
+    {
+      "path": "tests/test_dashboard_publication_gate.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "eec3ea9ddcbc5e92afd205bc68f417238890217833440c722bc5aa898404a180"
+    },
+    {
+      "path": "tests/test_interactive_reader_contracts.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "fb1ae92581f98142a716791ae8a303a7f9206924c6fa28b2cfde41140e1420ff"
+    },
+    {
+      "path": "tests/test_knowledge_guides.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c7f01c3dab22d30710f3312b9e134caf2f80bc8363af0121c6411b928c7c8f0e"
+    },
+    {
+      "path": "tests/test_knowledge_retrieval_challenge.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "889ae3620a3c3668cbee733651ff925f53fbe32fa95a45927e6b3557302fe312"
+    },
+    {
+      "path": "tests/test_loaded_model_identity.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "11d8a90f2b51bd7f45839285f9367bd26aa7daa2dbfacea146c70692dd240aff"
+    },
+    {
+      "path": "tests/test_maintenance_retention_gate.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "aaf9aecdc36a029d9d2db5447ba66f95580c0c487f91bb83d59f134b6af49117"
+    },
+    {
+      "path": "tests/test_managed_realtime_state.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "eef579a5643f6e8467da2241def2c01ba8c466e303422023d933c4f26a91f918"
+    },
+    {
+      "path": "tests/test_ml_curation_marker.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2e975a7c6fc88809f47377b0cb994ea1eac739f8b47cd694c196ae44fcdea97c"
+    },
+    {
+      "path": "tests/test_ml_retention_inventory_safety.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "e5f2772aebaf0c7aa25395df4586f1f985507b0e20eeabf6b3f10e894d4a5cb9"
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2cb3c362c3e7fe48ab3b992ea70c75b56bebf72010818c8dbd92fa6299d35f0c"
+    },
+    {
+      "path": "tests/test_money_migration_spark.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "48d622d0618ea00bbcbad388266b4fc7876607d9fbdbf7c19bdcf8e0d36ab638"
+    },
+    {
+      "path": "tests/test_quality_diagnostic_privacy.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "75fa5d206f7ee83c64abc890d48f3cdc89aa65376c2cfccd83b4b7ac97160dec"
+    },
+    {
+      "path": "tests/test_realtime_parity_query.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "b426f0a39521f04a99f11320218bee1838466f1250aba239da092aab82e81ad9"
+    },
+    {
+      "path": "tests/test_rejected_training_evidence.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "c9153cbd9a97dc86a046f870cd53d9376d776cfd8db1579dd1a301505e63a665"
+    },
+    {
+      "path": "tests/test_retail_agent_evidence.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef"
+    },
+    {
+      "path": "tests/test_retail_demand_forecast.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f2a910b243bb12614c1a99e57e4545f8341761ffa2335af80cb8abac984a8b2c"
+    },
+    {
+      "path": "tests/test_retail_training_recovery_identity.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "75fedd4f6362a30b7ff394b8027f4f1bda6854ead8138ae446f988d55d92d0be"
+    },
+    {
+      "path": "tests/test_review_app_grants.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "eec9f5bcf1cd740da6080e00e0ae14011d6118ed500c2a0a3d1503e8070cb549"
+    },
+    {
+      "path": "tests/test_runtime_business_dates.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "a361101420613bcd0c2ae4b343439faebadd1ca65c5e0ce04ed098193e89a565"
+    },
+    {
+      "path": "tests/test_runtime_validation_error_privacy.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "bd7b1e6a72fe2ba3a0258136463e63967def869ae52ff45e9d17938616eb9e1c"
+    },
+    {
+      "path": "tests/test_score_smoke_safety.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "f9c432cf0842ac3a61658cbb7a00948e09bd6c9668454a65fc3e267c67f8be07"
+    },
+    {
+      "path": "tests/test_scoring_input_receipt.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "7072f710790d197a8558297fa1f42cc26d5a572d569446f15faf47d7f985e281"
+    },
+    {
+      "path": "tests/test_screenshot_runtime_bounds.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "5f3cbac9f1fe07e8c08a723ceff57d0f80addf9b980c82fa80be9a9ecf78a992"
+    },
+    {
+      "path": "tests/test_serverless_compatibility.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "96e8d97d81378b5cb7609e2d2c0f4e4adcb45d0ad5f676138d72cf8387188026"
+    },
+    {
+      "path": "tests/test_stream_candidate_contract.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "da331973170e2f4082a0df0098ad4b6acf4f85dd3d6d14e13550c6956759bed1"
+    },
+    {
+      "path": "tests/test_stream_finalization.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "19af0af7c8039e0377e2371db03274a24c8cf2611ff675e42a7a65f7fc01cd9d"
+    },
+    {
+      "path": "tests/test_stream_reconciliation_safety.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "2bd197fe661a34c8f330b3ae19a1476ff04e975eed4acde981014ccbe701784f"
+    },
+    {
+      "path": "tests/test_table_growth_review.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec"
+    },
+    {
+      "path": "tests/test_weekly_selection_recovery.py",
+      "check": "python_ast_311",
+      "status": "PASS",
+      "sha256": "689dfc24101141641bd4bf8604f89693e3a359338c1120e57ced4566da5a2df6"
+    }
+  ],
+  "independent_source_blob_bindings_verified": 33,
+  "historical_independent_hashes_superseded_primary_current_review": [
+    "docs/MONETARY_MIGRATION.md",
+    "docs/RETAIL_REALTIME_PARITY.md"
+  ],
+  "self_reference_note": "Final immutable commit and SHA256 of this artifact and CSV ledgers are supplied by the external final Git inventory."
+}

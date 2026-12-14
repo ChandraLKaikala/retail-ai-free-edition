@@ -1,8 +1,10 @@
 # Retail AI validation report — December 14, 2026
 
+**Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
+
 ## Result and reproducibility boundary
 
-**Current source:** `827cc85582066f3ac8d8b5eb03d3727265f777ec` (tree-identical to tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`). The continuation executed **36 distinct affected cases, all passed**, plus 33 passed subtests, with zero current failures/skips. Main collection contains 416 cases; full published-head CI is recorded externally.
+**Preceding continuation source:** `827cc85582066f3ac8d8b5eb03d3727265f777ec` (tree-identical to tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`). The continuation executed **36 distinct affected cases, all passed**, plus 33 passed subtests, with zero current failures/skips. That main collection contained 416 cases; full published-head CI is recorded externally.
 
 **Historical migration source:** `b44075cee316ce46f2ed4bfe667c015481310ef9`. The integrated full local attempt at prior source `134f67be74e09d18eefdb1ba2081ef39d6221ad0` executed **402 cases: 401 passed, one failed, zero skipped**, plus **61 passed subtests**, in 140.36 seconds. Its failure was the existing repository compatibility-policy gate rejecting the new `errorifexists` writer; this was not an observed native platform failure. The new writer now uses guarded create-only CTAS, and the independently found long-fraction driver-oracle defect is also corrected. On that historical source, the affected suite passes **45 cases and 70 subtests**, with zero failures/skips. That checkpoint collection contains **406 main cases**; a complete exact-head CI run is still required and is recorded by the final external release evidence. No second expensive full local Spark run is claimed.
 
@@ -132,8 +134,22 @@ The fresh syntax/structured-record check is recorded in `continuation-artifact-v
 
 The first App patch passed 8 renderer tests but independent review found that the collector marked successful pipeline_runs=[] unavailable. The new endpoint-to-renderer regression failed against 6fc2f07. After the 4-line collector fix, one intermediate assertion used a nonempty expected label without its existing em dash; only that fixture text was corrected, with failure evidence retained. The final full App module passes9 cases,0 failures/skips atdaa8d1c ([final JUnit](docs/audit/2026-12-14/continuation-app-final.xml)). This supersedes the earlier8-case App result for current acceptance.
 
-The [independent continuation receipt](docs/audit/2026-12-14/independent_continuation_review.json) verifies 7 current changed-file hashes,7 actual Spark reruns and 3 focused App reruns. The raw before/intermediate/final records and exact commands remain in continuation-validation.json; no test result was hidden or converted into a broader native claim. Current main collection: 416 cases.
+The [independent continuation receipt](docs/audit/2026-12-14/independent_continuation_review.json) verifies 7 changed-file hashes at its recorded continuation source, 7 actual Spark reruns and 3 focused App reruns. The raw before/intermediate/final records and exact commands remain in continuation-validation.json; no test result was hidden or converted into a broader native claim. That continuation main collection: 416 cases.
 
 ## Owner merge and preserved source equivalence
 
-Current branch `audit/2026-12-14-retail-contract-guards` starts from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The audit agent preserved owner history and performed no default-branch merge or native action.
+The preceding branch `audit/2026-12-14-retail-contract-guards` started from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The audit agent preserved owner history and performed no default-branch merge or native action.
+
+## Lifecycle completion validation snapshot
+
+This is an affected-scope source snapshot, not a substitute for the final full exact-head CI run. Current collection contains **464 main cases**, retaining the earlier 416 IDs; collection does not imply execution. The 48 added cases cover the new release/refresh/consumer paths and their empty-window/metadata guards. The unchanged 60 standalone helper and four Delta-RS cases are not newly claimed as executed by this narrow pass.
+
+| Execution scope | Observed local result | Interpretation |
+| --- | --- | --- |
+| Release, refresh/runner and source-metadata protocol tests | 35 passed, zero failed/skipped | Fake versioned storage and metadata; exact-source commands/JUnit are in lifecycle-validation.json |
+| Actual Spark late/revision/full-history checks | 4 passed, 28 deselected, zero failed/skipped | Two new empty-window refresh cases plus two existing parity/incremental cases; no native Delta/checkpoint execution |
+| Independent consumer + existing App suite | 27 passed, zero failed/skipped | 18 new consumer cases +9 existing App cases; full SQL-transport fencing, actual App functions with service doubles and local renderer |
+| Isolated generated App helper package | Import and monetary resolution PASS | Separate Python process without repository sys.path or network; not a live App deployment |
+| Native candidate writes, concurrency, permissions, browser and live migration | BLOCKED / not executed | Databricks connector remains disabled by administrator; no runtime access was inferred from local tests |
+
+Prior failed tests, scanner runs and artifact snapshots remain unchanged historical evidence. New protocol receipts distinguish a completed release from an initial/partial candidate, catch competing conditional updates and preserve outputs on failure. Retry after a lost acknowledgement is accepted only for the exact visible operation. A rollback requires the actual earlier head Delta version and retains the high-water source frontier. Genie table bindings identify an immutable generation, while supplied benchmark SQL includes version pins; instructions do not enforce every arbitrary Genie-generated query.

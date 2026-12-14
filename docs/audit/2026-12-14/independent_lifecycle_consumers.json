@@ -1,0 +1,95 @@
+{
+  "reviewer": "retail_audit independently reviewing root-owned consumer changes",
+  "status": "PASS_WITH_EXPLICIT_NATIVE_AND_GENIE_LIMITATIONS",
+  "baseline": "43ddcc3f8e5b3807b6279ca2115015f4b359ad39",
+  "review_scope": "Consumer module and script/tests/docs fully read; App/README diff and affected request, SQL, publication and cache context reviewed. Release/refresh modules are reviewer-authored and are not independently certified by this receipt.",
+  "reviewed_files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py",
+      "sha256": "47f96508bd041c9032247f9b6c197cd2a001636139ad2ae67d70a584dfc49c92",
+      "physical_lines": 256,
+      "scope": "full file"
+    },
+    {
+      "path": "scripts/prepare_candidate_consumers.py",
+      "sha256": "c4f9ad2821b9da60c400c8a1ae4fb7ac44080720698d86ee53d5b03295f13447",
+      "physical_lines": 79,
+      "scope": "full file"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1",
+      "physical_lines": 829,
+      "scope": "changed diff plus affected context"
+    },
+    {
+      "path": "tests/test_candidate_consumers.py",
+      "sha256": "d4a15acb462ea7c663dbe5704a0ec430c49d734f32a5c4d42343299054d706cd",
+      "physical_lines": 276,
+      "scope": "full file"
+    },
+    {
+      "path": "docs/CANDIDATE_CONSUMERS.md",
+      "sha256": "9992ce711aac5a3296258f3967f88b2694c88ae30a72cbefa9e293e4add73faf",
+      "physical_lines": 120,
+      "scope": "full file"
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "f6db1a6d73a029ce5cddfa135538bb9a74a8101bf3c310a2108534a0d6574cfe",
+      "physical_lines": 66,
+      "scope": "changed diff plus affected context"
+    },
+    {
+      "path": "README.md",
+      "sha256": "fede6e0d43588e1ea95e7b923f0fc916b1fdc297dd124d56d09f2e9eb94e82ce",
+      "physical_lines": 38,
+      "scope": "changed diff plus affected context"
+    }
+  ],
+  "verified": [
+    "SDK-shaped transport reuses actual resolver with exact integer/identity/version and duplicate metadata rejection",
+    "Before/after response fences re-resolve output UUIDs and versions as well as head; table-name replacement fails",
+    "Explicit App catalog opt-in retains disabled default and fixed financial query allowlist; no legacy financial fallback",
+    "Candidate metrics do not reuse legacy cache; exact Decimal strings reach existing renderer unchanged",
+    "Money/stream dashboard datasets and relevant visual fields are remapped; unrelated datasets unchanged",
+    "Offline export refuses existing output directory and does not publish/modify remote assets",
+    "Generated helper package imports and validates a monetary resolution in an isolated Python process with no repository sys.path",
+    "Renderer rejects a changed customer query/publication suffix or additional filter instead of stripping it; independent final renderer case passed"
+  ],
+  "review_correction": {
+    "finding": "Genie table identifiers cannot contain VERSION AS OF; supplied example SQL was pinned, arbitrary generated SQL was not enforced",
+    "disposition": "Root clarified table-generation binding versus benchmark version pinning, added explicit version request to instructions and documented that instructions are not enforcement. Native permissions/benchmark acceptance remains required."
+  },
+  "pytest": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_candidate_consumers.py tests/test_app_rendering.py -q --basetemp=/workspace/scratch/643f3d67d927/retail-consumers-independent-final --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_CONSUMER_FINAL.xml",
+    "exit_code": 0,
+    "main_cases": 27,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "xml": "INDEPENDENT_RETAIL_CONSUMER_FINAL.xml",
+    "log": "INDEPENDENT_RETAIL_CONSUMER_FINAL.log",
+    "scope": "After root added exact legacy-publication suffix validation and extra-filter negative assertion; prior27 rerun not added to distinct test count"
+  },
+  "package_probe": {
+    "execution": "isolated Python process, no repository sys.path or services",
+    "exit_code": 0,
+    "stdout": "ISOLATED_PACKAGE_IMPORT_AND_RESOLUTION_PASS\n",
+    "stderr": "",
+    "rendered_files": 13,
+    "output_directory": "/workspace/scratch/643f3d67d927/retail-consumer-package-_4plpew8/review",
+    "source_hashes": {
+      "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py": "466d234bb7c8b3b869943a086493e6e39e748b667d9aa842a338186a799cd01e",
+      "scripts/prepare_candidate_consumers.py": "c4f9ad2821b9da60c400c8a1ae4fb7ac44080720698d86ee53d5b03295f13447"
+    }
+  },
+  "native_execution": false,
+  "browser_execution": false,
+  "remaining_limits": [
+    "Native Delta/SQL metadata behavior and statement budgets not executed",
+    "Live App authorization/resource grants and dashboard/Genie publishing not executed",
+    "Genie instructions request version pins but do not enforce every generated query",
+    "Offline content/schema fixtures are synthetic and are not historical source acceptance"
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "reviewer": "/root/drugsafety_audit; independent of Retail release/refresh author",
+  "checked_at_utc": "2026-12-14T13:30:41.799636+00:00",
+  "status": "PASS_GENERATED_PROTOCOL_AND_SOURCE_SCOPE_NATIVE_BLOCKED",
+  "baseline_commit": "43ddcc3f8e5b3807b6279ca2115015f4b359ad39",
+  "revision_binding": "All ten reviewed source/test/context file SHA-256 digests match the immutable source commit exactly; no tests repeated for metadata binding.",
+  "files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+      "sha256": "60089b705aae122394c7759f37d039a5eb0b1fe94e0349752a0b31251e193b99",
+      "lines": 493,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_refresh.py",
+      "sha256": "f32ec44ec7f25e595f5bc115e18de4435c34ba69756108d2b9777ff01261495d",
+      "lines": 192,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "sha256": "1808a14bdd18db42bbe855c2f26dfc26c4a5494bdfdc0acdcc2c44668a8b8eb3",
+      "lines": 212,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/CANDIDATE_RELEASE_RUNNER.py",
+      "sha256": "3194f9b580b03242429a200f00683277a9b061f876d0a3fb71e97155919f0ada",
+      "lines": 70,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "tests/test_candidate_release.py",
+      "sha256": "c3a97222b5729932b1b6972566932ca28fe53e79c90e242998a6d6a9a00238f7",
+      "lines": 374,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "tests/test_candidate_refresh.py",
+      "sha256": "7b646b5229ac1a3ac834ef83882eb30b8d88cb1f6ed8e61394fbc02e9b4130d8",
+      "lines": 184,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "tests/test_stream_reconciliation_safety.py",
+      "sha256": "2bd197fe661a34c8f330b3ae19a1476ff04e975eed4acde981014ccbe701784f",
+      "lines": 145,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "tests/test_stream_candidate_contract.py",
+      "sha256": "da331973170e2f4082a0df0098ad4b6acf4f85dd3d6d14e13550c6956759bed1",
+      "lines": 232,
+      "scope": "Complete file read, except test_stream_candidate_contract.py: new two-case diff plus existing transformation context; no Spark rerun"
+    },
+    {
+      "path": "docs/CANDIDATE_RELEASE_LIFECYCLE.md",
+      "sha256": "794b287b2f6bc6b93591cf3a6b1593e334356a86a8cb88ae213aec5cc5f49ca7",
+      "lines": 119,
+      "scope": "Complete file/context read"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795",
+      "lines": 254,
+      "scope": "Complete unchanged content/pin/materializer context read"
+    }
+  ],
+  "checks": [
+    "Default plan/apply paths perform no persistent writes without explicit approval and opt-in. Targets are isolated candidate catalogs, no active job/checkpoint/readers changed.",
+    "Publication validates COMPLETE/PREPARED marker content and UUID/version pins, exact output contract/content, current source identities and current code; one conditional UPDATE fences predecessor epoch/state.",
+    "Interrupted empty initial head can be retried. Existing identical operation acknowledgement is recovered after raw heads advance without extra publication. Other predecessor changes fail.",
+    "Historical reader eligibility checks immutable candidate identities/versions and retained marker/manifest content without requiring old raw sources to remain latest or old code to equal current source.",
+    "Rollback requires an exact older published head from the same physical Delta head history; full content revalidation and retained high-water source frontier prevent ordinary version regression afterward.",
+    "No-change receipts do not create an epoch or imply new diagnostic window observations. A changed source_revision forces a new stream receipt. Module/publisher/refresher byte hashes are separate evidence from the supplied Git revision.",
+    "Empty diagnostic stream windows are permitted only after initial publication, with nonempty equal full retained histories; initial publication is denied at both planning and direct apply boundaries.",
+    "The optional notebook dispatcher defaults to read-only planning and is absent from the active eight-task graph."
+  ],
+  "issues": [],
+  "tests": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_candidate_release.py tests/test_candidate_refresh.py tests/test_stream_reconciliation_safety.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/retail-lifecycle-independent-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-lifecycle-independent.xml",
+    "exit_code": 0,
+    "passed": 35,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "duration_seconds": 0.31,
+    "junit_sha256": "8f012eae94c47488525b82937f08681c54d645d1e2f6f2639e92418ed89d2a41",
+    "scope": "Generated fake versioned storage and metadata; no real Spark/Delta engine"
+  },
+  "independent_probes": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/retail_lifecycle_independent_probes.py",
+    "exit_code": 0,
+    "passed": 6,
+    "failed": 0,
+    "receipt_sha256": "42982b7d35b629d23c13455e9edbf3c77c41f02a18a04f0b06adcae1ab15d472",
+    "cases": [
+      {
+        "case": "acknowledge_exact_publication_after_raw_advance",
+        "status": "PASS",
+        "additional_writes": 0
+      },
+      {
+        "case": "refresh_retry_after_only_initial_head_exists",
+        "status": "PASS",
+        "published_epoch": 1
+      },
+      {
+        "case": "no_change_refresh_has_zero_mutations",
+        "status": "PASS",
+        "additional_writes": 0
+      },
+      {
+        "case": "new_source_revision_forces_new_receipt",
+        "status": "PASS",
+        "new_revision_bound": true
+      },
+      {
+        "case": "rollback_retry_after_raw_advance_retains_frontier",
+        "status": "PASS",
+        "epoch": 3,
+        "additional_writes": 0
+      },
+      {
+        "case": "direct_apply_rejects_initial_empty_window_refresh_policy",
+        "status": "PASS",
+        "additional_writes": 0
+      }
+    ]
+  },
+  "limitations": [
+    "No native Delta concurrency, SQL warehouse transport, Unity Catalog grants or live App/browser execution.",
+    "Actual source Git identity supplied to stream planning still needs operator corroboration; hashes bind current module files, not an authenticated host or cached interpreter.",
+    "Source heads can advance after the final prepublication check; published contract is pinned-as-of, not a continuing frozen raw-source guarantee.",
+    "Two new actual-Spark empty-window tests were read but not rerun by this reviewer; original author/root owns that engine evidence and final suite.",
+    "Money/stream heads remain independent; consumer must materialize results and re-resolve the exact release afterward, as documented."
+  ],
+  "source_commit": "2eadd89d830da0edecafc6e25c0738004f1681fb",
+  "source_tree": "898b1b78df938e412c94aa0e5f767a5438c4fe2b",
+  "source_parent": "ec5885853c8448c8d289a0f36bf7d65d154305ea"
+}

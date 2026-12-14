@@ -249,7 +249,14 @@
       "rollback_implications": "Keep original physical tables/versions and reader definitions; do not narrow types or reset checkpoints. Approve explicit rollback before migration.",
       "verification_status": "IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED",
       "implementation_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9",
-      "runbook": "docs/MONETARY_MIGRATION.md"
+      "runbook": "docs/MONETARY_MIGRATION.md",
+      "lifecycle_completion": {
+        "source_commit": "6417f06690a96fc033fb5f35f587ec8fb051ffd2",
+        "tested_local_equivalent": "2eadd89d830da0edecafc6e25c0738004f1681fb",
+        "status": "REPOSITORY_IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED",
+        "evidence": "docs/audit/2026-12-14/lifecycle-validation.json",
+        "scope": "Repeated refresh, fenced publication, version-pinned consumer adapters/artifacts and retained-generation rollback implemented; active defaults unchanged."
+      }
     },
     {
       "id": "RET-STREAM-002",
@@ -270,7 +277,14 @@
       "rollback_implications": "Retain baseline metric definition and snapshot evidence; version old/new semantics separately until approved consumer switch. Never reset offsets.",
       "verification_status": "IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED",
       "implementation_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9",
-      "runbook": "docs/RETAIL_REALTIME_PARITY.md"
+      "runbook": "docs/RETAIL_REALTIME_PARITY.md",
+      "lifecycle_completion": {
+        "source_commit": "6417f06690a96fc033fb5f35f587ec8fb051ffd2",
+        "tested_local_equivalent": "2eadd89d830da0edecafc6e25c0738004f1681fb",
+        "status": "REPOSITORY_IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED",
+        "evidence": "docs/audit/2026-12-14/lifecycle-validation.json",
+        "scope": "Repeated refresh, fenced publication, version-pinned consumer adapters/artifacts and retained-generation rollback implemented; active defaults unchanged."
+      }
     },
     {
       "id": "RET-AUDIT-CI-001",
