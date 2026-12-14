@@ -7,6 +7,7 @@
 # MAGIC Transforms Bronze into typed Silver facts/dimensions and business-facing Gold products. Revenue is refund-aware, cancelled orders recognize zero revenue, product KPIs aggregate sales/reviews/refunds independently to avoid many-to-many inflation, and dates are explicitly typed.
 # MAGIC 
 # MAGIC The batch Gold layer is complemented by `06_realtime_streaming`, which maintains separate live minute-level KPIs without rebuilding historical tables.
+# MAGIC Optional `money_migration_mode=dry_run` evaluates the isolated USD Decimal v2 candidate against pinned historical Delta versions and exits before publication or writes. Supply `money_as_of_date` explicitly. This diagnostic does not migrate existing tables or activate new readers; see `docs/MONETARY_MIGRATION.md`.
 
 # COMMAND ----------
 
@@ -28,6 +29,20 @@ from retail_publication import begin_publication, read_publication
 from retail_quality_policy import required_business_date_queries
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
+dbutils.widgets.dropdown("money_migration_mode", "off", ["off", "dry_run"], "Optional monetary migration")
+dbutils.widgets.text("money_as_of_date", "", "Fixed monetary comparison date (YYYY-MM-DD)")
+money_migration_mode = dbutils.widgets.get("money_migration_mode")
+if money_migration_mode not in {"off", "dry_run"}:
+    raise ValueError("Unknown monetary migration mode")
+if money_migration_mode == "dry_run":
+    import json
+    from datetime import date
+    from retail_money_migration import run_money_dry_run
+    money_as_of_date = dbutils.widgets.get("money_as_of_date")
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", money_as_of_date):
+        raise ValueError("An explicit YYYY-MM-DD monetary comparison date is required")
+    receipt = run_money_dry_run(spark, CAT, date.fromisoformat(money_as_of_date))
+    dbutils.notebook.exit(json.dumps(receipt, sort_keys=True))
 RUN_ID = str(uuid.uuid4())[:8]
 _silver_start = datetime.now(timezone.utc).replace(tzinfo=None)
 NOW = _silver_start

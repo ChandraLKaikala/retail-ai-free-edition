@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="28" time="54.018" timestamp="2026-12-14T04:37:40.716584-06:00" hostname="86a34098ac4e"><testcase classname="tests.test_stream_candidate_contract" name="test_cancellation_removes_money_and_recognized_customers" time="11.664" /><testcase classname="tests.test_stream_candidate_contract" name="test_non_cancelled_statuses_are_explicitly_pre_refund_and_all_cancelled_aov_is_null" time="3.414" /><testcase classname="tests.test_stream_candidate_contract" name="test_exact_cents_and_large_aggregate_preserve_decimal" time="1.398" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes0]" time="0.388" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes1]" time="0.314" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes2]" time="0.278" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes3]" time="0.298" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes4]" time="0.261" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes5]" time="0.307" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes6]" time="0.270" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes7]" time="0.286" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes8]" time="0.305" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes9]" time="0.296" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes10]" time="0.416" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes11]" time="0.319" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes12]" time="0.284" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes13]" time="0.329" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes14]" time="0.311" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes15]" time="0.257" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes16]" time="0.296" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes17]" time="0.371" /><testcase classname="tests.test_stream_candidate_contract" name="test_invalid_business_payloads_block_candidate[changes18]" time="0.267" /><testcase classname="tests.test_stream_candidate_contract" name="test_conflicting_event_identity_and_ambiguous_latest_time_fail" time="2.707" /><testcase classname="tests.test_stream_candidate_contract" name="test_revised_status_late_events_and_retries_equal_full_history" time="5.534"><failure message="ValueError: Incremental candidate differs from full retained-history state">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f6b49152510&gt;
+
+    def test_revised_status_late_events_and_retries_equal_full_history(spark):
+        before = [event(), event(event_id="e2", order_id="o2", customer_id="c2")]
+        updates = [event(event_id="e3", status="Cancelled", channel="mobile", event_time=datetime(2026, 12, 14, 12, 2)),
+                   event(event_id="e4", order_id="o2", customer_id="c2", status="Returned", event_time=datetime(2026, 12, 14, 12, 3)),
+                   event(event_id="late", order_total="500", event_time=datetime(2026, 12, 14, 11, 58))]
+        previous, _ = candidate_frames(frame(spark, *before))
+        history = frame(spark, *before, *updates, updates[0])
+&gt;       incremental, _ = incremental_candidate_frames(history, frame(spark, *updates), previous["order_state"])
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_stream_candidate_contract.py:115:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+retained_history = DataFrame[event_id: string, order_id: string, customer_id: string, store_id: string, event_time: timestamp, channel: string, order_total: string, discount_amount: string, tax_amount: string, status: string, source: string]
+changed_events = DataFrame[event_id: string, order_id: string, customer_id: string, store_id: string, event_time: timestamp, channel: string, order_total: string, discount_amount: string, tax_amount: string, status: string, source: string]
+previous_state = DataFrame[event_id: string, order_id: string, customer_id: string, store_id: string, event_time: timestamp, channel: s...cimal(12,2), pre_refund_revenue: decimal(12,2), stream_contract: string, money_contract: string, revenue_basis: string]
+
+    def incremental_candidate_frames(retained_history, changed_events, previous_state):
+        """Reconcile affected orders against retained history, preserving older state.
+
+        This is a migration/parity function, not a replacement streaming checkpoint
+        operator. A late revision is ranked against every retained event for its
+        order. Moved minute/channel buckets disappear when no latest state remains.
+        """
+        from pyspark.sql import functions as F
+        if not {"event_id", *EVENT_PAYLOAD_COLUMNS} &lt;= set(changed_events.columns):
+            raise ValueError("Missing changed-event payload columns")
+        # Validate the full retained identity set before accepting an incremental
+        # update; this also detects conflicts crossing old/new event boundaries.
+        full_state, profile = candidate_order_state(retained_history)
+        changed = changed_events.select("event_id", *EVENT_PAYLOAD_COLUMNS).distinct()
+        retained = retained_history.select("event_id", *EVENT_PAYLOAD_COLUMNS).distinct()
+        if changed.exceptAll(retained).limit(1).count():
+            raise ValueError("Changed events are not present in the pinned retained history")
+        if previous_state.schema != full_state.schema:
+            raise ValueError("Previous candidate state schema changed")
+        if previous_state.where(~F.coalesce(F.col("stream_contract") == STREAM_CONTRACT_VERSION, F.lit(False))).limit(1).count():
+            raise ValueError("Previous state does not use the current candidate contract")
+        affected = changed.select("order_id").distinct()
+        revised, _ = candidate_order_state(retained_history.join(affected, "order_id", "inner"))
+        unchanged = previous_state.join(affected, "order_id", "left_anti")
+        state = unchanged.unionByName(revised)
+        if state.groupBy("order_id").count().where("count &gt; 1").limit(1).count():
+            raise ValueError("Duplicate previous candidate order keys")
+        if state.exceptAll(full_state).limit(1).count() or full_state.exceptAll(state).limit(1).count():
+&gt;           raise ValueError("Incremental candidate differs from full retained-history state")
+E           ValueError: Incremental candidate differs from full retained-history state
+
+RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py:217: ValueError</failure></testcase><testcase classname="tests.test_stream_candidate_contract" name="test_incremental_missing_change_and_conflicting_late_identity_cannot_publish" time="7.145" /><testcase classname="tests.test_stream_candidate_contract" name="test_available_now_and_lakeflow_adapters_share_history_contract" time="7.264" /><testcase classname="tests.test_stream_candidate_contract" name="test_empty_or_different_retained_sources_are_not_parity_evidence" time="7.686" /><testcase classname="tests.test_stream_candidate_contract" name="test_window_and_source_identifiers_fail_closed" time="1.005" /></testsuite></testsuites>

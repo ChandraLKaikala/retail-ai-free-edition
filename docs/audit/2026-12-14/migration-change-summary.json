@@ -1,0 +1,769 @@
+{
+  "source_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9",
+  "scopes": {
+    "original_baseline": {
+      "from_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "changed_paths": [
+        ".github/databricks_release_check.py",
+        ".github/test_databricks_release_check.py",
+        ".github/workflows/static-checks.yml",
+        ".gitleaks.toml",
+        ".gitleaksignore",
+        "AUDIT_COVERAGE.csv",
+        "DEPLOYMENT_SAFETY_CHECKLIST.md",
+        "FINAL_ACCEPTANCE_REPORT.md",
+        "FULL_REPOSITORY_AUDIT.md",
+        "README.md",
+        "REMEDIATION_REPORT.md",
+        "ROLLBACK_PLAN.md",
+        "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+        "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+        "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+        "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+        "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+        "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+        "RetailAI_EndToEnd_Lakehouse/08_DAB_DEPLOYMENT_GUIDE.py",
+        "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+        "RetailAI_EndToEnd_Lakehouse/README.md",
+        "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+        "VALIDATION_REPORT.md",
+        "docs/DATABRICKS_CI_CD.md",
+        "docs/DATA_DICTIONARY.md",
+        "docs/INTERACTIVE_READER_CONTRACTS.md",
+        "docs/MONETARY_MIGRATION.md",
+        "docs/RETAIL_REALTIME_PARITY.md",
+        "docs/audit/2026-12-14/ADDED_FILE_REVIEW.csv",
+        "docs/audit/2026-12-14/NOTEBOOK_CELL_REVIEW.csv",
+        "docs/audit/2026-12-14/baseline-pytest.log",
+        "docs/audit/2026-12-14/baseline-pytest.xml",
+        "docs/audit/2026-12-14/baseline-test-command.json",
+        "docs/audit/2026-12-14/baseline.json",
+        "docs/audit/2026-12-14/bundle-validate.json",
+        "docs/audit/2026-12-14/ci-followup-before.log",
+        "docs/audit/2026-12-14/ci-followup-evidence.json",
+        "docs/audit/2026-12-14/ci-followup-pytest.log",
+        "docs/audit/2026-12-14/ci-followup-pytest.xml",
+        "docs/audit/2026-12-14/concurrent-owner-before.log",
+        "docs/audit/2026-12-14/concurrent-owner-evidence.json",
+        "docs/audit/2026-12-14/concurrent-owner-pytest.log",
+        "docs/audit/2026-12-14/concurrent-owner-pytest.xml",
+        "docs/audit/2026-12-14/final-pytest.log",
+        "docs/audit/2026-12-14/final-pytest.xml",
+        "docs/audit/2026-12-14/final-test-command.json",
+        "docs/audit/2026-12-14/findings.json",
+        "docs/audit/2026-12-14/independent_review.json",
+        "docs/audit/2026-12-14/independent_security_followup.json",
+        "docs/audit/2026-12-14/migration-evidence.json",
+        "docs/audit/2026-12-14/official-references.json",
+        "docs/audit/2026-12-14/post-correction-command.json",
+        "docs/audit/2026-12-14/post-correction-pytest.log",
+        "docs/audit/2026-12-14/post-correction-pytest.xml",
+        "docs/audit/2026-12-14/post-correction-v2-pytest.log",
+        "docs/audit/2026-12-14/post-correction-v2-pytest.xml",
+        "docs/audit/2026-12-14/post-correction-v2-test-command.json",
+        "docs/audit/2026-12-14/post-correction-v3-pytest.log",
+        "docs/audit/2026-12-14/post-correction-v3-pytest.xml",
+        "docs/audit/2026-12-14/post-correction-v3-test-command.json",
+        "docs/audit/2026-12-14/regression-before-command.json",
+        "docs/audit/2026-12-14/regression-before.log",
+        "docs/audit/2026-12-14/root-receipts.json",
+        "docs/audit/2026-12-14/static-validation.json",
+        "docs/audit/2026-12-14/tested-source-digests.json",
+        "extensions/app/README.md",
+        "extensions/app/app.py",
+        "sql/check_realtime_parity.sql",
+        "tests/test_app_rendering.py",
+        "tests/test_audit_ci_contract.py",
+        "tests/test_audit_reader_publication.py",
+        "tests/test_audit_spark_transformations.py",
+        "tests/test_audit_validation_guards.py",
+        "tests/test_candidate_materialization.py",
+        "tests/test_contract.py",
+        "tests/test_monetary_contract.py",
+        "tests/test_money_migration_spark.py",
+        "tests/test_realtime_parity_query.py",
+        "tests/test_retail_agent_evidence.py",
+        "tests/test_stream_candidate_contract.py",
+        "tests/test_stream_reconciliation_safety.py"
+      ],
+      "changed_file_count": 89,
+      "notebook_changes": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+          "change": "replace",
+          "before_cells": [
+            5
+          ],
+          "after_cells": [
+            5
+          ],
+          "before_sha256": [
+            "44e3a1459029ac6bc297e4e26fbe288e6cfa0ba1c744f9d61593abf4f98bda2d"
+          ],
+          "after_sha256": [
+            "dc28ef643cf32de7192c214bd164fab979dd0e05a7c88619637baa7d3dd7bea7"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "change": "replace",
+          "before_cells": [
+            2,
+            3
+          ],
+          "after_cells": [
+            2,
+            3
+          ],
+          "before_sha256": [
+            "57ecc1b6d935c6c61d10963df21cbec16d0a71789361acbc71f378f77571c60f",
+            "4f3492b14c21ab45228de8f4aee22344bcb0044da7626dec6eecf66a1f73122f"
+          ],
+          "after_sha256": [
+            "6296f1702d0ae8fd4349552c12ad205cb9a0efc3238b8234864043f25cdbb928",
+            "a18124ae0b94a0ce5c288f1dc16b4800bec5576d45a25988650f5dc423a31b73"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "385cc5dd7a7cc27bec06e06ced4fddb0f35db24ce198cc82ca741b631e4857a2"
+          ],
+          "after_sha256": [
+            "d14cb7a9327d34cf9219f1b64529b45e81279b74c7b6aea5af7ecfd06b031818"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "eac3e439332849a59526c48f594d661aa1c3c78c812ea5bf4681d1f5c22500aa"
+          ],
+          "after_sha256": [
+            "1dae7449cb68c29ab2a53e85d568c69c85df26d1911942fbae692d8e6693647e"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "ac52c0ef5548f82f3addcfc0f1cea6cb1e28a1aa4d6014ba0b242ce2812f816d"
+          ],
+          "after_sha256": [
+            "114188905eb20b6aad21950dcdb2a1a9a7779b1bd935c19c26ce98238936ea4b"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "change": "replace",
+          "before_cells": [
+            4
+          ],
+          "after_cells": [
+            4
+          ],
+          "before_sha256": [
+            "314706a6c78fff0e04d6899edb0d287a47251bfe6cbe616d2c744fa2978157a0"
+          ],
+          "after_sha256": [
+            "1174238bafda788a8231108341591b817a607cc1e89d008b8090889925d2a524"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/08_DAB_DEPLOYMENT_GUIDE.py",
+          "change": "replace",
+          "before_cells": [
+            3,
+            4
+          ],
+          "after_cells": [
+            3,
+            4
+          ],
+          "before_sha256": [
+            "b57c6d8786473d501de78cbe298f82a6038498ab9b23b9c8a0c9ec84b67242c4",
+            "a729eb9568b46ba436e4d024631bc1c5133ac814e8491f7a509cfd2625034440"
+          ],
+          "after_sha256": [
+            "3fd982d4f41904a44aea6a51861b853c32f3e67985938e5122d1c4ad9c7fd9c4",
+            "9979f484a679c5e0ad03d4b7806d30253b225e81cdfcd1f7998800d6b2f04c4f"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "d7dd5a03dfb3ea972cf69f0594e45ef0069900b88d6f3c7a040e47d93b59d9ea"
+          ],
+          "after_sha256": [
+            "af5f4ab7b9446f7a4789e967ad143db9e97f5b36e09f83f0925d707a13d747bb"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+          "change": "replace",
+          "before_cells": [
+            6
+          ],
+          "after_cells": [
+            6
+          ],
+          "before_sha256": [
+            "e4860172350458d9a511ee5d84c37917f00ab0aa85bdfa98a4814153e4b854fb"
+          ],
+          "after_sha256": [
+            "0277648e0cc6e04db91d9d093305d1053b1f00ec3c1d4795efca8cbce0c988e4"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "0ad2ed66cd8fd0ca0302ca3cfb41ae4f5e9f63ca6ab57db58ea03876aabc06db"
+          ],
+          "after_sha256": [
+            "b75224178ac055b43da2db60d490878fddb271be6a9a37bf5b007feef19999f7"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            4
+          ],
+          "after_cells": [
+            4
+          ],
+          "before_sha256": [
+            "994a89cfcb28430e3806591b67ab499f22c2c98242cefad39f3b69e484554c33"
+          ],
+          "after_sha256": [
+            "06b4fc0f34ff17b251c30c4457b7bf9b147855a1a9442ef6104701d166ee731c"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            6
+          ],
+          "after_cells": [
+            6
+          ],
+          "before_sha256": [
+            "f3c18c36c78ec40648edb761bcb4ef7172e32c541a75495e83e6ed37597ef10b"
+          ],
+          "after_sha256": [
+            "cd69ef7fb9f4fc1205d4b7d9c5bee260de777d8356270e3deeb5342c1e8c786c"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            8
+          ],
+          "after_cells": [
+            8
+          ],
+          "before_sha256": [
+            "d9d872a1c8155b65eb6ad977bc92af5b97fd712b682129d8fa7a7f7c57513d46"
+          ],
+          "after_sha256": [
+            "fd8c98705210d7ee95a0e2f8c27c473eefdcc61ac35d6ab22114028e3b1e7184"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            10
+          ],
+          "after_cells": [
+            10
+          ],
+          "before_sha256": [
+            "53cab4cdfd55b82cfa8f8f1a99c387a93ae67ce4e6697a52059d642b158286c9"
+          ],
+          "after_sha256": [
+            "c0c3221c20840dcbfb4e5d47fd3165bf2ef0bb0754964c59d996736c7974edfb"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            12
+          ],
+          "after_cells": [
+            12
+          ],
+          "before_sha256": [
+            "17f35d07fed689a1b93a3ae4d84921706baa37781a4471f82600aca76326e107"
+          ],
+          "after_sha256": [
+            "b3f82f1d4b5a32d0e36b580f49faded0a7a68f96ccfcaec80175389ba02aef0b"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            14
+          ],
+          "after_cells": [
+            14
+          ],
+          "before_sha256": [
+            "c5f3c89611a0bb6c4bff71c66e03c22bebb0109007ef84273612ce466f0a898f"
+          ],
+          "after_sha256": [
+            "1e9946389b6ba94861388e1101b9e13820613495469c4906a35744a2b56554f1"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            16
+          ],
+          "after_cells": [
+            16
+          ],
+          "before_sha256": [
+            "faa48a4311d12073499091c675c25e07410f043b9bc1eb895ffe092e6abdfd8e"
+          ],
+          "after_sha256": [
+            "9928ab3bf4078d3452a8b4b6e6e5d396ed2ce0976efc17da046e81519676d9a9"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            18
+          ],
+          "after_cells": [
+            18
+          ],
+          "before_sha256": [
+            "13e0f1c14f973c3738a51d4cee6dbce59dddd3d73aff430b3ea1860b21071bc0"
+          ],
+          "after_sha256": [
+            "d0f075dd5af2aea4b7b9ece5afb2b6178cff5e6f89d212356e249757d7b58173"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            20,
+            21
+          ],
+          "after_cells": [
+            20,
+            21
+          ],
+          "before_sha256": [
+            "b783b3968eae6f3fecb5aba8c71bf1e46b9c263dcc16b1497ccf5d8d13b5af81",
+            "7a0cdceb8ac0e996ce9bb6b9ffb457db56030a55cb2d85c0a7678e1b6b823a22"
+          ],
+          "after_sha256": [
+            "a5650b701711acf3d5600a2f40bdb74b08ffed046a3013f7c49452b654edca56",
+            "5c3db70527915fbef6ead5f64eef9b56de8bccd2902d8ac81e5b547f0a093f19"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            23,
+            24,
+            25
+          ],
+          "after_cells": [
+            23,
+            24,
+            25
+          ],
+          "before_sha256": [
+            "a54bebbde79e43fce72e79f28e5bdd2b440ee7e137280573852b912f14f73baf",
+            "45e08fa0ac8c9fea72625637d9c8fad1c5de8285c3b56009f8513e8aaa1d2dce",
+            "a128089726639fdb4a3e56032a923580f2e207cdaaf9e4ec8f11f03e5e3fc3c3"
+          ],
+          "after_sha256": [
+            "5ed38cc8df9250b12f4a63d748d7ae4d2ad11b955e69f24c3fa6e2f101dfe801",
+            "bf30a98963b0d5907fa8b2bcc2f0aaddac0489501680fca296dabb3acd9c51e6",
+            "6410a4045e150d55cf334589fb13599eb0115554e522422e1d19855d56ae2010"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            27
+          ],
+          "after_cells": [
+            27
+          ],
+          "before_sha256": [
+            "5249ab7441d3bed609ff9768abbabc0c41b45bea31ab71dceed901fc64ed7fde"
+          ],
+          "after_sha256": [
+            "19126785e4d167637e9287760f73619b65f0c4040e25ef33a19582ad9d504647"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            29
+          ],
+          "after_cells": [
+            29
+          ],
+          "before_sha256": [
+            "9710d2d17fe72b02c681f2a9845dc5de7504f4855e4abea9d74c9d03c7adeba0"
+          ],
+          "after_sha256": [
+            "88093cdee19ef59d58e399fed4d651ed100bcfccaf05ebeb215b57cd7d2850de"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            31
+          ],
+          "after_cells": [
+            31
+          ],
+          "before_sha256": [
+            "af5a21199afffe38d7a3d5976496034b68c0b06b9f76ad2adcfcda6454f9d108"
+          ],
+          "after_sha256": [
+            "80ce06a4e90cc6ad33bd7ef3e1fdfca1841d94c25341fd199a3f3a9b77ee5759"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            33
+          ],
+          "after_cells": [
+            33
+          ],
+          "before_sha256": [
+            "0c742ac8a42f9f69d41c6fc3350dd0ade39f81c0cf4d46ae750790c7a6146109"
+          ],
+          "after_sha256": [
+            "a0875c4fe193097429b27e690ff5da4fa98e346549d4ca171791fd1b75bfbe61"
+          ]
+        }
+      ],
+      "changed_or_added_current_cells": 29
+    },
+    "latest_owner_main": {
+      "from_commit": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+      "changed_paths": [
+        ".github/workflows/static-checks.yml",
+        ".gitleaks.toml",
+        ".gitleaksignore",
+        "AUDIT_COVERAGE.csv",
+        "DEPLOYMENT_SAFETY_CHECKLIST.md",
+        "FINAL_ACCEPTANCE_REPORT.md",
+        "FULL_REPOSITORY_AUDIT.md",
+        "README.md",
+        "REMEDIATION_REPORT.md",
+        "ROLLBACK_PLAN.md",
+        "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+        "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+        "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+        "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+        "RetailAI_EndToEnd_Lakehouse/README.md",
+        "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+        "VALIDATION_REPORT.md",
+        "docs/DATABRICKS_CI_CD.md",
+        "docs/DATA_DICTIONARY.md",
+        "docs/MONETARY_MIGRATION.md",
+        "docs/RETAIL_REALTIME_PARITY.md",
+        "docs/audit/2026-12-14/ADDED_FILE_REVIEW.csv",
+        "docs/audit/2026-12-14/ci-followup-before.log",
+        "docs/audit/2026-12-14/ci-followup-evidence.json",
+        "docs/audit/2026-12-14/ci-followup-pytest.log",
+        "docs/audit/2026-12-14/ci-followup-pytest.xml",
+        "docs/audit/2026-12-14/concurrent-owner-before.log",
+        "docs/audit/2026-12-14/concurrent-owner-evidence.json",
+        "docs/audit/2026-12-14/concurrent-owner-pytest.log",
+        "docs/audit/2026-12-14/concurrent-owner-pytest.xml",
+        "docs/audit/2026-12-14/findings.json",
+        "docs/audit/2026-12-14/independent_review.json",
+        "docs/audit/2026-12-14/independent_security_followup.json",
+        "docs/audit/2026-12-14/tested-source-digests.json",
+        "extensions/app/README.md",
+        "extensions/app/app.py",
+        "sql/check_realtime_parity.sql",
+        "tests/test_app_rendering.py",
+        "tests/test_audit_ci_contract.py",
+        "tests/test_audit_spark_transformations.py",
+        "tests/test_candidate_materialization.py",
+        "tests/test_monetary_contract.py",
+        "tests/test_money_migration_spark.py",
+        "tests/test_stream_candidate_contract.py",
+        "tests/test_stream_reconciliation_safety.py"
+      ],
+      "changed_file_count": 51,
+      "notebook_changes": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "change": "replace",
+          "before_cells": [
+            2,
+            3
+          ],
+          "after_cells": [
+            2,
+            3
+          ],
+          "before_sha256": [
+            "57ecc1b6d935c6c61d10963df21cbec16d0a71789361acbc71f378f77571c60f",
+            "e0b1a19b6561ba511a3203146f34e91a299e121bb5abc434a96d21276f81b5cc"
+          ],
+          "after_sha256": [
+            "6296f1702d0ae8fd4349552c12ad205cb9a0efc3238b8234864043f25cdbb928",
+            "a18124ae0b94a0ce5c288f1dc16b4800bec5576d45a25988650f5dc423a31b73"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "eac3e439332849a59526c48f594d661aa1c3c78c812ea5bf4681d1f5c22500aa"
+          ],
+          "after_sha256": [
+            "1dae7449cb68c29ab2a53e85d568c69c85df26d1911942fbae692d8e6693647e"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "ac52c0ef5548f82f3addcfc0f1cea6cb1e28a1aa4d6014ba0b242ce2812f816d"
+          ],
+          "after_sha256": [
+            "114188905eb20b6aad21950dcdb2a1a9a7779b1bd935c19c26ce98238936ea4b"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "d1d4e9f6a165b09530bfdbcbe7831fdb105b84138facf74a884abb7b82ab2921"
+          ],
+          "after_sha256": [
+            "af5f4ab7b9446f7a4789e967ad143db9e97f5b36e09f83f0925d707a13d747bb"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            4
+          ],
+          "after_cells": [
+            4
+          ],
+          "before_sha256": [
+            "1612dd710d9f53cef56a205fad4a6b74b1470940377d827c451db2e8fe690f33"
+          ],
+          "after_sha256": [
+            "06b4fc0f34ff17b251c30c4457b7bf9b147855a1a9442ef6104701d166ee731c"
+          ]
+        }
+      ],
+      "changed_or_added_current_cells": 6
+    },
+    "security_checkpoint": {
+      "from_commit": "428f1987873147eaeb7316af1f2bd6c53cd34384",
+      "changed_paths": [
+        "README.md",
+        "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+        "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+        "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+        "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+        "RetailAI_EndToEnd_Lakehouse/README.md",
+        "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+        "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+        "docs/DATA_DICTIONARY.md",
+        "docs/MONETARY_MIGRATION.md",
+        "docs/RETAIL_REALTIME_PARITY.md",
+        "extensions/app/README.md",
+        "extensions/app/app.py",
+        "sql/check_realtime_parity.sql",
+        "tests/test_app_rendering.py",
+        "tests/test_candidate_materialization.py",
+        "tests/test_monetary_contract.py",
+        "tests/test_money_migration_spark.py",
+        "tests/test_stream_candidate_contract.py",
+        "tests/test_stream_reconciliation_safety.py"
+      ],
+      "changed_file_count": 25,
+      "notebook_changes": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "change": "replace",
+          "before_cells": [
+            2,
+            3
+          ],
+          "after_cells": [
+            2,
+            3
+          ],
+          "before_sha256": [
+            "57ecc1b6d935c6c61d10963df21cbec16d0a71789361acbc71f378f77571c60f",
+            "e0b1a19b6561ba511a3203146f34e91a299e121bb5abc434a96d21276f81b5cc"
+          ],
+          "after_sha256": [
+            "6296f1702d0ae8fd4349552c12ad205cb9a0efc3238b8234864043f25cdbb928",
+            "a18124ae0b94a0ce5c288f1dc16b4800bec5576d45a25988650f5dc423a31b73"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "eac3e439332849a59526c48f594d661aa1c3c78c812ea5bf4681d1f5c22500aa"
+          ],
+          "after_sha256": [
+            "1dae7449cb68c29ab2a53e85d568c69c85df26d1911942fbae692d8e6693647e"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "ac52c0ef5548f82f3addcfc0f1cea6cb1e28a1aa4d6014ba0b242ce2812f816d"
+          ],
+          "after_sha256": [
+            "114188905eb20b6aad21950dcdb2a1a9a7779b1bd935c19c26ce98238936ea4b"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+          "change": "replace",
+          "before_cells": [
+            2
+          ],
+          "after_cells": [
+            2
+          ],
+          "before_sha256": [
+            "d1d4e9f6a165b09530bfdbcbe7831fdb105b84138facf74a884abb7b82ab2921"
+          ],
+          "after_sha256": [
+            "af5f4ab7b9446f7a4789e967ad143db9e97f5b36e09f83f0925d707a13d747bb"
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+          "change": "replace",
+          "before_cells": [
+            4
+          ],
+          "after_cells": [
+            4
+          ],
+          "before_sha256": [
+            "1612dd710d9f53cef56a205fad4a6b74b1470940377d827c451db2e8fe690f33"
+          ],
+          "after_sha256": [
+            "06b4fc0f34ff17b251c30c4457b7bf9b147855a1a9442ef6104701d166ee731c"
+          ]
+        }
+      ],
+      "changed_or_added_current_cells": 6
+    }
+  }
+}

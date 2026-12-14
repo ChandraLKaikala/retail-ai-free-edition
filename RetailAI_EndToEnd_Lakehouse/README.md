@@ -33,7 +33,7 @@ The implementation uses Unity Catalog objects, Delta tables, PySpark, MLflow, St
 
 ## Repository Contents
 
-This folder contains 13 Databricks Python source notebooks, nine imported helper modules, and this README. The helpers define publication, quality, score, streaming policy and metrics, forecast, agent, knowledge and isolated-scenario contracts.
+This folder contains 13 Databricks Python source notebooks, thirteen helper modules, and this README. The original nine helpers define publication, quality, score, streaming policy and metrics, forecast, agent, knowledge and isolated-scenario contracts. Four optional v2 helpers add the exact USD monetary contract, monetary historical comparison, shared stream reconciliation and immutable isolated candidate preparation. They do not alter the active daily defaults or checkpoints; see [money migration](../docs/MONETARY_MIGRATION.md) and [stream migration](../docs/RETAIL_REALTIME_PARITY.md).
 
 | Order | File | Purpose |
 |---|---|---|

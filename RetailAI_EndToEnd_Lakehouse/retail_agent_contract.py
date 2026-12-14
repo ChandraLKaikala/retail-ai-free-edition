@@ -1,6 +1,7 @@
 """Shared routing and evaluation contracts for the manual Retail assistant."""
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 import math
 import re
 from uuid import uuid4
@@ -79,6 +80,8 @@ def fresh_report_date(report_date, now):
 
 
 def numeric_metric(metric, value):
+    if metric in MONEY:
+        return monetary_metric(value, nonnegative=True)
     if isinstance(value, (bool, str, bytes)) or value is None:
         return None
     try:
@@ -92,6 +95,27 @@ def numeric_metric(metric, value):
     if metric not in MONEY | {"quality_score", "predicted_churn_rate"} and number != int(number):
         return None
     return round(number, 2)
+
+
+def monetary_metric(value, *, nonnegative=False):
+    """Keep warehouse DECIMAL exact; legacy floats retain observed digits only."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        return None
+    try:
+        number = Decimal(str(value))
+        if (not number.is_finite() or abs(number) > Decimal("99999999999999999999.99")
+                or nonnegative and number < 0):
+            return None
+        with localcontext() as context:
+            context.prec = 30
+            return number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError, OverflowError):
+        return None
+
+
+def format_money(value):
+    number = monetary_metric(value)
+    return "unavailable" if number is None else f"${number:,.2f}"
 
 
 def metric_answer(metric, value):
@@ -121,10 +145,10 @@ def grouped_sales_evidence(rows, metric, now):
             return None
         if name in observed or value is None or isinstance(value, (str, bool)):
             return None
-        number = float(value)
-        if not math.isfinite(number):
+        number = monetary_metric(value)
+        if number is None:
             return None
-        observed[name] = round(number, 2)
+        observed[name] = number
     return dict(sorted(observed.items()))
 
 

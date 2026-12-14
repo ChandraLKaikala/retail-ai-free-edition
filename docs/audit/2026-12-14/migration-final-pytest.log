@@ -1,0 +1,58 @@
+........................................................................ [ 17%]
+........................................................................ [ 35%]
+........................................................................ [ 53%]
+................................................ [ 65%]
+........................................................................ [ 83%]
+..............F.................... [ 92%]
+...............................                                          [100%]
+=================================== FAILURES ===================================
+_____ ServerlessCompatibilityTests.test_tracked_runtime_notebooks_and_sql ______
+
+self = <test_serverless_compatibility.ServerlessCompatibilityTests testMethod=test_tracked_runtime_notebooks_and_sql>
+
+    def test_tracked_runtime_notebooks_and_sql(self):
+        files = sorted({path for folder in SOURCE_DIRS for path in (ROOT / folder).rglob("*.py")})
+        self.assertTrue(files, "No notebook sources found")
+        failures, review_counts = [], {}
+        for path in files:
+            source = path.read_text(encoding="utf-8")
+            for number, cell in enumerate(source.split("# COMMAND ----------"), 1):
+                lines = cell.strip().splitlines()
+                if lines and lines[0].strip() == "# MAGIC %md":
+                    clean = all(not line.strip() or line.lstrip().startswith("#") for line in lines[1:])
+                    if not clean:
+                        failures.append(f"{path.relative_to(ROOT)} cell {number}: malformed Markdown cell")
+            violations, review = notebook_findings(source)
+            failures.extend(f"{path.relative_to(ROOT)}:{line}: {rule}" for line, rule in violations)
+            for line, operation in review:
+                if operation == "SQL CROSS JOIN":
+                    print(f"Review {path.relative_to(ROOT)}:{line}: {operation}")
+                review_counts[operation] = review_counts.get(operation, 0) + 1
+        for path in sorted((ROOT / "sql").rglob("*.sql")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            sql = "\n".join("" if line.lstrip().startswith("--") else line for line in lines)
+            failures.extend(f"{path.relative_to(ROOT)}:{n}: {rule}" for n, rule in sql_findings(sql, 1))
+            for line, operation in sql_cardinality(sql, 1):
+                print(f"Review {path.relative_to(ROOT)}:{line}: {operation}")
+                review_counts[operation] = review_counts.get(operation, 0) + 1
+>       self.assertEqual(failures, [], "\n".join(failures))
+E       AssertionError: Lists differ: ['RetailAI_EndToEnd_Lakehouse/retail_candi[60 chars]ode'] != []
+E
+E       First list contains 1 additional elements.
+E       First extra element 0:
+E       'RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py:150: unsupported serverless writer mode'
+E
+E       + []
+E       - ['RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py:150: '
+E       -  'unsupported serverless writer mode'] : RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py:150: unsupported serverless writer mode
+
+tests/test_serverless_compatibility.py:211: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Review RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py:69: SQL CROSS JOIN
+Review sql/check_realtime_parity.sql:30: SQL CROSS JOIN
+Review sql/check_realtime_parity.sql:33: SQL CROSS JOIN
+Review sql/check_realtime_parity.sql:61: SQL CROSS JOIN
+Review sql/check_realtime_parity.sql:67: SQL CROSS JOIN
+=========================== short test summary info ============================
+FAILED tests/test_serverless_compatibility.py::ServerlessCompatibilityTests::test_tracked_runtime_notebooks_and_sql
+1 failed, 401 passed, 61 subtests passed in 140.36s (0:02:20)

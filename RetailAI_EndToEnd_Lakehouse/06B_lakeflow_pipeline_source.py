@@ -7,6 +7,8 @@
 # MAGIC **Do not run this notebook as a normal notebook.** It is source code for a Lakeflow pipeline and imports `pyspark.pipelines`, which is available only in pipeline context.
 # MAGIC 
 # MAGIC The companion DAB deploys it as a **serverless** pipeline. It reads the same Unity Catalog landing folder used by `06_realtime_streaming`, creates a streaming Bronze table with expectations, a streaming Silver table, and a materialized Gold minute-level view. Start an update on demand in Jobs & Pipelines. The scheduled job runs the separate AvailableNow implementation.
+# MAGIC
+# MAGIC This active source retains the v1 metric definition pending approved historical migration. The v2 candidate adapter reads this pipeline's retained `orders_bronze_stream` at a pinned Delta UUID/version and calls the same status-aware Decimal functions as the AvailableNow candidate. It recomputes from raw amounts/status, never this Silver table's legacy `net_revenue`. See `docs/RETAIL_REALTIME_PARITY.md`; no pipeline/checkpoint switch is performed here.
 
 # COMMAND ----------
 

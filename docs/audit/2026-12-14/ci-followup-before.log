@@ -1,0 +1,80 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_______________ test_ci_requires_pinned_spark_java_and_loopback ________________
+
+    def test_ci_requires_pinned_spark_java_and_loopback():
+        workflow = yaml.load((ROOT / ".github/workflows/static-checks.yml").read_text(),
+                             Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["validate"]["steps"]
+        java = [step for step in steps if step.get("uses", "").startswith("actions/setup-java@")]
+>       assert len(java) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+
+tests/test_audit_ci_contract.py:18: AssertionError
+________ test_spark_regressions_fail_if_required_dependency_is_missing _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0526e33620>
+
+    def test_spark_regressions_fail_if_required_dependency_is_missing(monkeypatch):
+        original_import = builtins.__import__
+
+        def without_pyspark(name, *args, **kwargs):
+            if name == "pyspark" or name.startswith("pyspark."):
+                raise ModuleNotFoundError("simulated missing required PySpark", name="pyspark")
+            return original_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", without_pyspark)
+        try:
+>           runpy.run_path(str(ROOT / "tests/test_audit_spark_transformations.py"))
+
+tests/test_audit_ci_contract.py:43:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+<frozen runpy>:287: in run_path
+    ???
+<frozen runpy>:98: in _run_module_code
+    ???
+<frozen runpy>:88: in _run_code
+    ???
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    """Optional local Spark execution; this does not certify native Databricks/Delta."""
+
+    import ast
+    from pathlib import Path
+    import runpy
+    from types import SimpleNamespace
+
+    import pytest
+
+>   pytest.importorskip("pyspark", reason="Optional generated-data Spark tests require PySpark")
+E   Skipped: Optional generated-data Spark tests require PySpark
+
+tests/test_audit_spark_transformations.py:10: Skipped
+
+During handling of the above exception, another exception occurred:
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0526e33620>
+
+    def test_spark_regressions_fail_if_required_dependency_is_missing(monkeypatch):
+        original_import = builtins.__import__
+
+        def without_pyspark(name, *args, **kwargs):
+            if name == "pyspark" or name.startswith("pyspark."):
+                raise ModuleNotFoundError("simulated missing required PySpark", name="pyspark")
+            return original_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", without_pyspark)
+        try:
+            runpy.run_path(str(ROOT / "tests/test_audit_spark_transformations.py"))
+        except ModuleNotFoundError as exc:
+            assert exc.name == "pyspark"
+        except pytest.skip.Exception:
+>           pytest.fail("Required Spark regressions must fail instead of silently skipping")
+E           Failed: Required Spark regressions must fail instead of silently skipping
+
+tests/test_audit_ci_contract.py:47: Failed
+=========================== short test summary info ============================
+FAILED tests/test_audit_ci_contract.py::test_ci_requires_pinned_spark_java_and_loopback
+FAILED tests/test_audit_ci_contract.py::test_spark_regressions_fail_if_required_dependency_is_missing
+2 failed in 0.06s

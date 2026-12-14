@@ -1,0 +1,336 @@
+{
+  "point_in_time": {
+    "original_review_baseline": "81aa33572209a1119f5e50853b2259682cdba29a",
+    "merged_review_reports": "f2db67ce1b29c8365ed8ed6f827a9d2dd5d0f0d1",
+    "owner_config_commit": "99f416c767caa8525c5dd94de6caceec0953e437",
+    "owner_pr194_merge": "3c4558e2e5ca2a344165790acd441824ec3a1bc6",
+    "owner_merge_commit_time": "2026-12-14T04:01:32-06:00",
+    "new_branch_base": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+    "new_branch": "audit/2026-12-14-retail-ci-followup",
+    "replayed_local_followup": "6e4a93ec25c2cb7537b608dd800a4b53af818e49",
+    "unreferenced_remote_equivalent": "224b0f42204b9d0161c27686eb4b0bb6d46067a8",
+    "owner_delta": "Exactly one added .gitleaks.toml file,5 lines. Later merge commits have identical tree; all other owner content retained.",
+    "remote_or_default_mutations_by_audit_agent": false
+  },
+  "before_after_canary": {
+    "owner_main_commit": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+    "owner_change_commit": "99f416c767caa8525c5dd94de6caceec0953e437",
+    "config_sha256": "65ca7c3c2a7c40a8ced335d05db96b3042d3faaa554854e0800e3cbea20707ef",
+    "exact_owner_config": "[[allowlists]]\ndescription = \"Audit receipts are cryptographic digests, not credentials.\"\npaths = [\n  '''^docs/audit/2026-12-14/tested-source-digests\\.json$''',\n]\n",
+    "probe": "Identical generated unusable credential-shaped string outside the allowed audit path; first exact owner config, then default control without config. No repository/workspace mutations.",
+    "results": [
+      {
+        "scope": "owner_config",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_CONFIG_CANARY_owner_config.json",
+          "."
+        ],
+        "cwd": "isolated generated fixture directory",
+        "exit_code": 0,
+        "finding_count": 0,
+        "rule_ids": [],
+        "findings": [],
+        "stdout": "",
+        "stderr": "4:09AM INF scanned ~232 bytes (232 bytes) in 1.89ms\n4:09AM INF no leaks found\n"
+      },
+      {
+        "scope": "default_rules_control",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_CONFIG_CANARY_default_rules_control.json",
+          "."
+        ],
+        "cwd": "isolated generated fixture directory",
+        "exit_code": 42,
+        "finding_count": 1,
+        "rule_ids": [
+          "generic-api-key"
+        ],
+        "findings": [
+          {
+            "RuleID": "generic-api-key",
+            "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+            "StartLine": 1,
+            "EndLine": 1,
+            "StartColumn": 1,
+            "EndColumn": 68,
+            "Match": "service_api_key = \"REDACTED\"",
+            "Secret": "REDACTED",
+            "File": "synthetic-canary.env",
+            "SymlinkFile": "",
+            "Commit": "",
+            "Entropy": 4.787782,
+            "Author": "",
+            "Email": "",
+            "Date": "",
+            "Message": "",
+            "Tags": [],
+            "Fingerprint": "synthetic-canary.env:generic-api-key:1"
+          }
+        ],
+        "stdout": "",
+        "stderr": "4:09AM INF scanned ~69 bytes (69 bytes) in 10.2ms\n4:09AM WRN leaks found: 1\n"
+      }
+    ],
+    "generated_fixture_removed": true,
+    "validated_proposed_config": {
+      "config": "# Keep every built-in detector active; historical digest exceptions are exact fingerprints.\n[extend]\nuseDefault = true\n",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+        "dir",
+        "--no-banner",
+        "--redact=100",
+        "--exit-code=42",
+        "--report-format=json",
+        "--report-path",
+        "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_PROPOSED_CONFIG_CANARIES_REDACTED.json",
+        "."
+      ],
+      "cwd": "isolated generated fixture directory",
+      "exit_code": 42,
+      "expected_exit_code": 42,
+      "finding_count": 2,
+      "findings": [
+        {
+          "RuleID": "generic-api-key",
+          "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+          "StartLine": 1,
+          "EndLine": 1,
+          "StartColumn": 1,
+          "EndColumn": 68,
+          "Match": "service_api_key = \"REDACTED\"",
+          "Secret": "REDACTED",
+          "File": "synthetic-only.env",
+          "SymlinkFile": "",
+          "Commit": "",
+          "Entropy": 5.027569,
+          "Author": "",
+          "Email": "",
+          "Date": "",
+          "Message": "",
+          "Tags": [],
+          "Fingerprint": "synthetic-only.env:generic-api-key:1"
+        },
+        {
+          "RuleID": "generic-api-key",
+          "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+          "StartLine": 1,
+          "EndLine": 1,
+          "StartColumn": 1,
+          "EndColumn": 68,
+          "Match": "service_api_key = \"REDACTED\"",
+          "Secret": "REDACTED",
+          "File": "docs/audit/2026-12-14/tested-source-digests.json",
+          "SymlinkFile": "",
+          "Commit": "",
+          "Entropy": 4.912782,
+          "Author": "",
+          "Email": "",
+          "Date": "",
+          "Message": "",
+          "Tags": [],
+          "Fingerprint": "docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:1"
+        }
+      ],
+      "scope": "Generated unusable canaries both outside and inside the previously allowed audit file; exactly4 historical ignore fingerprints copied; no repository modifications",
+      "fixture_removed": true
+    }
+  },
+  "final_security_checks": {
+    "baseline_main": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+    "branch": "audit/2026-12-14-retail-ci-followup",
+    "results": [
+      {
+        "scope": "head",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "git",
+          "--log-opts=HEAD",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_FOLLOWUP_SCAN_head.json",
+          "."
+        ],
+        "exit_code": 0,
+        "finding_count": 0
+      },
+      {
+        "scope": "all_refs",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "git",
+          "--log-opts=--all",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_FOLLOWUP_SCAN_all_refs.json",
+          "."
+        ],
+        "exit_code": 0,
+        "finding_count": 0
+      },
+      {
+        "scope": "current",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_FOLLOWUP_SCAN_current.json",
+          "."
+        ],
+        "exit_code": 0,
+        "finding_count": 0
+      },
+      {
+        "scope": "generated_canaries_inside_and_outside_former_path_allowlist",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_FOLLOWUP_CANARIES_REDACTED.json",
+          "."
+        ],
+        "cwd": "temporary isolated generated fixture directory",
+        "exit_code": 42,
+        "expected_exit_code": 42,
+        "finding_count": 2,
+        "findings": [
+          {
+            "RuleID": "generic-api-key",
+            "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+            "StartLine": 1,
+            "EndLine": 1,
+            "StartColumn": 1,
+            "EndColumn": 68,
+            "Match": "service_api_key = \"REDACTED\"",
+            "Secret": "REDACTED",
+            "File": "docs/audit/2026-12-14/tested-source-digests.json",
+            "SymlinkFile": "",
+            "Commit": "",
+            "Entropy": 4.746115,
+            "Author": "",
+            "Email": "",
+            "Date": "",
+            "Message": "",
+            "Tags": [],
+            "Fingerprint": "docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:1"
+          },
+          {
+            "RuleID": "generic-api-key",
+            "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+            "StartLine": 1,
+            "EndLine": 1,
+            "StartColumn": 1,
+            "EndColumn": 68,
+            "Match": "service_api_key = \"REDACTED\"",
+            "Secret": "REDACTED",
+            "File": "synthetic-only.env",
+            "SymlinkFile": "",
+            "Commit": "",
+            "Entropy": 4.782268,
+            "Author": "",
+            "Email": "",
+            "Date": "",
+            "Message": "",
+            "Tags": [],
+            "Fingerprint": "synthetic-only.env:generic-api-key:1"
+          }
+        ],
+        "fixture_removed": true
+      }
+    ],
+    "current_config_sha256": "7a6d57e8804f6b9a6cd1623b18e5f25d8d4f2a3c9bd87d97dc94b36b5ec586ce",
+    "status": "PASS"
+  },
+  "observed_owner_ci": {
+    "repository": "ChandraLKaikala/retail-ai-free-edition",
+    "commit": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+    "run_id": 49261486048,
+    "validation_job": 151556308807,
+    "overall": "success",
+    "deploy_job_status": "skipped",
+    "log_excerpt": [
+      "2026-12-14T10:07:18.0165802Z Ran 33 tests in 0.011s",
+      "2026-12-14T10:07:18.0166064Z OK",
+      "2026-12-14T10:07:18.1435941Z Ran 13 tests in 0.009s",
+      "2026-12-14T10:07:18.1438575Z OK",
+      "2026-12-14T10:07:24.4087483Z OK",
+      "2026-12-14T10:07:27.4713742Z Ran 11 tests in 0.007s",
+      "2026-12-14T10:07:27.4713967Z OK",
+      "2026-12-14T10:07:28.0251817Z Ran 2 tests in 0.510s",
+      "2026-12-14T10:07:28.0251965Z OK",
+      "2026-12-14T10:07:35.1141557Z No known vulnerabilities found",
+      "2026-12-14T10:07:35.5691892Z No known vulnerabilities found",
+      "2026-12-14T10:07:36.1624297Z No known vulnerabilities found",
+      "2026-12-14T10:07:43.0136982Z Ran 4 tests in 0.155s",
+      "2026-12-14T10:07:43.0137162Z OK",
+      "2026-12-14T10:07:45.7040532Z 326 passed, 1 skipped, 37 subtests passed in 2.18s"
+    ],
+    "limit": "Green run used owner-added config that disabled built-in secret rules; Spark module skipped because required dependency absent. Follow-up required."
+  },
+  "test_before": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_audit_ci_contract.py::test_secret_scanner_keeps_default_rules_and_only_verified_historical_exceptions --basetemp=/workspace/scratch/643f3d67d927/retail-owner-before",
+    "exit_code": 1,
+    "failed": 1,
+    "reason": "Exact owner config does not extend built-in rules"
+  },
+  "test_after": {
+    "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q --basetemp=/workspace/scratch/643f3d67d927/retail-owner-followup --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/RETAIL_OWNER_FOLLOWUP_PYTEST.xml",
+    "exit_code": 0,
+    "passed": 331,
+    "subtests_passed": 37,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 15.25,
+    "scope": "Local generated/mocked/SQLite/Spark; no native Databricks"
+  },
+  "runtime_blockers": "Actual current main-push deployment variables, protected-environment authorization and live resource state unknown. Observed owner run49261486048 deploy job was explicitly skipped; no apply occurred in that specific run. Future/main pushes cannot be inferred safe from it.",
+  "tested_changed_sources": [
+    {
+      "path": ".gitleaks.toml",
+      "sha256": "7a6d57e8804f6b9a6cd1623b18e5f25d8d4f2a3c9bd87d97dc94b36b5ec586ce"
+    },
+    {
+      "path": ".gitleaksignore",
+      "sha256": "f4355cf27ed6e074daef3f141b031bccb6fb341c03b05aea4909dc22321708ed"
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81"
+    },
+    {
+      "path": "tests/test_audit_ci_contract.py",
+      "sha256": "e956d1e843c735fa0e75342aa5c3a2560c15309917ecb8c53f0e75c80216486b"
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23"
+    }
+  ]
+}

@@ -1,0 +1,381 @@
+{
+  "reviewer": "/root/careflow_audit",
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "date": "2026-12-14",
+  "status": "PASS_WITH_EXPLICIT_RUNTIME_AND_CI_LIMITATIONS",
+  "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+  "initial_correction_commit": "5c10768f5b9c170ffa8e179d011611b39c2a79c7",
+  "initial_report_commit": "6809b23d38b67a36ea604572456f69d408a93632",
+  "scope": "Independent changed-function/context and regression review; not a second full repository audit or native runtime certification.",
+  "reviewed_files": [
+    {
+      "path": ".github/databricks_release_check.py",
+      "sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+      "sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "sha256": "cd10748d6ca7320003b53d932ba0e126fd9b83ff9bf4410e1182fc4abff5c97e",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+      "sha256": "f1a9e9023e61c9bd9b6ecf4e953cc81b94ad5f24bcab6e0d6632983ba9b98a2c",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "sha256": "aa7885fc8406accf5a91ebbaeddaa47a67efcd91066717d52677347ddc2530b4",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "sha256": "213063b6cb0edccb6d07211650c15dcbff9501ed8cafeba336602cfe821437c5",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+      "sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "sha256": "8b0ad88d8ca9a20ccad1959eea79e2e2d26947f8aa4b533a45fb9d2d518c8dc7",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "ea8c35c10950633446d1e18cfe4321eac4fc87ebfc4156c3a754140e38db24dd",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "sql/check_realtime_parity.sql",
+      "sha256": "0a7fbceebe1588fb1ba34caeff8ef6374f20e78c36844fd1a22edace5a2fbaa7",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_audit_reader_publication.py",
+      "sha256": "2902d1fb4cb288f7a4f7b27fe0e2c979f8cdcdf3203c3635b58ffd20a0d50a10",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_audit_validation_guards.py",
+      "sha256": "d448d9901b4f0705f2aec0c6a906bac7ea0573fe39e60a0ba9b7c8aee4b659aa",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_contract.py",
+      "sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_realtime_parity_query.py",
+      "sha256": "b426f0a39521f04a99f11320218bee1838466f1250aba239da092aab82e81ad9",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_retail_agent_evidence.py",
+      "sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_managed_realtime_state.py",
+      "sha256": "eef579a5643f6e8467da2241def2c01ba8c466e303422023d933c4f26a91f918",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "tests/test_curation_publication_integrity_batch2.py",
+      "sha256": "7521950751ea49a77f7a5ad532fde976ff0427cc24a130d3d0fd73f61f7a00f4",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "databricks.yml",
+      "sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "resources/job.yml",
+      "sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "docs/INTERACTIVE_READER_CONTRACTS.md",
+      "sha256": "d5df3ae6f5bc15489f2459852a9b9cc28697aaf1545a725bd45d86c868602b18",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": ".gitleaksignore",
+      "sha256": "f4355cf27ed6e074daef3f141b031bccb6fb341c03b05aea4909dc22321708ed",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": "tests/test_audit_ci_contract.py",
+      "sha256": "aec9bfea1b5e19dbe6f12f4edbe53fd7ce0f9908b10c0304ed54a9eaa51b572c",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    },
+    {
+      "path": "docs/audit/2026-12-14/tested-source-digests.json",
+      "sha256": "f8823e2f1268fbf61711b584b50d2be4c82668f58ad81a2608cf0177fd177aa9",
+      "scope": "CI/security follow-up implementation, exact false-positive disposition and dependency guard"
+    }
+  ],
+  "protected_invariants": [
+    {
+      "path": "databricks.yml",
+      "sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "resources/job.yml",
+      "sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "sha256": "a545b3c02debf381e6b8a5a1b20727eaba2f6a7befcdb003b95df27ec2ec1d06",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "sha256": "0662d794b6d21bb44bd16e04c026b9da82b0a09fb269fd960350ed41715414b1",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "sha256": "8b0ad88d8ca9a20ccad1959eea79e2e2d26947f8aa4b533a45fb9d2d518c8dc7",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5",
+      "byte_identical_to_baseline": true
+    }
+  ],
+  "runtime_source_result": "No remaining introduced reproducible defect found in reviewed runtime and CI changes after correction of the subsequently identified CI integration gap and exact secret-scan false positives.",
+  "verified_contracts": [
+    "Eight sequential tasks, max_concurrent_runs=1, 22:00 America/Chicago schedule, free active/dev paused preserved in unchanged resources.",
+    "New bounded materialization checks one completed publication before/after reading; cooperative marker behavior does not provide a cross-table transaction or prevent arbitrary independent writers.",
+    "Supplier refresh handles pending expanded batches without a global curation version bump; already CURATED batches require explicit approved scenario reconciliation.",
+    "STARTED/null/unknown manifests prevent acceptance; normal completed ingestion receipts remain skipped.",
+    "Fallback ML labels resolve the pinned prediction lineage; absent or ambiguous receipts return no false verified label.",
+    "Calendar 30-day query includes today and preceding 29 UTC dates, and excludes future dates.",
+    "Streaming parity rejects future interval ends and checks same cohort; native simultaneous runs remain unexecuted.",
+    "Changed existing tests retain meaningful prior assertions and add the new prerequisite fixtures; no legitimate gate was suppressed."
+  ],
+  "migration_classification": {
+    "RET-MONEY-001": "Verified binary DOUBLE contract limitation. No observed cent-level business KPI error is established by 0.1+0.2; exact decimal migration requires precision/rounding/history approval.",
+    "RET-STREAM-002": "Verified conditional semantic discrepancy: actual shared retained-state SQL returns 40 for Completed(30-3)+Cancelled(15-2), while batch recognized revenue is 27. Standard producer currently emits Completed only; live affected history is unverified."
+  },
+  "supplier_recovery_evidence": "INDEPENDENT_RETAIL_SUPPLIER_RECOVERY.json",
+  "supplier_recovery_limit": "Actual notebook scenario cell executed with mocked Spark/MERGE/finish boundaries. Generated rows verified identical for same revision. Native Delta writes/publication were not executed.",
+  "tests": [
+    {
+      "name": "focused unit",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_audit_reader_publication.py tests/test_audit_validation_guards.py tests/test_retail_agent_evidence.py tests/test_realtime_parity_query.py .github/test_databricks_release_check.py -q --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_UNIT.xml",
+      "cases": 91,
+      "subtests": 123,
+      "exit_code": 0,
+      "passed": 91,
+      "failed": 0,
+      "skipped": 0,
+      "junit_entries": 214,
+      "elapsed_seconds": 0.682,
+      "log_file": "INDEPENDENT_RETAIL_UNIT.log",
+      "log_sha256": "0b62a22a7df8806727adbf016ef532a66dd27b1b2113777e96585c3d35dde8bf",
+      "junit_file": "INDEPENDENT_RETAIL_UNIT.xml",
+      "junit_sha256": "1dc0c38b2097ab3157d95cc68057ad817d25dc8b0c9406f208e38f9283764151"
+    },
+    {
+      "name": "local Spark",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_audit_spark_transformations.py -q --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_SPARK.xml",
+      "cases": 2,
+      "subtests": 0,
+      "exit_code": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "junit_entries": 2,
+      "elapsed_seconds": 11.643,
+      "log_file": "INDEPENDENT_RETAIL_SPARK.log",
+      "log_sha256": "9dcf2030e7bb18f1a735302bcf616047e34220ba4e47533268cdc90c14cbeca4",
+      "junit_file": "INDEPENDENT_RETAIL_SPARK.xml",
+      "junit_sha256": "8e05aaf35e2d9fd986be08d2ca0b2be62f4edd459efde881d016f18d2dea4f37"
+    },
+    {
+      "name": "existing retained-state and publication integrity",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_managed_realtime_state.py tests/test_curation_publication_integrity_batch2.py -q --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_RECOVERY.xml",
+      "cases": 8,
+      "subtests": 0,
+      "exit_code": 0,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "junit_entries": 8,
+      "elapsed_seconds": 0.094,
+      "log_file": "INDEPENDENT_RETAIL_RECOVERY.log",
+      "log_sha256": "1aa0e443d6a2862389f7bee3ed0eda88e529d0c587a357ebc29f39d56207d12e",
+      "junit_file": "INDEPENDENT_RETAIL_RECOVERY.xml",
+      "junit_sha256": "34c05a735eb6c3d2e5ef01f9983504a35f21139412ab87dc5037953370268666"
+    },
+    {
+      "name": "CI follow-up independent regression",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_audit_ci_contract.py tests/test_audit_spark_transformations.py .github/test_workflow_access.py .github/test_databricks_release_summary.py -q --basetemp=/workspace/scratch/643f3d67d927/retail-independent-ci --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_CI.xml",
+      "exit_code": 0,
+      "cases": 17,
+      "subtests": 4,
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "junit_entries": 21,
+      "elapsed_seconds": 13.269,
+      "log_file": "INDEPENDENT_RETAIL_CI.log",
+      "log_sha256": "3954a73ea76f0cd487b7e60ae91cb3b8b12264bf80f253a97c7d6f2438ddf0d8",
+      "junit_file": "INDEPENDENT_RETAIL_CI.xml",
+      "junit_sha256": "0b44cbfb4494001ae9fee3e1e734dc6de2546170346503e5af081384d1bd053f"
+    }
+  ],
+  "test_execution_total": 118,
+  "subtest_total": 127,
+  "test_failures": 0,
+  "test_skips": 0,
+  "additional_programs": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/independent_retail_supplier_recovery.py",
+      "exit_code": 0,
+      "classification": "mocked actual-notebook control-flow proof",
+      "initial_harness_error": "Inline AST selector chose isolation guard and raised NameError for missing mock binding; corrected selector, no repository defect inferred."
+    }
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "pyspark": "3.5.8",
+    "java": "OpenJDK 21.0.13.1 (Debian, verified java -version)",
+    "native_databricks": false
+  },
+  "ci_followup": [
+    {
+      "issue": "Recorded source digests trigger generic-api-key scan on audit commit history",
+      "status": "RESOLVED_LOCAL_SCAN_PASS",
+      "evidence": "Both alerted values independently equal SHA256 of .github/test_workflow_access.py and tests/test_daily_business_key_reconciliation.py; no secret values exposed.",
+      "resolution": "Reformatted the same 89 Git-bound digest records into separate path/sha256 fields. Four exact historical commit:file:rule:line fingerprints identify verified public source digests. No rule/path exemption or history rewrite. Independent verification recomputed all four hashes from the reported historical commits; primary scan evidence reports zero HEAD/all-ref/current findings and an expected synthetic-canary detection outside exemptions."
+    },
+    {
+      "issue": "New Spark tests can silently skip in unchanged CI because PySpark is absent and import guard omits it",
+      "status": "CORRECTED_LOCAL_REGRESSION_PASS",
+      "evidence": "test_audit_spark_transformations.py importorskip; static-checks.yml installs pytest/PyYAML only. Need mandatory PySpark guard and supported pinned Java setup.",
+      "resolution": "CI installs PySpark3.5.8, selects Temurin17 using exact setup-java commit, checks mandatory import, and binds local Spark to loopback. Test module now uses required import. Simulated absent PySpark raises ModuleNotFoundError. Deploy job/permissions/triggers parse identically to pre-follow-up workflow."
+    }
+  ],
+  "native_verification": "BLOCKED: disabled Databricks connector/no workspace credentials. No native execution, table mutation, resource deployment or checkpoint operation performed.",
+  "initial_report_claim_review": [
+    {
+      "path": "FULL_REPOSITORY_AUDIT.md",
+      "sha256": "c52ab538ef2ad586b4992d768bbcc76033d0263bf436799fe599b628dcf9f053",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "REMEDIATION_REPORT.md",
+      "sha256": "6dd38f77ff195ba3c786fbe7a5752b4149d22e71c25a05ec1095f56e901c20a5",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "DEPLOYMENT_SAFETY_CHECKLIST.md",
+      "sha256": "bc5ac1110d1babba0499cad1b19f5bf88595274e4fc10a4a430adc951faa6c33",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    },
+    {
+      "path": "ROLLBACK_PLAN.md",
+      "sha256": "77af33b47ab038467f4c37d2af1caf43ed0ed8aca8ab10a6bbb4083b3591a343",
+      "scope": "changed implementation and surrounding contracts, selected report evidence, or protected configuration"
+    }
+  ],
+  "distinct_primary_test_ids": 116,
+  "action_pin_provenance": {
+    "url": "https://github.com/actions/setup-java/commit/b6effb05e454b25005698d916606bdc6ffcbf961",
+    "independently_opened": true,
+    "commit_title": "Deprecate legacy Adopt distributions in v5 (#1186)",
+    "retrieval_ref": "turn227419888view0"
+  },
+  "ci_followup_evidence": "docs/audit/2026-12-14/ci-followup-evidence.json (primary executions reviewed, not independently rerun Gitleaks)",
+  "commit_binding": {
+    "status": "PENDING_FINAL_FOLLOWUP_COMMIT",
+    "reviewed_sha256_bindings": 34,
+    "instructions": "Bind the reviewed file hashes to the final follow-up commit before claiming immutable final-source provenance. Root report hashes belong to initial report review, not later additions."
+  },
+  "remote_ci": "Initial PR CI failed on two documented source-hash false positives. Refreshed CI not observed by this reviewer; root must record final run/result independently."
+}

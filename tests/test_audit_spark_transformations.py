@@ -1,4 +1,4 @@
-"""Optional local Spark execution; this does not certify native Databricks/Delta."""
+"""Required local Spark execution; this does not certify native Databricks/Delta."""
 
 import ast
 from pathlib import Path
@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("pyspark", reason="Optional generated-data Spark tests require PySpark")
 from pyspark.sql import SparkSession
 
 NOTEBOOKS = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"

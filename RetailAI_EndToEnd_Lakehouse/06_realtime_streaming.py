@@ -15,6 +15,8 @@
 # MAGIC 5. Records streaming health metrics.
 # MAGIC 
 # MAGIC The job uses a stable UTC date for its landing file. Interactive runs may provide a batch ID to replay that file, or omit it to simulate new orders. The separate Lakeflow pipeline can be run on demand.
+# MAGIC
+# MAGIC **Versioned migration boundary:** this active notebook retains the v1 monetary/status contract and its checkpoint. The shared v2 candidate uses retained Bronze history, exact Decimal USD amounts and explicit non-Cancelled pre-refund measures. Run the separate read-only `retail_stream_reconciliation.prepare_stream_candidate` plan and obtain native preparation/cutover approval as described in `docs/RETAIL_REALTIME_PARITY.md`; this notebook does not switch readers or repair historical sinks automatically.
 
 # COMMAND ----------
 

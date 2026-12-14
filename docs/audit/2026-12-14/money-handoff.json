@@ -1,0 +1,157 @@
+{
+  "baseline_before_changes": "428f1987873147eaeb7316af1f2bd6c53cd34384",
+  "working_tree_uncommitted": true,
+  "source_review": "New modules/tests/documents reviewed in full; existing files reviewed for changed hunks and affected dependency paths. Prior whole-repository review applies separately; independent/root review is separate.",
+  "files": {
+    "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py": {
+      "sha256": "bf418e86f15594e31c0b9b443ea11416b39236662f4a71ffa8c3b1659f669d5e",
+      "lines": 118
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py": {
+      "sha256": "dd8d80157cf0be2a2285c913ed536216857448ca8780fb7c0801c7eb977888a2",
+      "lines": 408
+    },
+    "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py": {
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc",
+      "lines": 556
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py": {
+      "sha256": "02a022e4e7b20794e79574cb9ce3967c30726f7d60ee9f2dc974a1a32f4c8035",
+      "lines": 286
+    },
+    "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py": {
+      "sha256": "2c34ec4ef9824193eaaa43bffd4d1ed04e775481fc0fc55a7f9839a2cbeecc79",
+      "lines": 495
+    },
+    "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py": {
+      "sha256": "de6d6278b24bfb281c76305aec3114ef0a3a80c3560dd30a089215a41402e1bc",
+      "lines": 314
+    },
+    "extensions/app/app.py": {
+      "sha256": "bdfa6b596d1b8bbebe7bfa3b8f52ed499a9604632c6278d639c907f6f2f5697e",
+      "lines": 740
+    },
+    "tests/test_monetary_contract.py": {
+      "sha256": "eef6c811c98bd8ed934d92935f1e6c273efda75e6640487befc75467eb4d8598",
+      "lines": 154
+    },
+    "tests/test_money_migration_spark.py": {
+      "sha256": "99e456c606eb6c98cfb3b94d726718d5c46e4e0e4cfd4ee855bf056fa9bbdc17",
+      "lines": 168
+    },
+    "tests/test_app_rendering.py": {
+      "sha256": "a5a196ccbddffb307fbf7d372685470aba7483f83e5bc2699c200c7a6ef06bc5",
+      "lines": 398
+    },
+    "docs/MONETARY_MIGRATION.md": {
+      "sha256": "345e9351dd4075549e1d8d0f545f504bae3177b1aae8ad21542b87a5a980d227",
+      "lines": 105
+    },
+    "docs/DATA_DICTIONARY.md": {
+      "sha256": "af1d749efb6328893c804fad2b487703987c97fa9d35ae35f4b34cba45f46872",
+      "lines": 62
+    },
+    "README.md": {
+      "sha256": "d48d27a99649de04c151edc8693e5b64d31b253b6e4ae7882c8d33f2ac360044",
+      "lines": 31
+    },
+    "extensions/app/README.md": {
+      "sha256": "cb178f6e38944b4fb465bbb706baa0ea6f5332bb6a93c26a3ba75c9352c14b7f",
+      "lines": 48
+    }
+  },
+  "validation": [
+    {
+      "command": "python -m unittest discover -s tests -p test_monetary_contract.py -v",
+      "environment": "audit-venv Python3.12.16",
+      "exit_code": 0,
+      "passed": 6,
+      "phase": "first contract draft"
+    },
+    {
+      "command": "python -m pytest -q tests/test_monetary_contract.py tests/test_retail_agent_evidence.py tests/test_app_rendering.py",
+      "exit_code": 1,
+      "passed": 45,
+      "failed": 1,
+      "subtests_passed": 24,
+      "phase": "historical development failure",
+      "cause": "Existing JS test extracted displayValue without its new displayMoney dependency. Null/currency behavior was then preserved and test extraction corrected; original assertions retained."
+    },
+    {
+      "command": "python -m pytest -q tests/test_monetary_contract.py tests/test_retail_agent_evidence.py tests/test_app_rendering.py",
+      "exit_code": 0,
+      "passed": 46,
+      "failed": 0,
+      "subtests_passed": 24,
+      "phase": "corrected reader draft"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 python -m pytest -q tests/test_money_migration_spark.py --junitxml=docs/audit/2026-12-14/money-spark-development.xml",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "seconds": 69.56,
+      "evidence": "money-spark-development.xml",
+      "phase": "first generated Spark draft"
+    },
+    {
+      "command": "python -m pytest -q tests/test_monetary_contract.py tests/test_retail_agent_evidence.py tests/test_app_rendering.py --junitxml=docs/audit/2026-12-14/money-reader-unit.xml",
+      "exit_code": 0,
+      "passed": 49,
+      "subtests_passed": 24,
+      "failed": 0,
+      "seconds": 1.16,
+      "phase": "added preparation guards and empty reader",
+      "evidence": "money-reader-unit.xml"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 python -m pytest -q tests/test_money_migration_spark.py --junitxml=docs/audit/2026-12-14/money-spark-targeted.xml",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "seconds": 45.8,
+      "phase": "added all-cancel and aggregate capacity",
+      "evidence": "money-spark-targeted.xml"
+    },
+    {
+      "command": "python -m pytest -q tests/test_app_rendering.py tests/test_monetary_contract.py tests/test_retail_agent_evidence.py --junitxml=docs/audit/2026-12-14/money-reader-http-unit.xml",
+      "exit_code": 0,
+      "passed": 50,
+      "failed": 0,
+      "subtests_passed": 24,
+      "seconds": 1.2,
+      "phase": "HTTP/payload/network response regression",
+      "evidence": "money-reader-http-unit.xml"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 python -m pytest -q tests/test_money_migration_spark.py::test_full_accepted_price_cost_range_preserves_derived_margin --junitxml=docs/audit/2026-12-14/money-margin-targeted.xml",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "phase": "full accepted cost/price range and enlarged percentage result",
+      "evidence": "money-margin-targeted.xml"
+    }
+  ],
+  "final_suite": "PENDING coordinated full Retail validation",
+  "native": "NOT EXECUTED; no workspace credentials/approval for isolated materialization; no live changes",
+  "inventory": {
+    "source_money_fields": 10,
+    "silver_money_fields": 14,
+    "gold_money_fields": 18,
+    "candidate_frames": 18
+  },
+  "changed_notebook_cells": {
+    "02_silver_gold_pipeline.py": [
+      2,
+      3
+    ],
+    "AGENT_CHAT.py": [
+      2
+    ],
+    "RESULTS_DASHBOARD.py": [
+      4
+    ]
+  },
+  "note": "Module hashes describe current handoff tree; historical development commands are not certification of later edits. Final full-suite receipt must bind immutable final source.",
+  "cell_count_convention": "1 + COMMAND separators preceding added lines, including initial source block"
+}

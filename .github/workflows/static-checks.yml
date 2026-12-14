@@ -33,13 +33,17 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Verify release and schedule guards
         run: |
           python .github/test_databricks_release_check.py
           python .github/test_databricks_schedule_status.py
           python .github/test_databricks_cli_installer.py
       - name: Install test-only dependencies
-        run: python -m pip install pytest==9.0.3 PyYAML==6.0.3
+        run: python -m pip install pytest==9.0.3 PyYAML==6.0.3 "pyspark==3.5.8"
       - name: Verify workflow permissions and credential isolation
         run: |
           python .github/test_workflow_access.py
@@ -58,8 +62,10 @@ jobs:
             --require-hashes -r .github/delta_acceptance_requirements.txt
           "$acceptance_dir/bin/python" .github/test_delta_release_acceptance.py
       - name: Guard — required test dependencies must import (no silent skips)
-        run: python -c "import pytest, yaml; print('test dependencies importable')"
+        run: python -c "import pytest, yaml, pyspark; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
+        env:
+          SPARK_LOCAL_IP: 127.0.0.1
         run: python -m pytest -q
 
   deploy-databricks:

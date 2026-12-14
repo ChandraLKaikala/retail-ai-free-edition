@@ -2,9 +2,11 @@
 
 This source is for the existing [Retail AI Platform](https://retail-ai-platform-7474657016054534.aws.databricksapps.com) app. It uses its service principal and predefined read-only queries over the Retail tables. Grant the principal use of the selected warehouse and read access to the Retail tables it queries. Set `DATABRICKS_WAREHOUSE_ID` if the principal can see multiple SQL warehouses. With one visible warehouse, the app selects it automatically. `RETAIL_CATALOG` defaults to `workspace`.
 
-The metrics cards format numeric warehouse results as readable values, including decimal amounts returned as strings. The Data publication card requires `SELECT` on `workspace.retail_monitoring.curation_publication` for the existing app service principal. Resolve the principal from the app resource. For another catalog, use its matching `retail_monitoring.curation_publication` table. The existing schema, catalog, and warehouse usage grants apply.
+The metrics cards format numeric warehouse results as readable values. Currency strings use exact integer-cent formatting, including amounts above JavaScript's safe integer range; no currency calculation passes through `Number`. This does not recover precision already lost in legacy DOUBLE storage. The Data publication card requires `SELECT` on `workspace.retail_monitoring.curation_publication` for the existing app service principal. Resolve the principal from the app resource. For another catalog, use its matching `retail_monitoring.curation_publication` table. The existing schema, catalog, and warehouse usage grants apply.
 
 ## Deploy and verify
+
+Deployment and App compute starts require separate operator approval. First verify the existing bound `free` deployment, App identity/resource bindings and the exact source/plan. These instructions do not authorize creating another App, changing sharing or deploying unbound resources.
 
 The deployment job in [GitHub Actions](../../docs/DATABRICKS_CI_CD.md) syncs target `free`. It deploys a snapshot to the existing app only when manually dispatched on `main` with `deploy_app=true`. For a manual deployment, sync target `free`, read `workspace.file_path` from `databricks bundle summary -t free -o json`, and deploy the `extensions/app` subdirectory there to `retail-ai-platform`. Start app compute if it is stopped. Free Edition app compute automatically stops after its allotted runtime.
 
@@ -12,13 +14,15 @@ Open the app and verify that its authenticated `/api/metrics` response includes 
 
 ## Metrics request performance
 
-The app issues its predefined dashboard queries with at most three workers per request. In two live requests per version, elapsed time changed from 3.77–8.83 seconds to 1.38–1.62 seconds with identical metric responses. Treat these as observed timings in this workspace. The warehouse state and concurrent workloads can change response times.
+The app issues its predefined dashboard queries with at most three workers per request. Historical project notes reported two live requests per version, with elapsed time changing from 3.77–8.83 seconds to 1.38–1.62 seconds and identical metric responses. Those retained observations were not reverified in the December14 audit or the candidate migration work; they are not current performance acceptance. Warehouse state and concurrent workloads can change response times.
 
 Dashboard and chat values are rendered as text nodes. Data returned by the warehouse, chat responses, and user messages cannot supply HTML markup to the page.
 
 The chat uses a labeled input, native keyboard submission, a visible focus indicator, and a conversation log that announces new messages. Long answers wrap in narrow layouts.
 
 The chat endpoint accepts a JSON object with a text `message` of at most 2,000 characters and rejects malformed requests.
+
+The frontend checks the HTTP response and requires a nonblank text answer. HTTP failures, malformed JSON, invalid answer payloads and network failures display a safe availability message and re-enable submission. A second click while a request is pending and an empty input do not send another request. Executed-JavaScript tests cover these cases with HTTP/DOM doubles; they do not establish live authentication or browser compatibility.
 
 Requests are limited to 16 KiB, with up to three warehouse queries per app process and a five-second wait for a query slot. Responses carry no-store and browser security headers. Missing metric rows and entirely null aggregates are reported as unavailable.
 
