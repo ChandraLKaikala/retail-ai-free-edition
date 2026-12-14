@@ -1,0 +1,11 @@
+{
+  "source_module": "retail_stream_reconciliation.py",
+  "previous_module_sha256": "1808a14bdd18db42bbe855c2f26dfc26c4a5494bdfdc0acdcc2c44668a8b8eb3",
+  "current_module_sha256": "3d07797cc275b144c153e8997c85075eff9008a140159889a441b9e89934a1f4",
+  "source_pins_unchanged": true,
+  "current_contract_accepted": true,
+  "previous_contract_denied": true,
+  "probes": 2,
+  "execution": "Actual pure _same_contract/_validate_receipt functions with generated source pins; no Spark/Delta/workspace calls",
+  "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/check_retail_stream_digest_refresh.py"
+}

@@ -1,6 +1,10 @@
 # Retail AI rollback plan — December 14, 2026
 
-**Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
+**Current issue-reconciliation source:** `0b98050a86de137522fd426c0621cd384c5082c7` on `audit/2026-12-14-retail-evidence-reconciliation`, based on verified main `b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef`. Tested local source `624e630d2bbb2ecf64b26dd54ad25eece42080da` has the identical complete Git tree. [Exact commands, source digests and preserved failures](docs/audit/2026-12-14/issue-reconciliation-validation.json) bind the current correction phases. [All 60 current Retail requirements](docs/audit/2026-12-14/issue-requirements.json), [all 153 overlapping historical annex identifiers](docs/audit/2026-12-14/issue-historical-annex.json) and [9 extra standalone legacy requirements](docs/audit/2026-12-14/issue-legacy-requirements.json) are individually accounted for. These inventories are separate namespaces and are not additive defect counts. Databricks access remains `DISABLED_BY_ADMIN / NOT_AVAILABLE`; no live Databricks resource was accessed or changed. Older lifecycle and continuation sections retain their historical evidence scope.
+
+**Evidence-format follow-up:** [PR201](https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/201) failed before tests because the credential scanner matched a verified source-file digest in an audit mapping. The replacement evidence uses separate path and digest fields, preserving every digest and requirement; no credential was exposed, no scanner rule or ignore entry changed, and the failed branch history remains intact. [The preserved failure and proof](docs/audit/2026-12-14/issue-reconciliation-validation.json) are separate from the required exact replacement-head CI result.
+
+**Historical lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
 
 ## Present state
 
@@ -67,3 +71,23 @@ Save `result["head"]` from each approved `apply_candidate_refresh` or `publish_c
 After separate approval, `publish_candidate_release(..., opt_in=True, approval_reference=...)` applies that rollback with a conditional update against the current head. It increases the epoch and selects the earlier immutable release; it does not overwrite/drop a table, delete newer history or change a checkpoint. The highest accepted source frontier remains recorded, so a subsequent normal refresh cannot silently regress input versions. If another writer wins or any verification fails, the old operation cannot take over a newer head. Keep all partial candidates and evidence.
 
 For optional App or dashboard/Genie cutover, retain and restore the exact original environment/source/artifact only under live-change approval. Unsetting the App candidate variable returns to its original code path, but confirm legacy publication/permissions first. Do not claim current live rollback is unnecessary: no audit-agent deployment occurred, while owner actions and native state require independent readback. See [lifecycle examples](docs/CANDIDATE_RELEASE_LIFECYCLE.md#executable-rollback).
+
+## Issue-reconciliation rollback boundaries
+
+`RET-AUDIT-MONEY-002`: keep the shared exact-ratio helper and all candidate batch/stream/App callers together when reviewing a source rollback. Reverting only the helper breaks imports; reverting all callers reintroduces the reproduced one-cent error. Do not overwrite a stored generation or relabel old receipts. If a separately approved native candidate is later published, preserve its source pins, content and head receipt; use the existing fenced retained-generation rollback only after validating the target and obtaining consumer-change approval. Neither active legacy financial tables nor their checkpoints changed in this pass.
+
+`RET-CI-002`: revert the guard, its tests and affected CI guide together only through a reviewed new commit if necessary. This removes environment-spec verification and must be treated as a loss of release protection. It does not require any job recreation, table restoration or checkpoint operation. Keep the rejection evidence and compare actual resource specs before another approved deployment.
+
+The changed module hashes require fresh complete historical receipts even when raw Delta versions are unchanged. Existing immutable releases remain readable historical evidence, and failed/rejected candidates must never be promoted merely to simplify rollback. Native cutover/rollback was not executed.
+
+## Current UTC and helper rollback boundaries
+
+Revert timestamp reader/writer changes together through a reviewed new Git commit if an implementation regression is demonstrated. Preserve the aware-UTC boundary within each corresponding writer/reader pair until an alternative is verified. A code revert does not justify bulk shifting any stored timestamps, resetting a checkpoint, replaying unrestricted inputs or replacing historical candidate evidence. Determine the actual prior runtime/source interval before proposing an approved metadata repair.
+
+For the monetary correction, revert the shared helper and candidate/App callers together only if required; retain old and new immutable release manifests. Reader rollback must select a previously verified retained release using the existing fenced rollback procedure and preserve the high-water source frontier. Neither reverting code nor changing an optional reader constitutes permission to rewrite original financial tables.
+
+Release-environment and malformed-schedule guards are source-only helpers. An intentional guard exception requires reviewed evidence and normal approval; rollback must not silently certify a changed environment or mislabel an unknown schedule as successful. No schedule/resource/binding, permission or data rollback was performed in this audit.
+
+## Audit artifact recovery
+
+The evidence-format correction changes audit records only. No data, checkpoint, job, model, application or consumer rollback is required. Preserve the failed PR201 and its original artifacts as historical evidence; restore evidence through a new reviewed commit if needed, using separate path/digest fields so the original scanner trigger is not reintroduced. Do not force-push, rewrite old history or weaken the secret scanner.

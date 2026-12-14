@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="3" time="9.650" timestamp="2026-12-14T16:12:11.715086-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[UTC]" time="8.357" /><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[America/Chicago]" time="0.334"><failure message="assert 21660.0 == 60.0">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f897df0a900&gt;
+driver_zone = 'America/Chicago'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            # Execute the actual stats aggregate on an engine-created event. A
+            # naive Python event fixture could shift together with the bad clock.
+            classified = spark.sql("""SELECT 'e1' event_id, TIMESTAMP('2026-12-14 00:00:00') event_time,
+                CAST(NULL AS STRING) _rejection_reason, CAST(NULL AS STRING) _corrupt_record,
+                'generated.json' _landing_file""")
+            values = production_assignments("06_realtime_streaming.py", {"started_at", "finished_at", "lag", "counters", "stats"},
+                                            function="process_microbatch", scope={"classified": classified, "F": F})
+&gt;           assert values["lag"] == 60.0
+E           assert 21660.0 == 60.0
+
+tests/test_utc_spark_boundaries.py:124: AssertionError</failure></testcase><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[Asia/Kolkata]" time="0.632"><failure message="assert 0.0 == 60.0">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f897df0a900&gt;
+driver_zone = 'Asia/Kolkata'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            # Execute the actual stats aggregate on an engine-created event. A
+            # naive Python event fixture could shift together with the bad clock.
+            classified = spark.sql("""SELECT 'e1' event_id, TIMESTAMP('2026-12-14 00:00:00') event_time,
+                CAST(NULL AS STRING) _rejection_reason, CAST(NULL AS STRING) _corrupt_record,
+                'generated.json' _landing_file""")
+            values = production_assignments("06_realtime_streaming.py", {"started_at", "finished_at", "lag", "counters", "stats"},
+                                            function="process_microbatch", scope={"classified": classified, "F": F})
+&gt;           assert values["lag"] == 60.0
+E           assert 0.0 == 60.0
+
+tests/test_utc_spark_boundaries.py:124: AssertionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,534 @@
+{
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "recorded_at_utc": "2026-12-14T22:30:11.780354+00:00",
+  "source": {
+    "repository": "Careflow360",
+    "path": "docs/remediation-ledger.tsv",
+    "sha256": "3666c0888f21d2300dfa6f90150207bdfc44e6c4eb4d1c26b9dea74d0f0b2d4f"
+  },
+  "scope": "All 9 extra Retail-owned legacy IDs outside current R60; do not add overlapping legacy/current/annex inventories as unique defect counts. Historical severity/runtime labels remain historical.",
+  "counts": {
+    "rows": 9,
+    "implemented_native_required": 9,
+    "new_confirmed_defects": 0
+  },
+  "source_test_digests": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "sha256": "9de2287b50c9cc13a60889514217c31833a97b3613150fdf436b9de0502da0cd"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "sha256": "032e46de16dfd914adf8c95f3b4728aa60e25cc7f000a18fe9ca3078b4866229"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1"
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355"
+    },
+    {
+      "path": "tests/test_contract.py",
+      "sha256": "686f3e78bef942242d12f73c9cd730cb72fedbe3f45a996df2875e074dbbfc52"
+    },
+    {
+      "path": "tests/test_daily_business_key_reconciliation.py",
+      "sha256": "59151ab6bc63f2a2e0a9190c8bceef6e85df9808426ee45630b7924719c79de6"
+    },
+    {
+      "path": "tests/test_daily_receipt_integrity.py",
+      "sha256": "c32fb6f3776be4deb452a952db3b98de64d8e9f8c43d22fae9bf0668cb05d1e6"
+    },
+    {
+      "path": "tests/test_ml_curation_marker.py",
+      "sha256": "2e975a7c6fc88809f47377b0cb994ea1eac739f8b47cd694c196ae44fcdea97c"
+    },
+    {
+      "path": "tests/test_quality_diagnostic_privacy.py",
+      "sha256": "75fa5d206f7ee83c64abc890d48f3cdc89aa65376c2cfccd83b4b7ac97160dec"
+    },
+    {
+      "path": "tests/test_scoring_input_receipt.py",
+      "sha256": "7072f710790d197a8558297fa1f42cc26d5a572d569446f15faf47d7f985e281"
+    },
+    {
+      "path": "tests/test_weekly_selection_recovery.py",
+      "sha256": "689dfc24101141641bd4bf8604f89693e3a359338c1120e57ced4566da5a2df6"
+    }
+  ],
+  "rows": [
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-AMBIGUOUS-WEEKLY-RECEIPT",
+      "required_correction": "Reject duplicate top-level and nested receipt keys and use only the existing verified fallback.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Strict object_pairs_hook rejects duplicate keys at every JSON depth; malformed current receipts use only a verified eligible prior release.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            409,
+            427
+          ],
+          "guard_region_sha256": "ae32815796d56f4feb93d18b843b074ef1701ab6ad4e28e31842e06724a434fb",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_weekly_selection_recovery.py",
+          "lines": [
+            38,
+            43
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-AMBIGUOUS-WEEKLY-RECEIPT",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Reject duplicate top-level and nested receipt keys and use only the existing verified fallback.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+        "lines_at_revision": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py:387 @ de3a4cd72e879e779b6ef5170f2c206b2e7e5d6a",
+        "root_cause": "Standard JSON parsing accepted duplicate keys from a weekly release receipt using last-value-wins semantics.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "175 local tests passed. Two behavioral cases failed on main before the fix.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48998015464 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/167 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "The merged revision has no managed runtime result recorded.",
+        "remaining_blocker": "Verify the merged receipt fallback within the managed model release path after adoption.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/167",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-APP-PUBLICATION-SHAPE",
+      "required_correction": "Reject malformed curation receipts before serving or caching curated metrics and answers.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Current App validates nonblank string identity/version, matching candidate version and parseable complete timestamp before curated serving/cache admission.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            249,
+            265
+          ],
+          "guard_region_sha256": "7cb00ce2f1c39d8255ec1a55cce5a4db4af5c2b57e6f2985b38e9fe3d09a80b1",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            19,
+            260
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-APP-PUBLICATION-SHAPE",
+        "repository": "retail-ai-free-edition",
+        "severity": "P1",
+        "required_correction": "Reject malformed curation receipts before serving or caching curated metrics and answers.",
+        "file_path": "extensions/app/app.py",
+        "lines_at_revision": "published_generation around L195 at de3a4cd",
+        "root_cause": "Truthy string or numeric receipt values could be accepted as committed identity, version and timestamp.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "The endpoint fixture fails on main for malformed committed evidence. After correction 173 project tests pass, with seven invalid receipt cases and valid native timestamp forms.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49003066309/job/150724162851 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/181 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "Read-only SQL 01f1f650-2cac-1f7c-9853-705698ed23e6 confirmed the existing marker has a valid native timestamp. New App code is not deployed.",
+        "remaining_blocker": "Optional App adoption and authorized viewer smoke remain pending.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/181",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, review exact deployed App source/bindings and perform separately approved authorized-viewer transport/publication smoke.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-APP-SQL-RESULT-BOUNDS",
+      "required_correction": "Apply limits before transfer and reject incomplete chunks before displaying or caching metrics.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Warehouse API row/byte limits precede transport; incomplete/truncated/paginated/mismatched row counts or schema fail before caching or rendering.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            89,
+            133
+          ],
+          "guard_region_sha256": "356a73e92cd9df20fab7633173e9b59aee0d2fd370f83c496729bf7d9b09e94c",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            19,
+            260
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-APP-SQL-RESULT-BOUNDS",
+        "repository": "retail-ai-free-edition",
+        "severity": "P1",
+        "required_correction": "Apply limits before transfer and reject incomplete chunks before displaying or caching metrics.",
+        "file_path": "extensions/app/app.py",
+        "lines_at_revision": "extensions/app/app.py:53 @ de3a4cd72e879e779b6ef5170f2c206b2e7e5d6a",
+        "root_cause": "Warehouse API calls omitted result limits, and pagination represented only by the alternate link or inconsistent metadata could be accepted.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "173 local project tests passed. Regression reproduced missing API-level limit before the fix.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48997745473 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/165 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "The merged revision has no managed runtime result recorded.",
+        "remaining_blocker": "Optional App adoption and authorized viewer smoke remain pending.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/165",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, review exact deployed App source/bindings and perform separately approved authorized-viewer transport/publication smoke.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-BRONZE-BOOTSTRAP-REPLAY-BOUNDARY",
+      "required_correction": "Fence historical Bronze initialization/recovery on a unique compatible receipt and absence of later ingestion.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Historical adoption/restart requires a unique compatible receipt; later daily/expanded/certified history blocks bootstrap overwrite authorization.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            452,
+            482
+          ],
+          "guard_region_sha256": "b0aeaf1e147805e4807880dc880fd93b102a9b2054649866759aed6b4085fdaa",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_daily_receipt_integrity.py",
+          "lines": [
+            42,
+            100
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-BRONZE-BOOTSTRAP-REPLAY-BOUNDARY",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Fence historical Bronze initialization/recovery on a unique compatible receipt and absence of later ingestion.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+        "lines_at_revision": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py:451\u2013485 @ de3a4cd",
+        "root_cause": "The historical snapshot was selected with first() and any STARTED row authorized overwriting the baseline tables. Duplicate or inconsistent receipts could permit a rebuild even when later batches had already run.",
+        "dependencies": "R02, R08",
+        "implementation_status": "MERGED",
+        "regression_test_status": "Actual notebook-cell execution fails on ambiguous receipts before fix and now rejects duplicate, unknown or mismatched state. It preserves clean incomplete recovery and completed adoption. Full local suite 174 passed. Latest full local suite 174 passed at bc50c95597cd3ae1231f16a8fee690e0736d193c after moving the recovery note to a dedicated runbook.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49002394708 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/179 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "Read-only statement 01f1f64f-0913-1626-a10c-e31653535bb9 verified exactly one existing CURATED adoption receipt dated 2026-09-21 with complete timestamps and expected_rows=0. No bootstrap was run in the workspace.",
+        "remaining_blocker": "Verify the exact deployed job. Validate bootstrap replay via bounded isolated evidence rather than resetting existing inputs.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/179",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-CUSTOMER-DATE-CAST",
+      "required_correction": "Specify the DATE target type in the Silver customer registration cast.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Both customer registration date and birth date casts explicitly name DATE; current projection retains the corrected syntax.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            191,
+            191
+          ],
+          "guard_region_sha256": "92355a54f563a682d5e401feadd2e312cd2b0e5d7d847bb57f6a827e92a240f3",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1616,
+            1641
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-CUSTOMER-DATE-CAST",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Specify the DATE target type in the Silver customer registration cast.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+        "lines_at_revision": "165 @ de3a4cd",
+        "root_cause": "TRY_CAST was called without a target type. In Databricks the expression resolved as a nonexistent routine.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "Before correction Databricks SQL returned UNRESOLVED_ROUTINE. After the fix all 174 project tests pass.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48958231745 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/164 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "Isolated native SELECT 01f1f60e-e9d0-1089-a8e2-c33ef315d880 ran the corrected projection and returned the expected valid and null dates.",
+        "remaining_blocker": "Guarded deployment and exact deployed revision verification remain pending.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/164",
+        "prior_tracker_claims": "Newly reproduced in the current Free Edition workspace."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-DAILY-BRONZE-EXACT-KEYS",
+      "required_correction": "Require exact daily Bronze key ranges, dates, and item/payment links before advancing a receipt.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Actual daily SQL verifies counts, distinct deterministic key ranges, exact business dates and linked item/payment keys before advancing the receipt.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            758,
+            782
+          ],
+          "guard_region_sha256": "996584a54fef5f6516e2a8f3de0beb4840e90fa3c7ebc7294375e62b8b1c3e54",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_daily_business_key_reconciliation.py",
+          "lines": [
+            9,
+            61
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-DAILY-BRONZE-EXACT-KEYS",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Require exact daily Bronze key ranges, dates, and item/payment links before advancing a receipt.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+        "lines_at_revision": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py:728\u2013741 @ de3a4cd (historical anchor)",
+        "root_cause": "The daily stage validated only raw row totals and could certify substituted or duplicate keys, dates and item/payment links even when all three totals were correct.",
+        "dependencies": "R02, R08",
+        "implementation_status": "MERGED",
+        "regression_test_status": "Actual daily SQL predicate fixture covers duplicate and wrong same-count keys, wrong dates and mismatched links. The old query only returned one count per table and failed the test. The updated isolated branch passes all 174 local project tests.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49002664966 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/180 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "Read-only Databricks statement 01f1f64f-9f79-1dc9-b1b4-d3db5b9e4dab exercised the exact corrected SQL for the existing Dec 12 daily batch and returned 30 rows, 30 distinct keys, zero invalids for each of the three tables. No write was executed.",
+        "remaining_blocker": "Managed execution of the merged notebook remains pending.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/180",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-DQ-METADATA-BOUND",
+      "required_correction": "Bound the enabled quality-rule metadata before collecting and reject oversized manifests.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Enabled rule metadata is limited to allowlist size plus one before collect; oversized or ambiguous manifests cannot proceed into business queries.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            66,
+            75
+          ],
+          "guard_region_sha256": "206ec33cbcbc9fbbbdff553c45faa9552616e86eea1179dc96bca47e3e7d3d12",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_quality_diagnostic_privacy.py",
+          "lines": [
+            63,
+            98
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-DQ-METADATA-BOUND",
+        "repository": "retail-ai-free-edition",
+        "severity": "P1",
+        "required_correction": "Bound the enabled quality-rule metadata before collecting and reject oversized manifests.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+        "lines_at_revision": "66\u201375 @ de3a4cd",
+        "root_cause": "Enabled rule rows were collected before the notebook established the maximum possible valid allowlist size.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "Notebook regression fails before correction; all 174 Retail project tests pass after it.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48957101256 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/163 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "",
+        "remaining_blocker": "Databricks adoption and managed quality verification remain pending.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/163",
+        "prior_tracker_claims": "Newly reproduced on the December 12 exact main."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-INVALID-SCORING-OUTPUT",
+      "required_correction": "Reject positive and negative infinity and null or inconsistent flags before the existing canonical score publication.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "Staged publication rejects infinite/NaN/null anomaly scores and classifier flags inconsistent with probability/sign thresholds before canonical scoring publication.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            541,
+            564
+          ],
+          "guard_region_sha256": "9c183c02872c6ce55a30b0aae78c6ac61d8c5b13548b4870861721cfbb9b31bb",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_scoring_input_receipt.py",
+          "lines": [
+            56,
+            79
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-INVALID-SCORING-OUTPUT",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Reject positive and negative infinity and null or inconsistent flags before the existing canonical score publication.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+        "lines_at_revision": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py:487 @ de3a4cd72e879e779b6ef5170f2c206b2e7e5d6a",
+        "root_cause": "The staged publication check accepted infinite anomaly scores and invalid classifier flags.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "187 local tests passed. Eight of the 14 new boundary cases failed on main before the fix.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48997890079 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/166 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "The merged revision has no managed runtime result recorded.",
+        "remaining_blocker": "Verify exact managed score publication guards after deployment.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/166",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    },
+    {
+      "namespace": "legacy_261",
+      "id": "RETAIL-ML-CURATION-IDENTITY",
+      "required_correction": "Require the existing validated committed curation marker before training, inference and score publication.",
+      "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+      "assessment": "The model notebook uses the shared validated single curation marker and requires PUBLISHED; identities are pinned and checked again through the managed score lifecycle.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            64,
+            68
+          ],
+          "guard_region_sha256": "c8971ed6cf2953304dc474138155c43dec15ff1c11379aeb351fae1dff156a7a",
+          "guard_region_unchanged_from_exact_main": true
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+          "lines": [
+            25,
+            48
+          ],
+          "guard_region_sha256": "b017233dfbb53f6b731f114a5291c9aee6d48a8350ad85bbbb65cf34819c4641",
+          "guard_region_unchanged_from_exact_main": true
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_ml_curation_marker.py",
+          "lines": [
+            46,
+            48
+          ]
+        }
+      ],
+      "historical_provenance": {
+        "task_id": "RETAIL-ML-CURATION-IDENTITY",
+        "repository": "retail-ai-free-edition",
+        "severity": "P0",
+        "required_correction": "Require the existing validated committed curation marker before training, inference and score publication.",
+        "file_path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+        "lines_at_revision": "published_input near lines 57\u201364 at de3a4cd",
+        "root_cause": "The notebook picked its first curation marker and accepted duplicates and incomplete or mismatched revisions.",
+        "dependencies": "",
+        "implementation_status": "MERGED",
+        "regression_test_status": "Five behavioral cases reproduced the gap on main. All 181 local tests pass on the corrective branch.",
+        "github_actions_status": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49000902894/job/150717184550 | Exact post-merge main: https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49004336335",
+        "pull_request": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/178 | Protected integration: https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/182",
+        "merge_commit": "retail-ai-free-edition 509353575cb39f20b780519dcb5ade1585445da8",
+        "runtime_verification_status": "",
+        "remaining_blocker": "Run a native score task after exact deployment when quota and job cadence allow.",
+        "source_location": "https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/178",
+        "prior_tracker_claims": "Independently reproduced in the latest review."
+      },
+      "current_source_verification": "Each mapped correction region is byte-identical to the exact main tree whose528-case CI run 49386266429 passed; no new defect or repeated correction is inferred. Any surrounding UTC changes are independently recorded under RET-TIME-001.",
+      "native_blocker": "Current Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; historical native statements are not current runtime acceptance.",
+      "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
+      "related_new_findings": []
+    }
+  ]
+}

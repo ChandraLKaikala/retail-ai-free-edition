@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="9" time="13.058" timestamp="2026-12-14T15:51:26.383989-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_agent_metric_sql" name="test_actual_grouped_sales_sql_matches_closed_calendar_fixture[revenue_by_channel]" time="8.719" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_grouped_sales_sql_matches_closed_calendar_fixture[daily_sales_trend]" time="0.524" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[None]" time="0.617" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[empty]" time="0.253" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[duplicate]" time="0.382" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[mixed_generation]" time="0.311" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[invalid_flag]" time="0.284" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[stale]" time="0.340" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort[future]" time="1.275"><failure message="AssertionError: assert 'OK' == 'UNAVAILABLE'&#10;  &#10;  - UNAVAILABLE&#10;  + OK">spark = &lt;pyspark.sql.session.SparkSession object at 0x7feb0cfbb3b0&gt;
+change = 'future'
+
+    @pytest.mark.parametrize("change", [None, "empty", "duplicate", "mixed_generation", "invalid_flag", "stale", "future"])
+    def test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort(spark, change):
+        now = datetime.now(timezone.utc)
+        rows = [("c1", 1, "run", now), ("c2", 0, "run", now), ("c3", 0, "run", now)]
+        if change == "empty":
+            rows = []
+        elif change == "duplicate":
+            rows.append(rows[0])
+        elif change == "mixed_generation":
+            rows[0] = ("c1", 1, "other", now)
+        elif change == "invalid_flag":
+            rows[0] = ("c1", None, "run", now)
+        elif change in {"stale", "future"}:
+            offset = timedelta(hours=-49 if change == "stale" else 1)
+            rows[0] = ("c1", 1, "run", now + offset)
+        spark.createDataFrame(rows, "customer_id string, churn_predicted int, scoring_run_id string, scored_at timestamp").createTempView("pinned_churn_predictions")
+        try:
+            result = metric_tool(spark).get("predicted_churn_rate")
+            if change is None:
+                assert result == {"status": "OK", "metric": "predicted_churn_rate", "value": 33.33}
+            else:
+&gt;               assert result["status"] == "UNAVAILABLE"
+E               AssertionError: assert 'OK' == 'UNAVAILABLE'
+E                 
+E                 - UNAVAILABLE
+E                 + OK
+
+tests/test_agent_metric_sql.py:73: AssertionError</failure></testcase></testsuite></testsuites>

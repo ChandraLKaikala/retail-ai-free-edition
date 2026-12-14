@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="5" skipped="0" tests="7" time="14.459" timestamp="2026-12-14T16:09:58.132992-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_utc_spark_boundaries" name="test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[UTC]" time="8.690" /><testcase classname="tests.test_utc_spark_boundaries" name="test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[America/Chicago]" time="0.259"><failure message="assert (1797228060, ...0, 1797228060) == (1797206460, ...0, 1797206460)&#10;  &#10;  At index 0 diff: 1797228060 != 1797206460&#10;  Use -v to get more diff">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f5e36884f50&gt;
+driver_zone = 'America/Chicago'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            bronze = production_assignments("01_bronze_ingestion.py", {"_bronze_start", "NOW"})
+            quality = production_assignments("03_data_quality_checks.py", {"NOW"})
+            stream = production_assignments("06_realtime_streaming.py", {"_stream_start"})
+            clocks = [bronze["NOW"], quality["NOW"], stream["_stream_start"]]
+            expected = int(NOW.timestamp())
+            assert bronze["NOW"].date() == NOW.date()  # Still the UTC business date in every driver zone.
+            stored = spark.createDataFrame([tuple(clocks)], "bronze timestamp, quality timestamp, stream timestamp")
+&gt;           assert tuple(stored.select(*[F.unix_timestamp(name) for name in stored.columns]).first()) == (expected,) * 3
+E           assert (1797228060, ...0, 1797228060) == (1797206460, ...0, 1797206460)
+E             
+E             At index 0 diff: 1797228060 != 1797206460
+E             Use -v to get more diff
+
+tests/test_utc_spark_boundaries.py:88: AssertionError</failure></testcase><testcase classname="tests.test_utc_spark_boundaries" name="test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries[Asia/Kolkata]" time="0.210"><failure message="assert (1797186660, ...0, 1797186660) == (1797206460, ...0, 1797206460)&#10;  &#10;  At index 0 diff: 1797186660 != 1797206460&#10;  Use -v to get more diff">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f5e36884f50&gt;
+driver_zone = 'Asia/Kolkata'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            bronze = production_assignments("01_bronze_ingestion.py", {"_bronze_start", "NOW"})
+            quality = production_assignments("03_data_quality_checks.py", {"NOW"})
+            stream = production_assignments("06_realtime_streaming.py", {"_stream_start"})
+            clocks = [bronze["NOW"], quality["NOW"], stream["_stream_start"]]
+            expected = int(NOW.timestamp())
+            assert bronze["NOW"].date() == NOW.date()  # Still the UTC business date in every driver zone.
+            stored = spark.createDataFrame([tuple(clocks)], "bronze timestamp, quality timestamp, stream timestamp")
+&gt;           assert tuple(stored.select(*[F.unix_timestamp(name) for name in stored.columns]).first()) == (expected,) * 3
+E           assert (1797186660, ...0, 1797186660) == (1797206460, ...0, 1797206460)
+E             
+E             At index 0 diff: 1797186660 != 1797206460
+E             Use -v to get more diff
+
+tests/test_utc_spark_boundaries.py:88: AssertionError</failure></testcase><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[UTC]" time="0.387" /><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[America/Chicago]" time="0.045"><failure message="assert 21660.0 == 60.0">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f5e36884f50&gt;
+driver_zone = 'America/Chicago'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            # Spark returns TimestampType as a driver-local naive datetime. Use an
+            # engine-created event, not an equally shifted naive Python fixture.
+            event = spark.sql("SELECT TIMESTAMP('2026-12-14 00:00:00') event_time").first().event_time
+            values = production_assignments("06_realtime_streaming.py", {"started_at", "finished_at", "lag", "counters"},
+                                            function="process_microbatch", scope={"stats": {"latest_event": event}})
+&gt;           assert values["lag"] == 60.0
+E           assert 21660.0 == 60.0
+
+tests/test_utc_spark_boundaries.py:122: AssertionError</failure></testcase><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag[Asia/Kolkata]" time="0.058"><failure message="assert 0.0 == 60.0">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f5e36884f50&gt;
+driver_zone = 'Asia/Kolkata'
+
+    @pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+    def test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag(spark, driver_zone):
+        with driver_timezone(driver_zone):
+            # Spark returns TimestampType as a driver-local naive datetime. Use an
+            # engine-created event, not an equally shifted naive Python fixture.
+            event = spark.sql("SELECT TIMESTAMP('2026-12-14 00:00:00') event_time").first().event_time
+            values = production_assignments("06_realtime_streaming.py", {"started_at", "finished_at", "lag", "counters"},
+                                            function="process_microbatch", scope={"stats": {"latest_event": event}})
+&gt;           assert values["lag"] == 60.0
+E           assert 0.0 == 60.0
+
+tests/test_utc_spark_boundaries.py:122: AssertionError</failure></testcase><testcase classname="tests.test_utc_spark_boundaries" name="test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driver" time="4.482"><failure message="ValueError: NO_SOURCE_EVIDENCE: the closed interval has no source orders">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f5e36884f50&gt;
+
+    def test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driver(spark):
+        with driver_timezone("Asia/Kolkata"):
+            history = spark.sql("""SELECT 'e1' event_id, 'o1' order_id, 'c1' customer_id, 's1' store_id,
+                TIMESTAMP('2026-12-14 00:00:10') event_time, 'web' channel, '30' order_total,
+                '3' discount_amount, '2.16' tax_amount, 'Completed' status, 'synthetic-fixture' source""")
+            start = NOW - timedelta(minutes=1)
+&gt;           _, evidence = compare_candidate_histories(history, history, start, NOW, NOW + timedelta(hours=1))
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_utc_spark_boundaries.py:145: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+available = DataFrame[event_id: string, order_id: string, customer_id: string, store_id: string, event_time: timestamp, channel: string, order_total: string, discount_amount: string, tax_amount: string, status: string, source: string]
+lakeflow = DataFrame[event_id: string, order_id: string, customer_id: string, store_id: string, event_time: timestamp, channel: string, order_total: string, discount_amount: string, tax_amount: string, status: string, source: string]
+start = datetime.datetime(2026, 12, 14, 0, 0, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(2026, 12, 14, 0, 1, tzinfo=datetime.timezone.utc)
+as_of = datetime.datetime(2026, 12, 14, 1, 1, tzinfo=datetime.timezone.utc)
+
+    def compare_candidate_histories(available, lakeflow, start, end, as_of, *, allow_empty_window=False):
+        """Actual Spark entry point shared by native dry-run and generated tests.
+    
+        Source ingestion metadata and exact duplicate file deliveries are excluded
+        from business equality. Source payload differences, identity ambiguity, empty
+        evidence, and incorrect candidate schemas fail; they never produce PASS.
+        """
+        from pyspark.sql import functions as F
+        closed_window(start, end, as_of)
+        if type(allow_empty_window) is not bool:
+            raise ValueError("allow_empty_window must be an explicit boolean")
+        available_frames, available_profile = candidate_frames(available)
+        lakeflow_frames, lakeflow_profile = candidate_frames(lakeflow)
+        bounds = (start.replace(tzinfo=None), end.replace(tzinfo=None))
+        def in_window(name):
+            return (F.col(name) &gt;= F.lit(bounds[0])) &amp; (F.col(name) &lt; F.lit(bounds[1]))
+        cohort = (available.where(in_window("event_time")).select("order_id")
+                  .unionByName(lakeflow.where(in_window("event_time")).select("order_id")).distinct())
+        has_window_evidence = bool(cohort.limit(1).count())
+        if not has_window_evidence and not allow_empty_window:
+&gt;           raise ValueError("NO_SOURCE_EVIDENCE: the closed interval has no source orders")
+E           ValueError: NO_SOURCE_EVIDENCE: the closed interval has no source orders
+
+RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py:82: ValueError</failure></testcase></testsuite></testsuites>

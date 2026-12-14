@@ -81,3 +81,20 @@ Native acceptance must additionally demonstrate Delta/catalog behavior, duplicat
 ### Repeated candidate operation
 
 `plan_stream_refresh` captures both current raw-history table UUIDs/versions and the previous accepted source frontier, runs the shared full-history business contract, and returns a read-only review. `apply_candidate_refresh` requires explicit native approval and opt-in, rebuilds the exact receipt, reuses create-only materialization, then conditionally publishes one immutable release. Unchanged source/code returns a no-change result. Concurrent stale writers, partial outputs, conflicting events, corrupt retries and regressions fail before a new head becomes visible. `plan_candidate_rollback` selects only an actually recorded earlier head version and preserves the highest accepted source frontier. See the [complete operating procedure](CANDIDATE_RELEASE_LIFECYCLE.md) for exact APIs, optional notebook widgets and bounded reader fences. No existing checkpoint or scheduled task is changed.
+
+## UTC boundaries in retained-history reconciliation
+
+Keep validated UTC offsets on Python comparison bounds passed to Spark. The
+session SQL timezone alone does not control the Python driver's naive timestamp
+serialization. The current candidate comparison preserves aware UTC bounds;
+AvailableNow metadata writers use aware UTC clocks and calculate event lag from
+an epoch-microsecond aggregate, without another Spark action or a checkpoint
+change. Generated tests cover UTC, America/Chicago and Asia/Kolkata drivers.
+These are local tests, not verification of the existing native driver timezone.
+
+The changed reconciliation module digest invalidates earlier no-change receipts.
+Regenerate the complete retained-history dry-run and candidate with current
+modules, then verify historical and incremental parity natively before approving
+consumer cutover. Existing releases, raw events, physical tables and checkpoints
+remain preserved. Do not shift historical timestamps without evidence of their
+originating runtime and separate approval for the exact repair.
