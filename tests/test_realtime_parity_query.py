@@ -24,7 +24,9 @@ def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
     statement = statement.replace("date_trunc('MINUTE', first_minute)", "first_minute")
     statement = statement.replace("date_trunc('MINUTE', last_minute)", "last_minute")
     statement = statement.replace("first_minute + INTERVAL 1 DAY", "datetime(first_minute, '+1 day')")
-    params = {"start_minute": "2026-12-10 00:00:00", "end_minute": "2026-12-10 01:00:00"}
+    statement = statement.replace("current_timestamp()", ":observed_at")
+    params = {"start_minute": "2026-12-10 00:00:00", "end_minute": "2026-12-10 01:00:00",
+              "observed_at": "2026-12-10 01:00:00"}
     event = ("e1", "o1", "c1", "store", "2026-12-10 00:01:00", "web", 10, 1, 1, "Completed", "fixture")
     gold = ("2026-12-10 00:01:00", "web", 1, 1, 10, 1, 9, 9)
     zones = {"name": "UTC"}
@@ -46,6 +48,7 @@ def test_realtime_parity_cannot_certify_missing_inputs_or_different_outputs():
         assert status() == "INVALID_WINDOW"
         zones["name"] = "UTC"
         assert status({**params, "end_minute": "2026-12-12 00:00:00"}) == "INVALID_WINDOW"
+        assert status({**params, "end_minute": "2026-12-10 02:00:00"}) == "INVALID_WINDOW"
         db.execute("INSERT INTO available_bronze VALUES (?,?,?,?,?,?,?,?,?,?,?)", event)
         assert status() == "INPUT_MISMATCH"
         db.executemany("INSERT INTO managed_bronze VALUES (?,?,?,?,?,?,?,?,?,?,?)", [event, event])

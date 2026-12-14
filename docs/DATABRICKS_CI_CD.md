@@ -4,8 +4,9 @@
 `resources/`. Job tasks and Lakeflow source paths are versioned with their
 notebooks. GitHub Actions runs the repository tests on pull requests and on
 `main`, including the contract and serverless compatibility tests. An explicit dispatch on `main`, or a push to `main` with automatic deployment
-enabled, validates the bundle, applies the reviewed plan, and deploys a snapshot to the
-existing `retail-ai-platform` app. The workflow starts the app if necessary.
+enabled, validates the bundle and applies the reviewed plan. A manual dispatch
+with `deploy_app=true` additionally deploys a snapshot to the existing
+`retail-ai-platform` app and starts it if necessary; this opt-in defaults to false.
 Deploying job and pipeline definitions does not trigger either resource.
 
 The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48472554122) validated and deployed the bundle and app using the `databricks-free` environment.
@@ -104,9 +105,11 @@ Review effective workspace roles and grants separately.
 
 The protected task check verifies notebook base parameters in the saved plan and
 the live Jobs response. The protected schedule, execution dependencies,
-queue, concurrency, retries and timeouts are compared before applying the
+queue, concurrency, retries, retry interval and timeouts are compared before applying the
 plan and after deployment. Differences stop validation without logging parameter
 values. Databricks may omit an empty parameter map.
+An omitted `min_retry_interval_millis` means zero for this guard. Explicit
+`disable_auto_optimization` settings must also match; its omitted API default is false.
 
 ## Read the scheduled run status
 
@@ -164,7 +167,7 @@ CI checks Free Edition compute settings before applying the saved plan. It stops
 plan contains an unexpected action. New resource keys can be created. After
 deployment, read-only smoke checks confirm the existing bundle bindings and
 the live job schedules and pipeline settings. The Databricks job keeps
-its existing schedule and triggers the pipeline.
+its existing schedule and runs AvailableNow. The separate Lakeflow pipeline is on demand.
 
 Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
 both manual dispatch deployments and automatic push deployments. Repository
@@ -184,7 +187,7 @@ changes into those folders.
 
 ## Verify the existing Retail deployment
 
-Runtime validation stores exception types in the latest and historical check rows. Use the check name, run ID and task outcome for diagnosis before reviewing restricted provider diagnostics. Raw provider messages are excluded from these result tables.
+Runtime validation stores exception types in the latest and historical check rows. Use the check name, run ID and task outcome for diagnosis before reviewing authorized workspace diagnostics. Raw backend messages are excluded from these result tables.
 
 CI reuses target `free` and its existing workspace root. Run
 `databricks bundle summary -t free` and check these mappings.
@@ -211,7 +214,7 @@ bundle file sync to avoid a duplicate dashboard.
 
 Retail Silver casts both customer date fields to DATE explicitly. Malformed inputs become null and remain available to the appropriate data quality rules.
 
-The experimental dev target defaults to the separate pre-provisioned retail_demo_dev catalog; the adopted free target stays unchanged. Required UTC configuration is verified before schema writes and optional setting failures are reported. Initial financial collection is bounded and reconciled; one payable map replaces three maps. Historical catch-up returns only the bounded next dates via SQL. Agent evaluations cache only when an explicit reviewed deployed SHA-256 is supplied; absent identity disables caching. Active corpus bounds are 1,000 documents and 10 million characters. The scheduled business date uses UTC job start date in both ingestion and streaming. Live acceptance and stronger override protection remain necessary; no new catalog was created by this change.
+The experimental dev target defaults to the separate retail_demo_dev catalog, which the operator must provision; the adopted free target stays unchanged. Required UTC configuration is verified before schema writes, required Volume creation fails the task if unavailable, and optional setting failures are reported. Initial financial collection is bounded and reconciled; one payable map replaces three maps. Historical catch-up returns only the bounded next dates via SQL. Agent evaluations run afresh for every invocation; a reviewed deployed SHA-256 identifies acceptance evidence and does not enable result caching. Active corpus bounds are 1,000 documents and 10 million characters. The scheduled business date uses UTC job start date in both ingestion and streaming. Live acceptance and stronger override protection remain necessary; no new catalog was created by this change.
 
 Registry registration recovery now enumerates all pages before deciding whether to register, with 100 pages of 100 versions, duplicate identity and token checks. Missing streaming dates are filtered against Spark-side landing metadata before collecting seven dates. Manual landing checks one file, rather than collecting the entire directory on the driver. Recovery still scans directory metadata in Spark; replacing that scan with an authoritative durable landing index is open. Live behavior for empty landing directories, file-not-found errors, and the deployed MLflow client requires isolated acceptance.
 

@@ -11,6 +11,7 @@ bounds AS (
     AND first_minute = date_trunc('MINUTE', first_minute)
     AND last_minute = date_trunc('MINUTE', last_minute)
     AND last_minute > first_minute AND last_minute <= first_minute + INTERVAL 1 DAY
+    AND last_minute <= current_timestamp()
 ),
 available_source AS (
   SELECT event_id, order_id, customer_id, store_id, event_time, channel,

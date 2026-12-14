@@ -716,11 +716,14 @@ def test_chat_sales_uses_exact_requested_calendar_window():
 
 def test_notebook_chat_bounds_input_and_sanitizes_query_errors():
     import re
+    from types import SimpleNamespace
     tree = ast.parse(read_notebook("AGENT_CHAT.py"))
     fn = next(node for node in tree.body if getattr(node, "name", "") == "ask_agent")
     calls = []
     request = next(node for node in tree.body if getattr(node, "name", "") == "sales_request")
+    publication = SimpleNamespace(publication_id="approved-fixture", status="PUBLISHED")
     scope = {"re": re, "is_safe": lambda q: (True, None), "route": lambda q: "sales",
+             "CAT": "fixture", "spark": object(), "read_publication": lambda *_: publication,
              "get_sales_summary": lambda days, channel: calls.append((days, channel)) or "fixture"}
     exec(compile(ast.Module(body=[request, fn], type_ignores=[]), "<chat>", "exec"), scope)
     ask = scope["ask_agent"]
@@ -1095,7 +1098,7 @@ def test_reviewed_quality_queries_and_empty_dataset_gate():
     rules = {rule[0]: rule for rule in policy["reviewed_rules"]("workspace")}
     approved = rules["QR025"]
     valid = SimpleNamespace(rule_id=approved[0], dataset=approved[1], field=approved[2],
-                            check_expression=approved[8], threshold=0.1)
+                            check_expression=approved[8], threshold=0.1, severity=approved[5])
     assert policy["authorized_query"](valid, rules) == approved[8]
     valid.check_expression = "SELECT 0"
     with pytest.raises(ValueError, match="repository approval"):

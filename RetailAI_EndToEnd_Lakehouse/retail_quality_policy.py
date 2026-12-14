@@ -147,6 +147,9 @@ def authorized_query(rule, reviewed):
     expected = reviewed.get(rule.rule_id)
     if expected is None or (rule.dataset, rule.field, rule.check_expression) != (expected[1], expected[2], expected[8]):
         raise ValueError("Quality rule definition requires repository approval.")
+    severity = getattr(rule, "severity", None)
+    if not isinstance(severity, str) or severity not in {"critical", "error", "warning", "informational"}:
+        raise ValueError("Quality rule severity must use a reviewed severity name.")
     return expected[8]
 
 
