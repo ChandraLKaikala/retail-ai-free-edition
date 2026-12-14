@@ -95,6 +95,36 @@ def round_money_sql(expression, aggregate=False):
     return f"TRY_CAST(ROUND(({expression}), 2) AS {target})"
 
 
+def money_ratio_sql(total, count):
+    """Round an exact nonnegative cent total / integral count once, HALF_UP.
+
+    Both arguments are trusted SQL expressions from the candidate modules.
+    AVG(DECIMAL(p,2)) first rounds to scale 6; dividing decimals can also round
+    before the final cent boundary. Instead split integer cents into quotient
+    and remainder, then increment the quotient exactly when 2*r >= count.
+    The divisible quotient uses DECIMAL arithmetic, never DOUBLE or BIGINT.
+    Totals fit the aggregate contract (22 cent digits); denominators fit 20
+    integer digits. NULL, negative, fractional or overflowing operands and a
+    zero denominator return NULL for the caller's declared empty/error policy.
+    """
+    amount = f"TRY_CAST(({total}) AS {AGGREGATE_SQL_TYPE})"
+    divisor = f"TRY_CAST(({count}) AS DECIMAL(20,0))"
+    cents = f"TRY_CAST({amount} * CAST(100 AS DECIMAL(3,0)) AS DECIMAL(22,0))"
+    safe_divisor = f"NULLIF({divisor}, CAST(0 AS DECIMAL(20,0)))"
+    remainder = f"PMOD({cents}, {safe_divisor})"
+    # Widen the divisible numerator before division: Spark's alternate
+    # precision-loss policy can otherwise allocate too few integer digits for
+    # a 22-digit cent quotient, even though the final currency value fits.
+    divisible = f"TRY_CAST(({cents} - {remainder}) AS DECIMAL(38,0))"
+    quotient = f"TRY_CAST({divisible} / {safe_divisor} AS DECIMAL(22,0))"
+    increment = (f"CASE WHEN {remainder} * CAST(2 AS DECIMAL(1,0)) >= {divisor} "
+                 "THEN CAST(1 AS DECIMAL(1,0)) ELSE CAST(0 AS DECIMAL(1,0)) END")
+    return (f"CASE WHEN ({total}) = {amount} AND {amount} >= 0 "
+            f"AND ({count}) = {divisor} AND {divisor} > 0 THEN "
+            f"TRY_CAST(({quotient} + ({increment})) * CAST(0.01 AS DECIMAL(3,2)) AS {AGGREGATE_SQL_TYPE}) "
+            f"ELSE CAST(NULL AS {AGGREGATE_SQL_TYPE}) END")
+
+
 def money_from_observed(value, positive=False):
     """Driver oracle for fixtures/profile metadata; never binary-float arithmetic."""
     if isinstance(value, bool) or value is None or not isinstance(value, (str, int, float, Decimal)):

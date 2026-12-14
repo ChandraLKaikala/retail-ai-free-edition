@@ -22,6 +22,8 @@ and compare the exact invocation across both tables before any repair.
 
 ## Versioned status-aware, exact-money candidate
 
+Candidate AOV rounds an exact cent total divided by the recognized-order count through the shared quotient/remainder helper. This preserves HALF_UP at half-cent boundaries without an intermediate AVG rounding or binary-float conversion; all-cancelled buckets still have NULL AOV. See [the monetary contract](MONETARY_MIGRATION.md#precision-rounding-and-rejected-inputs). Existing physical metrics and pinned releases require the same separate native reconciliation and migration approval as the rest of this v2 candidate.
+
 `retail_realtime_sales.candidate_frames` is the single v2 business definition for both retained-Bronze adapters in `retail_stream_reconciliation.py`. It selects a latest state per order from all retained events, converts observed amounts using the [USD Decimal contract](MONETARY_MIGRATION.md), and builds complete historical minute/channel outputs. It does not read either legacy Silver `net_revenue` field. Active notebook 06/06B functions remain unchanged; their new Markdown identifies this migration boundary.
 
 | Candidate measure | Definition |

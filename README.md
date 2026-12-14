@@ -36,3 +36,7 @@ publication, retained-generation rollback and optional financial readers.
 These operations are absent from the scheduled eight-task workflow. The App's
 candidate mode is disabled by default; native acceptance and explicit approval
 remain prerequisites for activating any migration or live reader change.
+
+Candidate monetary averages use exact cent totals and integral counts so they
+round once at the published cent boundary. The [monetary guide](docs/MONETARY_MIGRATION.md)
+records the corrected average calculation and historical comparison procedure.

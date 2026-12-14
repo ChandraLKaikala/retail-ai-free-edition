@@ -159,7 +159,7 @@ def candidate_minute_metrics(state):
     attempts and cancellation count. Buckets use the latest state's event time.
     """
     from pyspark.sql import functions as F
-    from retail_monetary_contract import CONTRACT_VERSION, AGGREGATE_SQL_TYPE, round_money_sql
+    from retail_monetary_contract import CONTRACT_VERSION, AGGREGATE_SQL_TYPE, money_ratio_sql
     recognized = F.col("recognized_order")
     metrics = state.groupBy(F.date_trunc("minute", "event_time").alias("event_minute"), "channel").agg(
         F.count(F.lit(1)).alias("order_attempt_count"),
@@ -173,8 +173,8 @@ def candidate_minute_metrics(state):
         F.sum("recognized_taxes").cast(AGGREGATE_SQL_TYPE).alias("taxes"),
         F.sum("pre_refund_revenue").cast(AGGREGATE_SQL_TYPE).alias("pre_refund_revenue"),
     )
-    return (metrics.withColumn("avg_pre_refund_order_value", F.expr(round_money_sql(
-        "pre_refund_revenue / NULLIF(recognized_order_count, 0)", aggregate=True)))
+    return (metrics.withColumn("avg_pre_refund_order_value", F.expr(money_ratio_sql(
+        "pre_refund_revenue", "recognized_order_count")))
         .withColumn("stream_contract", F.lit(STREAM_CONTRACT_VERSION))
         .withColumn("money_contract", F.lit(CONTRACT_VERSION))
         .withColumn("revenue_basis", F.lit(REVENUE_BASIS)))

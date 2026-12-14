@@ -15,6 +15,7 @@ from retail_candidate_release import (
     parse_release_head, relation_sql, release_locations,
     resolve_candidate_release, validate_release_manifest,
 )
+from retail_monetary_contract import money_ratio_sql
 
 MONEY_METRICS = {"revenue", "customers", "channels"}
 MONEY_CHAT = {"revenue", "customers", "products", "stores"}
@@ -155,11 +156,13 @@ def money_queries(resolution):
     validate_resolution(resolution, "money")
     relation = lambda name: relation_sql(resolution["bindings"][name])
     daily, customers = relation("daily_sales_summary"), relation("customer_kpis")
-    revenue = f"SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders, ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS aov FROM {daily} GROUP BY channel ORDER BY revenue DESC LIMIT 1000"
+    aov = money_ratio_sql('SUM(total_revenue)', 'SUM(total_orders)')
+    customer_average = money_ratio_sql('SUM(total_revenue)', 'COUNT(total_revenue)')
+    revenue = f"SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders, {aov} AS aov FROM {daily} GROUP BY channel ORDER BY revenue DESC LIMIT 1000"
     return {
         "metrics": {
-            "revenue": f"SELECT ROUND(SUM(total_revenue), 2) AS total_revenue, SUM(total_orders) AS total_orders, ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_order_value FROM {daily}",
-            "customers": f"SELECT COUNT(*) AS customer_count, ROUND(AVG(total_revenue), 2) AS avg_revenue, ROUND(SUM(total_revenue) / NULLIF(SUM(total_orders), 0), 2) AS avg_aov, SUM(total_orders) AS total_orders FROM {customers}",
+            "revenue": f"SELECT ROUND(SUM(total_revenue), 2) AS total_revenue, SUM(total_orders) AS total_orders, {aov} AS avg_order_value FROM {daily}",
+            "customers": f"SELECT COUNT(*) AS customer_count, {customer_average} AS avg_revenue, {aov} AS avg_aov, SUM(total_orders) AS total_orders FROM {customers}",
             "channels": f"SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue, SUM(total_orders) AS orders FROM {daily} GROUP BY channel ORDER BY revenue DESC LIMIT 1000",
         },
         "chat": {
