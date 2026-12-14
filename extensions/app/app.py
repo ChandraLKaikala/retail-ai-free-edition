@@ -27,6 +27,34 @@ CATALOG = os.environ.get("RETAIL_CATALOG", "workspace")
 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CATALOG):
     raise ValueError("RETAIL_CATALOG must be a valid unquoted identifier")
 
+# Separately approved opt-in. The original App remains the default. A missing
+# or invalid candidate release never falls back to legacy financial measures.
+CANDIDATE_CATALOG = os.environ.get("RETAIL_MONEY_CANDIDATE_CATALOG")
+if CANDIDATE_CATALOG is not None:
+    if not re.fullmatch(r"retail_demo_candidate_[a-z][a-z0-9_]{0,31}", CANDIDATE_CATALOG):
+        raise ValueError("Invalid isolated Retail money candidate catalog")
+    import sys
+    from pathlib import Path
+    candidate_source = Path(__file__).resolve().parents[2] / "RetailAI_EndToEnd_Lakehouse"
+    if candidate_source.is_dir():
+        sys.path.insert(0, str(candidate_source))
+    from retail_candidate_consumers import (
+        FINANCIAL_LABEL, MONEY_CHAT, assert_sql_release_current,
+        money_queries, resolve_sql_release,
+    )
+
+
+def _candidate_context():
+    resolution = resolve_sql_release(_execute_sql, CANDIDATE_CATALOG, "money")
+    queries = money_queries(resolution)
+    allowed = frozenset(sql for group in queries.values() for sql in group.values())
+    def execute(sql):
+        if sql not in allowed:
+            return [{"error": "Candidate query is not approved."}]
+        return _execute_sql(sql)
+    return {"resolution": resolution, "queries": queries, "execute": execute,
+            "finish": lambda: assert_sql_release_current(_execute_sql, resolution)}
+
 
 def validated_warehouse_id(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value.strip()):
@@ -55,6 +83,11 @@ def run_sql(sql):
     """Execute a predefined read-only SQL statement and return named rows."""
     if sql not in APPROVED_QUERIES:
         return [{"error": "Query is not approved."}]
+    return _execute_sql(sql)
+
+
+def _execute_sql(sql):
+    """Private bounded transport, called only by reviewed query constructors."""
     if not query_slots.acquire(timeout=5):
         return [{"error": "Retail query capacity is busy. Try again."}]
     try:
@@ -118,6 +151,18 @@ def health():
 
 @app.route("/api/metrics")
 def metrics():
+    if globals().get("CANDIDATE_CATALOG") is not None:
+        # Candidate responses are not cached across publication changes. The
+        # native query/metadata cost must be measured before enabling this mode.
+        if not metrics_refresh_lock.acquire(timeout=5):
+            return jsonify({"error": "Retail metrics refresh is in progress. Retry shortly."}), 503
+        try:
+            return collect_metrics(_candidate_context())
+        except Exception as exc:
+            app.logger.warning("Candidate financial release unavailable (%s)", type(exc).__name__)
+            return jsonify({"error": "The approved candidate financial release is unavailable."}), 503
+        finally:
+            metrics_refresh_lock.release()
     with metrics_lock:
         if metrics_cache["value"] is not None and time.monotonic() < metrics_cache["expires"]:
             return jsonify(metrics_cache["value"])
@@ -220,16 +265,21 @@ def published_generation(publication):
     return identity, version, stamp
 
 
-def collect_metrics():
+def collect_metrics(candidate=None):
     before = read_publication()
     generation = published_generation(before)
+    financial_queries = candidate["queries"]["metrics"] if candidate is not None else {}
     queries = {name: sql for name, sql in METRIC_QUERIES.items()
-               if name != "publication" and (generation or name not in CURATED_METRICS)}
+               if name != "publication" and name not in financial_queries
+               and (generation or name not in CURATED_METRICS)}
+    queries.update(financial_queries)
+    def execute(sql):
+        return candidate["execute"](sql) if sql in financial_queries.values() else run_sql(sql)
     single_row_metrics = {"revenue", "customers", "quality"}
     result = {}
     unavailable = []
     with ThreadPoolExecutor(max_workers=3) as executor:
-        for name, rows in zip(queries, executor.map(run_sql, queries.values())):
+        for name, rows in zip(queries, executor.map(execute, queries.values())):
             if rows and "error" in rows[0]:
                 unavailable.extend(["churn","segments","anomaly"] if name=="scores" else [name])
             elif name == "pipeline_runs" and rows == []:
@@ -261,14 +311,29 @@ def collect_metrics():
     else:
         unavailable.append("publication")
     if not generation or published_generation(after) != generation:
-        for name in CURATED_METRICS:
+        legacy_curated = CURATED_METRICS - set(financial_queries)
+        for name in legacy_curated:
             result.pop(name, None)
-        unavailable.extend(name for name in sorted(CURATED_METRICS) if name not in unavailable)
+        unavailable.extend(name for name in sorted(legacy_curated) if name not in unavailable)
+    if candidate is not None:
+        try:
+            candidate["finish"]()
+            result["financial_release"] = {
+                "release_id": candidate["resolution"]["head"]["release_id"],
+                "epoch": candidate["resolution"]["head"]["epoch"],
+                "basis": FINANCIAL_LABEL,
+                "other_metrics": "Separate existing operational/model publication",
+            }
+        except Exception:
+            for name in financial_queries:
+                result.pop(name, None)
+                if name not in unavailable:
+                    unavailable.append(name)
     if not result:
         return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
     if unavailable:
         result["unavailable"] = unavailable
-    else:
+    elif candidate is None:
         # Only complete responses are cached. All requests share the app service identity.
         with metrics_lock:
             metrics_cache["value"] = result
@@ -417,7 +482,15 @@ def chat():
     if not sql:
         return jsonify({"response": f"Agent '{matched}' has no query defined."})
 
-    if matched in CURATED_CHAT:
+    if CANDIDATE_CATALOG is not None and matched in MONEY_CHAT:
+        try:
+            candidate = _candidate_context()
+            rows = candidate["execute"](candidate["queries"]["chat"][matched])
+            candidate["finish"]()
+        except Exception as exc:
+            app.logger.warning("Candidate chat release unavailable (%s)", type(exc).__name__)
+            return jsonify({"response": "The approved candidate financial release is unavailable."}), 503
+    elif matched in CURATED_CHAT:
         generation = published_generation(read_publication())
         if not generation:
             return jsonify({"response": "Published Retail data is temporarily unavailable."}), 503
@@ -435,6 +508,8 @@ def chat():
     # Format response
     agent_name = AGENT_DESCRIPTIONS.get(matched, matched)
     response_lines = [f"**{agent_name}**"]
+    if CANDIDATE_CATALOG is not None and matched in MONEY_CHAT:
+        response_lines.append(FINANCIAL_LABEL + "; release " + candidate["resolution"]["head"]["release_id"])
     if not rows:
         response_lines.append("No results found.")
     else:
@@ -592,6 +667,11 @@ async function loadMetrics() {
       const p = data.publication;
       grid.append(card('Data publication', p.status ?? 'Unavailable',
         'Published: ' + (p.published_at ?? 'Unavailable') + ' | Version: ' + (p.published_version ?? 'Unavailable')));
+    }
+    if (data.financial_release) {
+      const financial = data.financial_release;
+      grid.append(card('Financial release', String(financial.release_id ?? '').slice(0, 12),
+        String(financial.basis ?? '') + ' · ' + String(financial.other_metrics ?? '')));
     }
     if (data.scored_at) {
       grid.append(card('Model scores updated', data.scored_at, scoreFreshness(data.scored_at)));

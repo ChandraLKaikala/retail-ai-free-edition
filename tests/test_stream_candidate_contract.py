@@ -202,3 +202,31 @@ def test_content_evidence_rejects_non_utc_and_unreviewed_complex_types(spark):
         spark.conf.set("spark.sql.session.timeZone", "UTC")
     with pytest.raises(ValueError, match="complex/unsupported"):
         frame_content_evidence(spark.createDataFrame([({"a": 1},)], "value map<string,int>"))
+
+
+def test_late_revision_refresh_can_reconcile_nonempty_history_with_empty_event_time_window(spark):
+    """A later Delta interval can contain revisions with older event timestamps."""
+    earlier = event(event_time=datetime(2026, 12, 13, 12, 0))
+    cancelled = event(event_id="late-cancel", status="Cancelled", event_time=datetime(2026, 12, 13, 12, 1))
+    available = frame(spark, earlier, cancelled)
+    managed = frame(spark, earlier, cancelled, cancelled)
+    with pytest.raises(ValueError, match="NO_SOURCE_EVIDENCE"):
+        compare_candidate_histories(available, managed, START, END, AS_OF)
+    outputs, evidence = compare_candidate_histories(available, managed, START, END, AS_OF, allow_empty_window=True)
+    assert outputs["minute_metrics"].first().pre_refund_revenue == Decimal("0.00")
+    assert outputs["minute_metrics"].first().cancelled_order_count == 1
+    assert evidence["comparisons"]["window"]["interval_status"] == "NO_SOURCE_EVIDENCE"
+    assert evidence["comparisons"]["window"]["source_orders"] == 0
+    assert evidence["comparisons"]["order_state"]["equal"] is True
+    assert evidence["comparisons"]["minute_metrics"]["equal"] is True
+
+
+def test_empty_window_refresh_still_rejects_empty_or_divergent_retained_histories(spark):
+    with pytest.raises(ValueError, match="empty retained history"):
+        compare_candidate_histories(frame(spark), frame(spark), START, END, AS_OF, allow_empty_window=True)
+    older = event(event_time=datetime(2026, 12, 13, 12))
+    with pytest.raises(ValueError, match="HISTORY_MISMATCH"):
+        compare_candidate_histories(frame(spark, older), frame(spark, event(status="Cancelled", event_time=datetime(2026, 12, 13, 12))),
+                                    START, END, AS_OF, allow_empty_window=True)
+    with pytest.raises(ValueError, match="explicit boolean"):
+        compare_candidate_histories(frame(spark, older), frame(spark, older), START, END, AS_OF, allow_empty_window="true")

@@ -18,6 +18,7 @@ operating and verification steps.
 | [Data dictionary](docs/DATA_DICTIONARY.md) | Dataset grains, keys, refresh, and model lineage |
 | [Streaming parity](docs/RETAIL_REALTIME_PARITY.md) | Compare AvailableNow and Lakeflow on the same closed interval |
 | [Monetary migration](docs/MONETARY_MIGRATION.md) | USD Decimal v2 inventory, read-only historical comparison, isolated preparation and approved reader migration |
+| [Candidate readers](docs/CANDIDATE_CONSUMERS.md) | Version-pinned App readers and review-only dashboard/Genie migration artifacts |
 | [Release bundle](databricks.yml) | Target settings and the existing resource definitions |
 
 The availability of new runs, the App, and SQL validation depends on the
@@ -29,3 +30,9 @@ isolated validation. Existing tables, checkpoints and consumer bindings retain
 their current contracts. Native historical reconciliation and separate approval
 are required before candidate preparation or a live reader cutover; local tests
 do not establish that either migration has occurred.
+
+The isolated release lifecycle now includes repeated refresh, conditional
+publication, retained-generation rollback and optional financial readers.
+These operations are absent from the scheduled eight-task workflow. The App's
+candidate mode is disabled by default; native acceptance and explicit approval
+remain prerequisites for activating any migration or live reader change.
