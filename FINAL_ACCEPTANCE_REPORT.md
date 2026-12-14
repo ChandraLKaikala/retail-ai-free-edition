@@ -59,7 +59,7 @@ PASS means the stated scope has evidence, not that a broader native criterion wa
 | Native bundle validation and exact plan | BLOCKED | CLI 1.30.0 auth attempt exit 1; composed offline schema passes both targets |
 | Release retry/optimization drift guard | PASS | RET-CI-001; 33 helper tests pass, no live retry modification |
 | Audit-added Spark regressions mandatory in CI | PASS | RET-AUDIT-CI-001 fixed locally; pinned test-only Spark/JDK, loopback/import guards, failure instead of skip verified |
-| Refreshed exact-head full CI | BLOCKED at artifact time | Initial PR/owner/security/migration attempts are historical; root records the final published commit/run externally. Current local main collection of 416; do not infer a final full pass from targeted gates |
+| Refreshed exact-head full CI | BLOCKED at artifact time | Initial PR/owner/security/migration attempts are historical; root records the final published commit/run externally. The preceding continuation collected 416 main cases; the lifecycle inventory is recorded below. Do not infer a final full pass from targeted gates |
 | Owner scanner regression corrected without broad exclusions | PASS | RET-SEC-001: default rules restored, exactly four fingerprints only; before/control/after canaries and independent review |
 | Current main-push deployment flags and protected environment | BLOCKED | Specific observed owner run skipped apply; actual current flags/policy/live bindings cannot be inferred |
 | Live workload execution inferred from CI success | NOT APPLICABLE | Explicitly not inferred; historical deploy logs separated from runtime proof |
