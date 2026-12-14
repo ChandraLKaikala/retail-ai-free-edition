@@ -507,7 +507,7 @@ The [sixty-row evidence map](docs/audit/2026-12-14/issue-requirements.json) incl
 | Deployment / rollback | No resource setting changes. A future drifted plan now blocks; revert source/tests together only after reviewing loss of protection |
 | Final status | **FIXED AND VERIFIED** for generated plan/readback guards; authenticated current workspace plan/readback remains **BLOCKED** |
 
-R26 remains conditional: no accepted drift evidence justifies a new retraining trigger. R38 needs current effective App permissions after authorized access is restored. These are individual acceptance blockers, not newly confirmed source defects. The repository has 22 recorded findings: 20 direct local corrections, 2 versioned migration findings; P0=0/P1=8/P2=11/P3=3. Exact-head CI for this new review revision is required separately.
+R26 remains conditional: no accepted drift evidence justifies a new retraining trigger. R38 needs current effective App permissions after authorized access is restored. These are individual acceptance blockers, not newly confirmed source defects. The repository has 25 recorded findings: 23 direct local corrections, 2 versioned migration findings; P0=0/P1=9/P2=13/P3=3. Exact-head CI for this new review revision is required separately.
 
 ## Extended tracker reconciliation and UTC evidence boundaries
 
