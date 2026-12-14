@@ -1,0 +1,526 @@
+{
+  "github_review": [
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/audit_test_dependencies.sh",
+      "lines": 16,
+      "reviewed_lines": "1-16",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "dac016af3f4496593c4e6d7453f5c22df1d9b81f4f7f7929f721fa3595b187ce",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/copilot-instructions.md",
+      "lines": 3,
+      "reviewed_lines": "1-3",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "d67696191497d01b20e80a5d5d965952f3224fa37574161ec462a5038eaa0792",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/databricks_release_check.py",
+      "lines": 394,
+      "reviewed_lines": "1-394",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "409180bd067d941d8b16b68471b2479d3e575e784ffba8fd9c95da7c4e3743cc",
+      "findings": "RET-CI-001"
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/databricks_schedule_status.py",
+      "lines": 185,
+      "reviewed_lines": "1-185",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "d1891b7042332ae7b3a6c0adc6fbcbff140660dace9d7d8722338475320c1ba2",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/delta_acceptance_requirements.in",
+      "lines": 2,
+      "reviewed_lines": "1-2",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "28fcf9c8b10842e96717e015ba18f87423d59ff346e844ec19f4c31610a8aa82",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/delta_acceptance_requirements.txt",
+      "lines": 227,
+      "reviewed_lines": "1-227",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/install_databricks_cli.sh",
+      "lines": 19,
+      "reviewed_lines": "1-19",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "9ccd8c2b3d74d3dad975c6536f3ec8028d5d44f426c947f46cd539eb96adb1b5",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/pull_request_template.md",
+      "lines": 13,
+      "reviewed_lines": "1-13",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "80618e2f59e8cd99d5c57493df69920ea2854247931127dbe545eda646010b8b",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/scan_secrets.sh",
+      "lines": 27,
+      "reviewed_lines": "1-27",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_databricks_cli_installer.py",
+      "lines": 130,
+      "reviewed_lines": "1-130",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "3553344a41fa39c7efc07fffdefdb879098a8fb80ca5c8c0d0ae7709e951e706",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_databricks_release_check.py",
+      "lines": 516,
+      "reviewed_lines": "1-516",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "5f77d799743569e8b21ec678e5b011af3519268e233b9d96e0b585b88ecf2d91",
+      "findings": "RET-CI-001"
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_databricks_release_summary.py",
+      "lines": 118,
+      "reviewed_lines": "1-118",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_databricks_schedule_status.py",
+      "lines": 157,
+      "reviewed_lines": "1-157",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "cedcc0d904d67f343d0fc1105202bebf0969425811732745fb86bc30a29899df",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_delta_release_acceptance.py",
+      "lines": 99,
+      "reviewed_lines": "1-99",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/test_workflow_access.py",
+      "lines": 190,
+      "reviewed_lines": "1-190",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "findings": ""
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "path": ".github/workflows/static-checks.yml",
+      "lines": 228,
+      "reviewed_lines": "1-228",
+      "reviewer": "root",
+      "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+      "sha256": "e11a87ba70121f27a938caf453d8a48cd51d688c03f50676bf9a3826558a171a",
+      "findings": ""
+    }
+  ],
+  "tests": [
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+        ".github/test_databricks_release_check.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.227,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_databricks_release_check.py.log",
+      "summary": [
+        "update resources.pipelines.retail_ai_realtime_pipeline",
+        ".................................",
+        "----------------------------------------------------------------------",
+        "Ran 33 tests in 0.017s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3",
+      "execution_type": "local Python with mocks or loopback HTTPS fixtures",
+      "native_databricks": false
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+        ".github/test_databricks_schedule_status.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.248,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_databricks_schedule_status.py.log",
+      "summary": [
+        ".............",
+        "----------------------------------------------------------------------",
+        "Ran 13 tests in 0.003s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "cedcc0d904d67f343d0fc1105202bebf0969425811732745fb86bc30a29899df",
+      "execution_type": "local Python with mocks or loopback HTTPS fixtures",
+      "native_databricks": false
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+        ".github/test_databricks_cli_installer.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 6.668,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_databricks_cli_installer.py.log",
+      "summary": [
+        ".",
+        "----------------------------------------------------------------------",
+        "Ran 1 test in 6.434s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "3553344a41fa39c7efc07fffdefdb879098a8fb80ca5c8c0d0ae7709e951e706",
+      "execution_type": "local Python with mocks or loopback HTTPS fixtures",
+      "native_databricks": false
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+        ".github/test_databricks_release_summary.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 1.035,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_databricks_release_summary.py.log",
+      "summary": [
+        "..",
+        "----------------------------------------------------------------------",
+        "Ran 2 tests in 0.923s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "execution_type": "local Python with mocks or loopback HTTPS fixtures",
+      "native_databricks": false
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+        ".github/test_workflow_access.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.158,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_workflow_access.py.log",
+      "summary": [
+        "...........",
+        "----------------------------------------------------------------------",
+        "Ran 11 tests in 0.017s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "execution_type": "local Python with mocks or loopback HTTPS fixtures",
+      "native_databricks": false
+    },
+    {
+      "repository": "retail-ai-free-edition",
+      "command": [
+        "/workspace/scratch/643f3d67d927/delta-audit-venv/bin/python",
+        ".github/test_delta_release_acceptance.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.62,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-test_delta_release_acceptance.py.log",
+      "summary": [
+        "....",
+        "----------------------------------------------------------------------",
+        "Ran 4 tests in 0.366s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
+      "tested_script_sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58",
+      "execution_type": "local generated-data Delta-RS",
+      "native_databricks": false
+    }
+  ],
+  "security": {
+    "scanner": "gitleaks 8.30.1",
+    "archive_sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "scope": "All reachable Git refs and current checkout; no deleted unreachable objects or external workspace secrets",
+    "results": [
+      {
+        "repository": "retail-ai-free-edition",
+        "scope": "git",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "git",
+          "--log-opts=--all",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-gitleaks-git.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:54.324607+00:00",
+        "exit_code": 0,
+        "finding_count": 0,
+        "findings": [],
+        "report_exists": true,
+        "log_tail": []
+      },
+      {
+        "repository": "retail-ai-free-edition",
+        "scope": "dir",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-gitleaks-dir.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:54.334802+00:00",
+        "exit_code": 0,
+        "finding_count": 0,
+        "findings": [],
+        "report_exists": true,
+        "log_tail": []
+      }
+    ]
+  },
+  "dependency_scans": [
+    {
+      "manifest": "audit_evidence/TEST_ENVIRONMENT.txt",
+      "sha256": "b473f6ddf26dc95e2aea2356484bfa6b816ab57ea2f83962e2ce1f869907aa82",
+      "started_at_utc": "2026-12-14T09:10:06.238687+00:00",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--cache-dir",
+        "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+        "--disable-pip",
+        "--format",
+        "json",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/audit_evidence_TEST_ENVIRONMENT.txt.audit.json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/audit_evidence/TEST_ENVIRONMENT.txt",
+        "--no-deps"
+      ],
+      "exit_code": 0,
+      "stderr": "WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies\nWARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes\nNo known vulnerabilities found",
+      "stdout": "",
+      "dependencies_checked": 45,
+      "vulnerabilities": [],
+      "skipped": []
+    },
+    {
+      "manifest": "JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "started_at_utc": "2026-12-14T09:10:06.240597+00:00",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--cache-dir",
+        "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+        "--disable-pip",
+        "--format",
+        "json",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks_.github_delta_acceptance_requirements.txt.audit.json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+        "--require-hashes"
+      ],
+      "exit_code": 0,
+      "stderr": "No known vulnerabilities found",
+      "stdout": "",
+      "dependencies_checked": 6,
+      "vulnerabilities": [],
+      "skipped": []
+    },
+    {
+      "manifest": "retail-ai-free-edition/extensions/app/requirements.txt",
+      "sha256": "adf3853eb75832c84298666d056311f524b9e36f6f380cda88bed893798b86f2",
+      "started_at_utc": "2026-12-14T09:10:16.846188+00:00",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--cache-dir",
+        "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+        "--disable-pip",
+        "--format",
+        "json",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition_extensions_app_requirements.txt.audit.json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/retail-ai-free-edition/extensions/app/requirements.txt",
+        "--require-hashes"
+      ],
+      "exit_code": 0,
+      "stderr": "No known vulnerabilities found",
+      "stdout": "",
+      "dependencies_checked": 20,
+      "vulnerabilities": [],
+      "skipped": []
+    }
+  ],
+  "direct_runtime_pins": [
+    {
+      "repository": "retail-ai-free-edition",
+      "pins": [
+        "databricks-sdk==0.174.0",
+        "mlflow-skinny==2.22.4"
+      ],
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--no-deps",
+        "--disable-pip",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--format",
+        "json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-runtime-direct-requirements.txt",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/retail-ai-free-edition-runtime-direct-audit.json"
+      ],
+      "exit_code": 0,
+      "stderr": "WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies\nWARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes\nNo known vulnerabilities found",
+      "scope": "Direct explicit runtime pins only; actual managed transitive runtime unverified"
+    }
+  ],
+  "bundle_schema": {
+    "schema": "Unmodified Databricks CLI1.30.0 bundle JSON schema",
+    "method": "Parse YAML; merge resource includes; merge base resources into each target before schema validation; regex2026.12.10 supports Unicode property escapes",
+    "initial_attempts": [
+      "stdlib re cannot interpret Unicode property escape\\p; switched regex engine without changing schema",
+      "raw target override validation required inherited fields; composing base/includes/target resolves this representational issue"
+    ],
+    "limits": "No workspace authentication, substitutions, bundle plan or resource binding readback",
+    "results": [
+      {
+        "repository": "retail-ai-free-edition",
+        "targets": [
+          "dev",
+          "free"
+        ],
+        "passes": true,
+        "errors": []
+      }
+    ]
+  },
+  "historical_deployment": [
+    {
+      "repository": "retail-ai-free-edition",
+      "run_id": 49036308406,
+      "head_sha": "e40c6c1f37440451afaeb2a6b3072d0c14acb9bb",
+      "target": "free",
+      "url": "https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49036308406",
+      "retrieved_at": "2026-12-14",
+      "evidence_type": "Historical CI deployment logs; not fresh workspace verification or workload execution",
+      "lines": [
+        "2026-12-12T22:47:51.4331255Z   RELEASE_OPERATION: deploy",
+        "2026-12-12T22:47:51.4332372Z   BUNDLE_TARGET: free",
+        "2026-12-12T22:47:52.2729989Z Read-only Databricks Jobs API authentication verified.",
+        "2026-12-12T22:48:03.3514796Z Verified jobs.retail_ai_e2e_job",
+        "2026-12-12T22:48:03.3515378Z Verified pipelines.retail_ai_realtime_pipeline",
+        "2026-12-12T22:48:03.3609856Z Core bundle deployed; optional App deployment skipped."
+      ]
+    }
+  ],
+  "retry_guard_reproduction": [
+    {
+      "field": "min_retry_interval_millis",
+      "observed": 86400000,
+      "expected": 0,
+      "baseline_outcome": "ACCEPTED_DRIFT"
+    },
+    {
+      "field": "disable_auto_optimization",
+      "observed": false,
+      "expected": true,
+      "baseline_outcome": "ACCEPTED_DRIFT"
+    }
+  ],
+  "dependency_note": "Delta lock identical SHA256 across repos; JohnSnow lock audit is reused by content identity, not represented as a separate Retail execution."
+}

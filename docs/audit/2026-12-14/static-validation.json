@@ -1,0 +1,451 @@
+{
+  "tested_commit": "5c10768f5b9c170ffa8e179d011611b39c2a79c7",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "commands": [
+    "ast.parse(all tracked .py)",
+    "json.loads(all tracked .json)",
+    "yaml.safe_load(all tracked YAML)",
+    "bash -n each tracked .sh",
+    "git diff --check"
+  ],
+  "checks": [
+    {
+      "path": ".github/audit_test_dependencies.sh",
+      "check": "bash -n",
+      "pass": true,
+      "exit_code": 0
+    },
+    {
+      "path": ".github/databricks_release_check.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/databricks_schedule_status.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/install_databricks_cli.sh",
+      "check": "bash -n",
+      "pass": true,
+      "exit_code": 0
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "check": "bash -n",
+      "pass": true,
+      "exit_code": 0
+    },
+    {
+      "path": ".github/test_databricks_cli_installer.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/test_databricks_schedule_status.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/test_delta_release_acceptance.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "check": "YAML parse",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/08_DAB_DEPLOYMENT_GUIDE.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_knowledge_guides.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "dashboards/retail_gold_explorer.lvdash.json",
+      "check": "JSON parse",
+      "pass": true
+    },
+    {
+      "path": "databricks.yml",
+      "check": "YAML parse",
+      "pass": true
+    },
+    {
+      "path": "extensions/app/app.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "extensions/app/app.yaml",
+      "check": "YAML parse",
+      "pass": true
+    },
+    {
+      "path": "extensions/genie/retail_ai_space.json",
+      "check": "JSON parse",
+      "pass": true
+    },
+    {
+      "path": "resources/job.yml",
+      "check": "YAML parse",
+      "pass": true
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "check": "YAML parse",
+      "pass": true
+    },
+    {
+      "path": "scripts/audit_churn_signal.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "scripts/prepare_score_readers.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "scripts/review_app_grants.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "scripts/review_ml_retention.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "scripts/review_table_growth.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "scripts/smoke_score_publication.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/retail_temporal_smoke.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_agent_quality_safety.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_audit_reader_publication.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_audit_validation_guards.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_bounded_curation_batch.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_checkpoint_receipt_safety.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_churn_signal.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_contract.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_curation_publication_integrity_batch2.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_daily_business_key_reconciliation.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_daily_receipt_integrity.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_dashboard_forecast_and_cohorts.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_dashboard_publication_gate.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_interactive_reader_contracts.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_knowledge_guides.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_knowledge_retrieval_challenge.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_loaded_model_identity.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_maintenance_retention_gate.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_managed_realtime_state.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_ml_curation_marker.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_ml_retention_inventory_safety.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_quality_diagnostic_privacy.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_realtime_parity_query.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_rejected_training_evidence.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_retail_agent_evidence.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_retail_demand_forecast.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_retail_training_recovery_identity.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_review_app_grants.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_runtime_business_dates.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_runtime_validation_error_privacy.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_score_smoke_safety.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_scoring_input_receipt.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_screenshot_runtime_bounds.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_serverless_compatibility.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_stream_finalization.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_table_growth_review.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "path": "tests/test_weekly_selection_recovery.py",
+      "check": "Python AST",
+      "pass": true
+    },
+    {
+      "check": "git diff --check",
+      "exit_code": 0
+    }
+  ]
+}

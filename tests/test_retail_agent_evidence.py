@@ -3,6 +3,7 @@
 import ast
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 import re
 import runpy
 import time
@@ -168,7 +169,26 @@ def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence()
 def chat():
     return load("AGENT_CHAT.py", {"ROUTES", "route", "sales_request", "ask_agent", "INJECTION_PATTERNS", "is_safe"},
                 get_sales_summary=Mock(return_value="sales data"), search_knowledge=Mock(return_value="unrelated text"),
-                get_customer_360=Mock(return_value=None), get_ml_model_summary=Mock())
+                get_customer_360=Mock(return_value=None), get_ml_model_summary=Mock(),
+                CAT="fixture", spark=Mock(), read_publication=Mock(return_value=SimpleNamespace(
+                    publication_id="approved-fixture", status="PUBLISHED")))
+
+
+@pytest.mark.parametrize("status", [None, "TRANSFORMING", "VERIFYING"])
+def test_interactive_sales_refuses_unpublished_curation(chat, status):
+    chat["read_publication"].return_value = None if status is None else SimpleNamespace(status=status)
+    assert chat["ask_agent"]("sales")["status"] == "UNAVAILABLE"
+    chat["get_sales_summary"].assert_not_called()
+
+
+def test_interactive_sales_refuses_changed_publication(chat):
+    chat["read_publication"].side_effect = [
+        SimpleNamespace(publication_id="approved-fixture", status="PUBLISHED"),
+        SimpleNamespace(publication_id="next-fixture", status="PUBLISHED"),
+    ]
+    answer = chat["ask_agent"]("sales")
+    assert answer["status"] == "UNAVAILABLE" and "sales data" not in answer["answer"]
+    chat["get_sales_summary"].assert_called_once_with(7, None)
 
 
 def test_interactive_unknown_or_forecast_does_not_return_unrelated_data(chat):

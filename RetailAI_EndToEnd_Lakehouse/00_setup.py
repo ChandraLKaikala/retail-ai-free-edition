@@ -124,12 +124,13 @@ try:
     spark.sql(f"CREATE VOLUME IF NOT EXISTS {CAT}.retail_monitoring.{FILE_VOLUME} COMMENT 'Retail AI Free Edition landing files and streaming checkpoints'")
     print(f"✓ Unity Catalog volume ready: {CAT}.retail_monitoring.{FILE_VOLUME}")
 except Exception as e:
-    print("⚠ Could not create the managed volume automatically.")
-    print(f"  Grant CREATE VOLUME on {CAT}.retail_monitoring or create {CAT}.retail_monitoring.{FILE_VOLUME} manually.")
-    print(f"  Details: {str(e)[:220]}")
+    raise RuntimeError(
+        f"Required Unity Catalog volume is unavailable ({type(e).__name__}). "
+        f"Verify access to {CAT}.retail_monitoring.{FILE_VOLUME} before rerunning setup."
+    ) from None
 
 print("\n" + "="*60)
-print("✅ SETUP COMPLETE — FREE EDITION READY")
+print("✅ SETUP COMPLETE — RUNTIME VALIDATION STILL REQUIRED")
 print("="*60)
 print(f"Catalog: {CAT} | Schemas: {len(schemas)} | Quality rules: {len(rules)}")
 print("Storage: Unity Catalog managed volume (no DBFS root dependency)")

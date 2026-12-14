@@ -213,6 +213,20 @@ def check_job_timeouts(live, expected, resource):
         if (type(retries) is not int or type(target_retries) is not int
                 or retries < 0 or retries != target_retries):
             sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
+        # The Jobs API omits a zero retry interval. Preserve that default while
+        # rejecting delayed retries that differ from the reviewed execution plan.
+        target_interval = task.get("min_retry_interval_millis", 0)
+        actual_interval = actual.get("min_retry_interval_millis", 0)
+        if (type(target_interval) is not int or target_interval < 0
+                or type(actual_interval) is not int or actual_interval != target_interval):
+            sys.exit(f"Live task retry interval differs from the deployment target: {resource}/{key}")
+        # Only compare an explicit auto-optimization policy: omitted settings are
+        # platform managed and are not an assertion that optimization is disabled.
+        if "disable_auto_optimization" in task:
+            target_policy = task["disable_auto_optimization"]
+            actual_policy = actual.get("disable_auto_optimization", False)
+            if type(target_policy) is not bool or type(actual_policy) is not bool or actual_policy != target_policy:
+                sys.exit(f"Live task retry optimization policy differs from the deployment target: {resource}/{key}")
     # The provider job's explicit authorization flag is part of its safety contract.
     expected_flags = [p.get("default") for p in expected.get("parameters", [])
                       if p.get("name") == "marketplace_use_authorized"]

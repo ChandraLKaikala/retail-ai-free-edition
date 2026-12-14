@@ -84,7 +84,10 @@ def publish(table, key, source):
     if not full_snapshot and name not in date_sensitive:
         if name in expanded_dimensions_and_returns and not has_expanded_batch:
             return
-        if not has_daily_batch or name not in incremental_silver.keys() | incremental_gold.keys():
+        # Expanded fixtures can add or revise products, changing supplier counts.
+        refresh_suppliers = name == "supplier_performance" and has_expanded_batch
+        if not has_daily_batch or (not refresh_suppliers
+                and name not in incremental_silver.keys() | incremental_gold.keys()):
             return
     columns = spark.table(full_name).columns
     source_columns = spark.sql(source).columns

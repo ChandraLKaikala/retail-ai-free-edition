@@ -251,6 +251,33 @@ class LiveJobExecutionContractTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     check_job_timeouts(live, self.settings, "jobs.example")
 
+    def test_retry_interval_preserves_api_default_and_rejects_drift(self):
+        live = copy.deepcopy(self.settings)
+        live["tasks"][0]["min_retry_interval_millis"] = 0
+        check_job_timeouts(live, self.settings, "jobs.example")
+        for interval in (86_400_000, -1, True, None, "0"):
+            with self.subTest(interval=interval):
+                live["tasks"][0]["min_retry_interval_millis"] = interval
+                with self.assertRaisesRegex(SystemExit, "retry interval"):
+                    check_job_timeouts(live, self.settings, "jobs.example")
+        self.settings["tasks"][0]["min_retry_interval_millis"] = 1500
+        live["tasks"][0]["min_retry_interval_millis"] = 1500
+        check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_explicit_optimization_policy_is_preserved(self):
+        self.settings["tasks"][0]["disable_auto_optimization"] = True
+        for policy in (False, None, 1, "true"):
+            with self.subTest(policy=policy):
+                live = copy.deepcopy(self.settings)
+                live["tasks"][0]["disable_auto_optimization"] = policy
+                with self.assertRaisesRegex(SystemExit, "retry optimization"):
+                    check_job_timeouts(live, self.settings, "jobs.example")
+        check_job_timeouts(copy.deepcopy(self.settings), self.settings, "jobs.example")
+        self.settings["tasks"][0]["disable_auto_optimization"] = False
+        live = copy.deepcopy(self.settings)
+        del live["tasks"][0]["disable_auto_optimization"]
+        check_job_timeouts(live, self.settings, "jobs.example")
+
 
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):
@@ -358,6 +385,7 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
                 ({}, {"run_if": "ALL_DONE"}),
                 ({}, {"depends_on": []}),
                 ({}, {"retry_on_timeout": True}),
+                ({}, {"min_retry_interval_millis": 86_400_000}),
             ):
                 with self.subTest(action=action, job_change=job_change, task_change=task_change):
                     observed = copy.deepcopy(self.target if action == "update" else self.live)

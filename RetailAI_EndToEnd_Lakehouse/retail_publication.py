@@ -48,6 +48,27 @@ def read_publication(spark, table):
     return Publication(row.publication_id, row.status, row.published_version, batches, row.candidate_version)
 
 
+def published_frame(spark, table, statement, row_limit=1000):
+    """Materialize a bounded notebook result within one cooperative publication.
+
+    Collect before the second marker read: returning a lazy source DataFrame
+    would defer execution until after the publication check. This guard requires
+    every curation writer to use the existing publication protocol.
+    """
+    if type(row_limit) is not int or not 1 <= row_limit <= 1000:
+        raise ValueError("Notebook result limit must be between 1 and 1000.")
+    before = read_publication(spark, table)
+    if before is None or before.status != "PUBLISHED":
+        raise RuntimeError("Retail notebook requires a completed curation publication.")
+    frame = spark.sql(statement)
+    rows = frame.limit(row_limit + 1).collect()
+    if len(rows) > row_limit:
+        raise RuntimeError("Retail notebook result exceeds its display budget; narrow the query.")
+    if read_publication(spark, table) != before:
+        raise RuntimeError("Curation publication changed while reading notebook results.")
+    return spark.createDataFrame(rows, schema=frame.schema)
+
+
 def validated_batch_ids(batches):
     if not isinstance(batches, (list, tuple, set, frozenset)):
         raise ValueError("Expected an explicit collection of ingestion batch IDs.")

@@ -18,7 +18,7 @@
 # MAGIC * Timeliness (future date checks)
 # MAGIC * Consistency (cross-field validation)
 # MAGIC 
-# MAGIC **Severity Levels:** Critical, Error, Warning, Informational
+# MAGIC **Severity Levels:** Stored values must be exactly `critical`, `error`, `warning`, or `informational`. Unknown or missing severity blocks publication.
 # MAGIC 
 # MAGIC **Output:** Pass/Fail status, violation counts, failure percentages — written to `quality_results` and aggregated into `quality_summary`
 

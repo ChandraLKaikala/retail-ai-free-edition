@@ -1,0 +1,12 @@
+{
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "branch": "main",
+  "sha": "81aa33572209a1119f5e50853b2259682cdba29a",
+  "review_branch": "audit/2026-12-14-retail-ai",
+  "initial_state": "clean",
+  "tracked_files": 109,
+  "physical_lines": 17089,
+  "notebook_cells": 127,
+  "inventory_command": "git ls-files -z",
+  "binary_files": 0
+}

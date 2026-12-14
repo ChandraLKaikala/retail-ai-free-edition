@@ -339,9 +339,9 @@ QUERIES = {
         ORDER BY batch_finished_at DESC,microbatch_id DESC LIMIT 10
     """,
     "products": f"""
-        SELECT product_name, total_revenue AS gross_sales, approved_refunds AS refunds, avg_review_rating AS rating_avg
+        SELECT product_name, total_revenue AS net_revenue, approved_refunds AS refunds, avg_review_rating AS rating_avg
         FROM {CATALOG}.retail_gold.product_kpis
-        ORDER BY gross_sales DESC LIMIT 10
+        ORDER BY net_revenue DESC LIMIT 10
     """,
     "stores": f"""
         SELECT store_name, total_revenue, total_orders

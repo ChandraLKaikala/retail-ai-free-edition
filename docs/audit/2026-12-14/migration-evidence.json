@@ -1,0 +1,12 @@
+{
+  "execution": "local SQLite portability fixture using actual shared managed SQL; not Databricks",
+  "input": "two generated latest order states; Completed 30-3 and Cancelled 15-2",
+  "current_stream_revenue": 40.0,
+  "cancellation_aware_revenue": 27.0,
+  "difference": 13.0,
+  "current_stream_order_count": 2,
+  "source": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+  "binary_float_sum_repr": "0.30000000000000004",
+  "decimal_sum": "0.30",
+  "money_limitation": "Representation gap is verified. No live aggregate or observed cent-level loss was measured. Stored DOUBLE to DECIMAL migration requires historical contract approval."
+}
