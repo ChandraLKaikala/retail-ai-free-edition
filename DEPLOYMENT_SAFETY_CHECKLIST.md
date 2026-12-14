@@ -1,12 +1,12 @@
 # Retail AI deployment safety checklist — December 14, 2026
 
-**Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`. No resource YAML, existing IDs, schedules, checkpoint path, data schema or live permission was changed.
+**Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`; current implementation: `827cc85582066f3ac8d8b5eb03d3727265f777ec`. No resource YAML, existing IDs, schedules, checkpoint path, active data schema or live permission was changed.
 
 ## Preserve this source/historical contract
 
 | Asset / constraint | Recorded value | Evidence level |
 | --- | --- | --- |
-| Default/review branches | `main` / `audit/2026-12-14-retail-ci-followup` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
+| Default/review branches | `main` / `audit/2026-12-14-retail-contract-guards` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
 | Active target | `free`; catalog `workspace`; UNPAUSED | Current repository; historical free-target deploy log |
 | Isolated default target | `dev`; catalog `retail_demo_dev`; PAUSED | Current YAML and local guards; actual resources unknown |
 | Existing job | `811838708955398`; `retail_ai_e2e_job` | Repository/documented history; current API readback BLOCKED |
@@ -57,4 +57,12 @@ Keep VACUUM opt-in and at the existing 168h retention or a longer approved value
 
 ## Concurrent main update
 
-Owner merge commit `3c4558e2e5ca2a344165790acd441824ec3a1bc6` is dated December 14 at 04:01:32 America/Chicago. This review follows main `e22623c86a0c0313a4fd98fa52a8dcf91190dc43` on a fresh isolated branch. Default branch and remote refs were not modified by the audit agent. All owner changes are retained; the added scanner file is corrected in place. Verify current flags/bindings and actual deployed source before approving any new deployment.
+Owner merge commit `3c4558e2e5ca2a344165790acd441824ec3a1bc6` is dated December 14 at 04:01:32 America/Chicago. The earlier security review followed main `e22623c86a0c0313a4fd98fa52a8dcf91190dc43`; the current branch follows the later owner merge recorded below. Default branch and remote refs were not modified by the audit agent. All owner changes are retained; the added scanner file is corrected in place. Verify current flags/bindings and actual deployed source before approving any new deployment.
+
+## Continuation prerequisites
+
+The schema/coercion correction changes only optional monetary validation. Regenerate any previously reviewed money dry-run receipt because its module hash no longer matches; investigate any newly rejected key/non-money type mismatch instead of adding a coercive cast. An intended type migration requires a separate explicit contract. Keep all existing sources, immutable candidates and evidence. The two App rendering fixes require a separately approved deployment of the existing App; no new resource or permission is required by the source change. Final exact-head CI/security results and native validation remain separate gates.
+
+## Owner merge and preserved source equivalence
+
+Current branch `audit/2026-12-14-retail-contract-guards` starts from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The owner push CI was still running at this observation, so its deployment outcome and current native state remain unverified. The audit agent preserved owner history and performed no default-branch merge or native action.

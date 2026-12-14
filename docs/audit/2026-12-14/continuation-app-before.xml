@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="0.470" timestamp="2026-12-14T06:07:41.066195-06:00" hostname="86a34098ac4e"><testcase classname="tests.test_app_rendering" name="test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results" time="0.363"><failure message="subprocess.CalledProcessError: Command '['node', '/workspace/scratch/643f3d67d927/retail-ai-free-edition/pytest-of-agent/pytest-0/test_metrics_renderer_distingu0/metrics-status-regression.js']' returned non-zero exit status 1.">tmp_path = PosixPath('/workspace/scratch/643f3d67d927/retail-ai-free-edition/pytest-of-agent/pytest-0/test_metrics_renderer_distingu0')
+
+    def test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results(tmp_path):
+        """Execute the shipped renderer; failed reads cannot become an empty-history claim."""
+        source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+        html = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+        functions = html.split("&lt;script&gt;", 1)[1].split("document.getElementById('chat-form')", 1)[0]
+        script = r"""
+    const assert = require('node:assert/strict');
+    function element() { return {children: [], style: {}, textContent: '',
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; this.textContent = ''; }}; }
+    const nodes = {'metrics-grid': element(), 'pipeline-runs': element()};
+    const document = {getElementById: id =&gt; nodes[id], createElement: element,
+      createTextNode: text =&gt; ({children: [], textContent: text})};
+    let mode, parsed = 0;
+    const fetch = async () =&gt; {
+      if (mode === 'network') throw new Error('private-network-diagnostic');
+      return {ok: mode !== 'http503', json: async () =&gt; {
+        parsed++;
+        if (mode === 'malformed') throw new Error('private-payload');
+        if (mode === 'null') return null;
+        if (mode === 'array') return [];
+        const data = {publication: {status: 'PUBLISHED', published_at: '2026-12-14T00:00:00Z', published_version: 'fixture'},
+                      revenue: {total_revenue: '27.00', total_orders: '1'}};
+        if (mode === 'partial') data.unavailable = ['pipeline_runs'];
+        else if (mode === 'empty') data.pipeline_runs = [];
+        else if (mode === 'success') data.pipeline_runs = [{notebook: 'generated-check', status: 'SUCCEEDED', start_time: '2026-12-14T00:00:00Z'}];
+        return data;
+      }};
+    };
+    """ + functions + r"""
+    (async () =&gt; {
+      const text = node =&gt; [node.textContent, ...node.children.map(text)].join(' ').trim();
+      for (mode of ['http503', 'network', 'malformed', 'null', 'array', 'partial', 'missing', 'empty', 'success']) {
+        nodes['metrics-grid'].replaceChildren();
+        nodes['pipeline-runs'].replaceChildren();
+        nodes['pipeline-runs'].textContent = 'Loading...';
+        const beforeParsed = parsed;
+        await loadMetrics();
+        const history = text(nodes['pipeline-runs']);
+        assert.ok(!history.includes('Loading'), mode);
+        assert.ok(!history.includes('private-'), mode);
+        if (mode === 'success') assert.match(history, /generated-check.*SUCCEEDED/);
+        else if (mode === 'empty') assert.match(history, /No pipeline runs found/);
+        else {
+          assert.match(history, /unavailable/i, mode);
+          assert.ok(!history.includes('No pipeline runs found'), mode);
+        }
+        if (['http503', 'network', 'malformed', 'null', 'array'].includes(mode)) {
+          assert.match(text(nodes['metrics-grid']), /unavailable/i, mode);
+        } else assert.ok(text(nodes['metrics-grid']).includes('$27'), mode);
+        if (mode === 'http503') assert.equal(parsed, beforeParsed);
+      }
+    })().catch(error =&gt; {console.error(error); process.exitCode = 1;});
+    """
+        path = tmp_path / "metrics-status-regression.js"
+        path.write_text(script)
+&gt;       subprocess.run(["node", str(path)], check=True)
+
+tests/test_app_rendering.py:458:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = False, timeout = None, check = True
+popenargs = (['node', '/workspace/scratch/643f3d67d927/retail-ai-free-edition/pytest-of-agent/pytest-0/test_metrics_renderer_distingu0/metrics-status-regression.js'],)
+kwargs = {}
+process = &lt;Popen: returncode: 1 args: ['node', '/workspace/scratch/643f3d67d927/retail...&gt;
+stdout = None, stderr = None, retcode = 1
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output &amp; stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+&gt;               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['node', '/workspace/scratch/643f3d67d927/retail-ai-free-edition/pytest-of-agent/pytest-0/test_metrics_renderer_distingu0/metrics-status-regression.js']' returned non-zero exit status 1.
+
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/subprocess.py:571: CalledProcessError</failure></testcase><testcase classname="tests.test_app_rendering" name="test_available_table_labels_follow_the_configured_catalog" time="0.003"><failure message="assert '&lt;code&gt;retail_demo_dev.retail_gold.daily_sales_summary&lt;/code&gt;' in '\n&lt;!DOCTYPE html&gt;\n&lt;html lang=&quot;en&quot;&gt;\n&lt;head&gt;\n&lt;meta charset=&quot;UTF-8&quot;&gt;\n&lt;meta name=&quot;viewport&quot; content=&quot;width=device-widt...\'submit\', event =&gt; {\n  event.preventDefault();\n  sendChat();\n});\n\nloadMetrics();\n&lt;/script&gt;\n&lt;/body&gt;\n&lt;/html&gt;\n'">def test_available_table_labels_follow_the_configured_catalog():
+        """The display must describe the catalog used by configured SQL, including dev."""
+        source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        html = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+        index = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "index")
+        index.decorator_list = []
+        for catalog in ("workspace", "retail_demo_dev"):
+            scope = {"HTML": html, "CATALOG": catalog}
+            exec(compile(ast.Module(body=[index], type_ignores=[]), "&lt;app-index&gt;", "exec"), scope)
+            rendered = scope["index"]()
+&gt;           assert f"&lt;code&gt;{catalog}.retail_gold.daily_sales_summary&lt;/code&gt;" in rendered
+E           assert '&lt;code&gt;retail_demo_dev.retail_gold.daily_sales_summary&lt;/code&gt;' in '\n&lt;!DOCTYPE html&gt;\n&lt;html lang="en"&gt;\n&lt;head&gt;\n&lt;meta charset="UTF-8"&gt;\n&lt;meta name="viewport" content="width=device-widt...\'submit\', event =&gt; {\n  event.preventDefault();\n  sendChat();\n});\n\nloadMetrics();\n&lt;/script&gt;\n&lt;/body&gt;\n&lt;/html&gt;\n'
+
+tests/test_app_rendering.py:473: AssertionError</failure></testcase></testsuite></testsuites>

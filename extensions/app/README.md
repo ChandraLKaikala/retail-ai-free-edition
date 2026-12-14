@@ -24,6 +24,8 @@ The chat endpoint accepts a JSON object with a text `message` of at most 2,000 c
 
 The frontend checks the HTTP response and requires a nonblank text answer. HTTP failures, malformed JSON, invalid answer payloads and network failures display a safe availability message and re-enable submission. A second click while a request is pending and an empty input do not send another request. Executed-JavaScript tests cover these cases with HTTP/DOM doubles; they do not establish live authentication or browser compatibility.
 
+Metrics failures mark both the metrics grid and pipeline history as unavailable. A failed, missing or explicitly unavailable pipeline result is never presented as an empty run history; a valid empty array retains its separate no-runs message. The Available Tables labels use the validated `RETAIL_CATALOG` binding, including isolated development catalogs. These behaviors have offline renderer/route regressions; live browser acceptance remains separate.
+
 Requests are limited to 16 KiB, with up to three warehouse queries per app process and a five-second wait for a query slot. Responses carry no-store and browser security headers. Missing metric rows and entirely null aggregates are reported as unavailable.
 
 The `/healthz` endpoint reports process liveness. Complete metrics responses are cached in process for 15 seconds under the app service identity. Partial or failed results are not cached. Concurrent cache misses share a single in-process refresh; callers unable to obtain the refresh slot within five seconds receive HTTP 503 rather than launching another query batch. SQL requests time out after 50 seconds. Query failure logs contain only the state or exception class, not SQL error payloads.

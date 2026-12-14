@@ -1,0 +1,337 @@
+{
+  "execution_scope": "Generated local PySpark3.5.8 and executed JavaScript with DOM/HTTP doubles; no native workspace mutation or browser execution.",
+  "before_source_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+  "numeric_and_comparison_probe": {
+    "source_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+    "environment": "local PySpark3.5.8; generated data only; no Delta/native writes",
+    "cases": {
+      "changed_identity_type_and_value": {
+        "result": {
+          "metrics": {
+            "comparison_rows": 1,
+            "candidate_only_keys": 0,
+            "legacy_only_keys": 0,
+            "payment_id_changed_rows": 0,
+            "order_id_changed_rows": 0,
+            "amount_absolute_delta": "0.00",
+            "amount_legacy_conversion_invalid": 0,
+            "amount_changed_rows": 0,
+            "method_changed_rows": 0,
+            "payment_status_changed_rows": 0,
+            "payment_date_changed_rows": 0,
+            "currency_changed_rows": 0,
+            "transaction_ref_changed_rows": 0
+          },
+          "candidate_schema": "struct<payment_id:string,order_id:string,amount:decimal(12,2),method:string,payment_status:string,payment_date:string,currency:string,transaction_ref:string>",
+          "legacy_schema": "struct<payment_id:bigint,order_id:string,amount:double,method:string,payment_status:string,payment_date:string,currency:string,transaction_ref:string>"
+        }
+      },
+      "quantity_1.5": {
+        "exception": "ValueError",
+        "message": "Monetary candidate rejected order_items input counts: {'quantity_invalid': 1}"
+      },
+      "quantity_1e0": {
+        "exception": "ValueError",
+        "message": "Monetary candidate rejected order_items input counts: {'quantity_invalid': 1}"
+      },
+      "quantity_001": {
+        "result": {
+          "profile": {
+            "rows": 1,
+            "distinct_keys": 1,
+            "non_null_keys": 1,
+            "blank_key_invalid": 0,
+            "unit_price_invalid": 0,
+            "unit_price_rounded": 0,
+            "unit_price_max_observed": "1.000000000000000000",
+            "line_total_invalid": 0,
+            "line_total_rounded": 0,
+            "line_total_max_observed": "1.000000000000000000",
+            "discount_pct_invalid": 0,
+            "quantity_invalid": 0,
+            "source_types": {
+              "unit_price": "string",
+              "line_total": "string",
+              "discount_pct": "string"
+            },
+            "conservative_aggregate_bounds": {
+              "unit_price": "1.005000000000000000",
+              "line_total": "1.005000000000000000"
+            }
+          },
+          "retained_quantity_type": "string"
+        }
+      },
+      "quantity_1": {
+        "result": {
+          "profile": {
+            "rows": 1,
+            "distinct_keys": 1,
+            "non_null_keys": 1,
+            "blank_key_invalid": 0,
+            "unit_price_invalid": 0,
+            "unit_price_rounded": 0,
+            "unit_price_max_observed": "1.000000000000000000",
+            "line_total_invalid": 0,
+            "line_total_rounded": 0,
+            "line_total_max_observed": "1.000000000000000000",
+            "discount_pct_invalid": 0,
+            "quantity_invalid": 0,
+            "source_types": {
+              "unit_price": "string",
+              "line_total": "string",
+              "discount_pct": "string"
+            },
+            "conservative_aggregate_bounds": {
+              "unit_price": "1.005000000000000000",
+              "line_total": "1.005000000000000000"
+            }
+          },
+          "retained_quantity_type": "string"
+        }
+      },
+      "quantity_1.0": {
+        "exception": "ValueError",
+        "message": "Monetary candidate rejected order_items input counts: {'quantity_invalid': 1}"
+      },
+      "quantity_-1": {
+        "exception": "ValueError",
+        "message": "Monetary candidate rejected order_items input counts: {'quantity_invalid': 1}"
+      },
+      "quantity_1.0000000000000000001": {
+        "exception": "ValueError",
+        "message": "Monetary candidate rejected order_items input counts: {'quantity_invalid': 1}"
+      },
+      "money_+01.005": {
+        "sql": {
+          "valid": true,
+          "amount": "1.01"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "1.01"
+        }
+      },
+      "money_0000e-100": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "0.00"
+        }
+      },
+      "money_1.e2": {
+        "sql": {
+          "valid": false,
+          "amount": "100.00"
+        },
+        "oracle": {
+          "valid": false,
+          "error": "Invalid monetary representation"
+        }
+      },
+      "money_.5": {
+        "sql": {
+          "valid": false,
+          "amount": "0.50"
+        },
+        "oracle": {
+          "valid": false,
+          "error": "Invalid monetary representation"
+        }
+      },
+      "money_1e+0001": {
+        "sql": {
+          "valid": true,
+          "amount": "10.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "10.00"
+        }
+      },
+      "money_1.00E-17": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "0.00"
+        }
+      },
+      "money_0.0000000000000000010": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "0.00"
+        }
+      },
+      "money_-0": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "-0.00"
+        }
+      },
+      "money_-0.000": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "-0.00"
+        }
+      },
+      "money_0.0E-100": {
+        "sql": {
+          "valid": true,
+          "amount": "0.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "0.00"
+        }
+      },
+      "money_1000000000000000000000000000e-20": {
+        "sql": {
+          "valid": true,
+          "amount": "10000000.00"
+        },
+        "oracle": {
+          "valid": true,
+          "amount": "10000000.00"
+        }
+      }
+    }
+  },
+  "foreign_key_probe": {
+    "source_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+    "scope": "Actual build_candidate on generated local Spark inputs; no native/table writes",
+    "source_customer_keys": [
+      "01",
+      "1"
+    ],
+    "order_customer_id": 1,
+    "customer_profiles": {
+      "rows": 2,
+      "distinct_keys": 2,
+      "non_null_keys": 2,
+      "blank_key_invalid": 0,
+      "date_invalid": 0,
+      "source_types": {},
+      "conservative_aggregate_bounds": {}
+    },
+    "order_profiles": {
+      "rows": 3,
+      "distinct_keys": 3,
+      "non_null_keys": 3,
+      "blank_key_invalid": 0,
+      "date_invalid": 0,
+      "order_total_invalid": 0,
+      "order_total_rounded": 0,
+      "order_total_max_observed": "30.000000000000000000",
+      "discount_amount_invalid": 0,
+      "discount_amount_rounded": 0,
+      "discount_amount_max_observed": "3.000000000000000000",
+      "tax_amount_invalid": 0,
+      "tax_amount_rounded": 0,
+      "tax_amount_max_observed": "2.160000000000000000",
+      "currency_invalid": 0,
+      "status_invalid": 0,
+      "discount_exceeds_total_invalid": 0,
+      "source_types": {
+        "order_total": "double",
+        "discount_amount": "double",
+        "tax_amount": "double"
+      },
+      "conservative_aggregate_bounds": {
+        "order_total": "90.015000000000000000",
+        "discount_amount": "9.015000000000000000",
+        "tax_amount": "6.495000000000000000"
+      }
+    },
+    "order_revenue_sum": "27.00",
+    "customer_kpis": [
+      {
+        "customer_id": "01",
+        "total_revenue": "27.00",
+        "total_orders": 2
+      },
+      {
+        "customer_id": "1",
+        "total_revenue": "27.00",
+        "total_orders": 2
+      }
+    ]
+  },
+  "app_renderer_probe": {
+    "source_path": "retail-ai-free-edition/extensions/app/app.py",
+    "source_sha256": "bdfa6b596d1b8bbebe7bfa3b8f52ed499a9604632c6278d639c907f6f2f5697e",
+    "execution_scope": "Shipped JavaScript executed under Node with DOM/HTTP doubles; no real browser or Databricks",
+    "results": [
+      {
+        "mode": "http503",
+        "metrics": "Error loading metrics. Make sure the E2E job has been run.",
+        "pipeline_runs": "Loading..."
+      },
+      {
+        "mode": "network",
+        "metrics": "Error loading metrics. Make sure the E2E job has been run.",
+        "pipeline_runs": "Loading..."
+      },
+      {
+        "mode": "malformed",
+        "metrics": "Error loading metrics. Make sure the E2E job has been run.",
+        "pipeline_runs": "Loading..."
+      },
+      {
+        "mode": "null",
+        "metrics": "Error loading metrics. Make sure the E2E job has been run.",
+        "pipeline_runs": "Loading..."
+      },
+      {
+        "mode": "array",
+        "metrics": "",
+        "pipeline_runs": "No pipeline runs found. Run the E2E job first."
+      },
+      {
+        "mode": "partial",
+        "metrics": "Some metrics are unavailable pipeline_runs Try again or check app logs. Total Revenue $27 1 orders Data publication PUBLISHED Published: 2026-12-14T00:00:00Z | Version: fixture",
+        "pipeline_runs": "No pipeline runs found. Run the E2E job first."
+      },
+      {
+        "mode": "empty",
+        "metrics": "Total Revenue $27 1 orders Data publication PUBLISHED Published: 2026-12-14T00:00:00Z | Version: fixture",
+        "pipeline_runs": "No pipeline runs found. Run the E2E job first."
+      }
+    ]
+  },
+  "independent_backend_empty_probe": {
+    "scope": "AST-extracted unchanged collect_metrics using successful empty SQL result; no service calls",
+    "source_sha256": "8d02b8fd0e8e1ac91269e97d321c82214c446dfaf7690e9f46e62418ead1397e",
+    "response": {
+      "publication": {
+        "publication_id": "fixture",
+        "status": "PUBLISHED",
+        "published_version": "v1",
+        "candidate_version": "v1",
+        "published_at": "2026-12-14T00:00:00Z"
+      },
+      "unavailable": [
+        "pipeline_runs"
+      ]
+    },
+    "pipeline_runs_present": false,
+    "empty_success_marked_unavailable": true
+  }
+}

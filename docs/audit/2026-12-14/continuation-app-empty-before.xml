@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.089" timestamp="2026-12-14T06:23:48.817074-06:00" hostname="86a34098ac4e"><testcase classname="tests.test_app_rendering" name="test_metrics_endpoint_preserves_empty_history_through_actual_renderer" time="0.011"><failure message="AssertionError: assert None == []&#10; +  where None = &lt;built-in method get of dict object at 0x7fc1867b0d80&gt;('pipeline_runs')&#10; +    where &lt;built-in method get of dict object at 0x7fc1867b0d80&gt; = {'publication': {'candidate_version': 'v1', 'publication_id': 'fixture', 'published_at': '2026-12-14T00:00:00Z', 'published_version': 'v1', ...}, 'revenue': {'total_orders': '1', 'total_revenue': '27.00'}, 'unavailable': ['pipeline_runs']}.get">tmp_path = PosixPath('/workspace/scratch/643f3d67d927/retail-ai-free-edition/pytest-of-agent/pytest-3/test_metrics_endpoint_preserve0')
+
+    def test_metrics_endpoint_preserves_empty_history_through_actual_renderer(tmp_path):
+        """A successful empty list must survive collection, API caching and rendering."""
+        import json
+        import re
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime
+        from threading import Lock
+
+        source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name in {"metrics", "collect_metrics", "read_publication", "published_generation"}]
+        for node in nodes:
+            node.decorator_list = []
+        published = {"publication_id": "fixture", "status": "PUBLISHED", "published_version": "v1",
+                     "candidate_version": "v1", "published_at": "2026-12-14T00:00:00Z"}
+        queries = {"publication": "publication", "revenue": "revenue", "pipeline_runs": "pipeline_runs"}
+        scope = {"METRIC_QUERIES": queries, "CURATED_METRICS": {"revenue"}, "ThreadPoolExecutor": ThreadPoolExecutor,
+                 "metrics_lock": Lock(), "metrics_refresh_lock": Lock(), "metrics_cache": {"value": None, "expires": 0},
+                 "jsonify": lambda value: value, "datetime": datetime, "re": re, "time": time}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "&lt;metrics-endpoint&gt;", "exec"), scope)
+        rendered_cases = []
+        valid_scalar = [{"total_revenue": "27.00", "total_orders": "1"}]
+        nonempty = [{"notebook": "generated-check", "status": "SUCCEEDED", "start_time": "2026-12-14T00:00:00Z"}]
+        for name, history, scalar, expected_text in (
+            ("empty", [], valid_scalar, "No pipeline runs found"),
+            ("error", [{"error": "generated unavailable"}], valid_scalar, "Pipeline runs unavailable"),
+            ("nonempty", nonempty, valid_scalar, "generated-check SUCCEEDED"),
+            ("missing_scalar", [], [], "No pipeline runs found"),
+            ("null_scalar", [], [{"total_revenue": None, "total_orders": None}], "No pipeline runs found"),
+        ):
+            responses = {"publication": [published], "revenue": scalar, "pipeline_runs": history}
+            scope["run_sql"] = responses.__getitem__
+            scope["metrics_cache"].update(value=None, expires=0)
+            result = scope["metrics"]()
+            if name == "error":
+                assert "pipeline_runs" not in result and "pipeline_runs" in result["unavailable"]
+            else:
+&gt;               assert result.get("pipeline_runs") == history
+E               AssertionError: assert None == []
+E                +  where None = &lt;built-in method get of dict object at 0x7fc1867b0d80&gt;('pipeline_runs')
+E                +    where &lt;built-in method get of dict object at 0x7fc1867b0d80&gt; = {'publication': {'candidate_version': 'v1', 'publication_id': 'fixture', 'published_at': '2026-12-14T00:00:00Z', 'published_version': 'v1', ...}, 'revenue': {'total_orders': '1', 'total_revenue': '27.00'}, 'unavailable': ['pipeline_runs']}.get
+
+tests/test_app_rendering.py:517: AssertionError</failure></testcase></testsuite></testsuites>

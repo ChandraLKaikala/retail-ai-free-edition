@@ -15,7 +15,7 @@ from uuid import uuid4
 from pathlib import Path
 
 from retail_monetary_contract import (
-    CONTRACT_VERSION, AMOUNT_SQL_TYPE, AGGREGATE_SQL_TYPE, MAX_AGGREGATE,
+    CONTRACT_VERSION, AMOUNT_SQL_TYPE, AGGREGATE_SQL_TYPE, RATE_SQL_TYPE, MAX_AGGREGATE,
     money_sql, money_is_valid_sql, observed_decimal_sql, rate_sql,
     rate_is_valid_sql, round_money_sql, decimal_zero_sql,
 )
@@ -68,6 +68,13 @@ OUTPUT_MONEY = {
     "product_kpis": ["price", "total_revenue", "approved_refunds"],
     "store_performance": ["total_revenue", "avg_order_value"],
     "executive_kpi": ["total_revenue", "avg_order_value"],
+}
+# These are the only non-currency fields whose types intentionally change.
+# All other reader fields, especially business keys, retain their exact type.
+OUTPUT_DECIMAL_RATIOS = {
+    "dim_products": {"margin_pct": AGGREGATE_SQL_TYPE.lower()},
+    "fact_order_items": {"discount_pct": RATE_SQL_TYPE.lower()},
+    "product_kpis": {"margin_pct": AGGREGATE_SQL_TYPE.lower()},
 }
 
 
@@ -251,6 +258,11 @@ def build_candidate(spark, sources, as_of_date, run_id=None):
             if name in MONEY_INPUTS: outputs["bronze_" + name] = projected
         for name, references in SOURCE_FOREIGN_KEYS.items():
             for foreign_key, target in references.items():
+                # Unique STRING keys '01' and '1' both match BIGINT 1 under
+                # Spark coercion. Type equality is required before checking
+                # membership, otherwise a later join can multiply revenue.
+                if sources[name].schema[foreign_key].dataType != sources[target].schema[SOURCE_KEYS[target]].dataType:
+                    raise ValueError(f"Foreign-key type mismatch for {name}.{foreign_key}")
                 if sources[name].join(sources[target].select(SOURCE_KEYS[target]),
                                       sources[name][foreign_key] == sources[target][SOURCE_KEYS[target]],
                                       "left_anti").limit(1).count():
@@ -279,11 +291,17 @@ def compare_candidate(candidate, legacy, name):
     if set(candidate.columns) != set(legacy.columns):
         raise RuntimeError(f"Candidate reader column contract differs for {name}")
     expected_type = AMOUNT_SQL_TYPE.lower() if name.startswith(("dim_", "fact_")) else AGGREGATE_SQL_TYPE.lower()
+    converted_types = dict(OUTPUT_DECIMAL_RATIOS.get(name, {}))
     for column in monetary:
         # Product price is an atomic amount even inside the product Gold mart.
-        target = AMOUNT_SQL_TYPE.lower() if name == "product_kpis" and column == "price" else expected_type
-        if candidate.schema[column].dataType.simpleString() != target:
-            raise RuntimeError(f"Unexpected candidate monetary type for {name}.{column}")
+        converted_types[column] = AMOUNT_SQL_TYPE.lower() if name == "product_kpis" and column == "price" else expected_type
+    for column in candidate.columns:
+        target = converted_types.get(column)
+        if target is not None:
+            if candidate.schema[column].dataType.simpleString() != target:
+                raise RuntimeError(f"Unexpected candidate decimal type for {name}.{column}")
+        elif candidate.schema[column].dataType != legacy.schema[column].dataType:
+            raise RuntimeError(f"Non-monetary column type changed for {name}.{column}")
     for label, frame in (("candidate", candidate), ("legacy", legacy)):
         if frame.groupBy(*keys).count().where("count > 1").limit(1).count():
             raise RuntimeError(f"Duplicate {label} comparison keys for {name}")
@@ -312,6 +330,10 @@ def compare_candidate(candidate, legacy, name):
             old = F.expr(f"TRY_CAST(ROUND({observed_decimal_sql('legacy.' + column)},2) AS {AGGREGATE_SQL_TYPE})")
             stats.append(F.sum(F.abs(new - old)).cast("string").alias(column + "_absolute_delta"))
             stats.append(F.count(F.when(F.col("legacy." + column).isNotNull() & old.isNull(), 1)).alias(column + "_legacy_conversion_invalid"))
+        elif column in converted_types:
+            # Comparing DECIMAL to DOUBLE directly casts back to floating point
+            # and can hide an actual changed hundredth in a large margin.
+            old = F.expr(observed_decimal_sql('legacy.' + column))
         stats.append(F.count(F.when(~new.eqNullSafe(old), 1)).alias(column + "_changed_rows"))
     return {"metrics": pairs.agg(*stats).first().asDict(),
             "candidate_schema": candidate.schema.simpleString(), "legacy_schema": legacy.schema.simpleString()}

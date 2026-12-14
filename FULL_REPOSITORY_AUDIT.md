@@ -2,16 +2,16 @@
 
 ## Decision and evidence boundary
 
-**Repository corrections are ready for review; deployment acceptance is BLOCKED.** All 109 baseline tracked files, 17,089 physical text lines and 127 notebook cells were read and accounted for. This is 100% baseline source coverage, not 100% execution coverage or a guarantee of zero defects. No binary files exist in the baseline. Seventeen findings are recorded: fifteen directly corrected locally (thirteen baseline findings, one audit-introduced CI gap and one concurrent-owner scanner regression), plus two versioned implementations requiring native historical verification and migration approval. The latter have executable code, dry-runs, candidate preparation, reader procedures and regression coverage; no native migration is claimed. Severity totals: P0 0, P1 6, P2 9, P3 2.
+**Repository corrections are ready for review; deployment acceptance is BLOCKED.** All 109 baseline tracked files, 17,089 physical text lines and 127 notebook cells were read and accounted for. This is 100% baseline source coverage, not 100% execution coverage or a guarantee of zero defects. No binary files exist in the baseline. Twenty findings are recorded: eighteen directly corrected locally, plus two versioned implementations requiring native historical verification and migration approval. Exact finding provenance distinguishes the original baseline, subsequent audit implementation and concurrent owner changes. The latter have executable code, dry-runs, candidate preparation, reader procedures and regression coverage; no native migration is claimed. Severity totals: P0 0, P1 7, P2 10, P3 3.
 
 - Repository: `ChandraLKaikala/retail-ai-free-edition`; default branch `main`.
 - Reviewed baseline: `81aa33572209a1119f5e50853b2259682cdba29a`, fetched clean from the latest default branch available at audit start.
-- Review branch: `audit/2026-12-14-retail-ci-followup`; initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`. The later audit-introduced CI correction is identified by exact source hashes in the follow-up receipt and the enclosing final commit.
-- [Coverage ledger](AUDIT_COVERAGE.csv) accounts for every final tracked path, retaining baseline counts/provenance and explicit review methods. The [added-file subset](docs/audit/2026-12-14/ADDED_FILE_REVIEW.csv) is a reconcilable subset of the main ledger, not an extra coverage denominator. [Notebook cell receipt](docs/audit/2026-12-14/NOTEBOOK_CELL_REVIEW.csv) records exact cell ranges. [Historical source digests](docs/audit/2026-12-14/tested-source-digests.json) identify the earlier 89-source snapshot. The current [independent 25-file receipt](docs/audit/2026-12-14/independent_remaining_review.json) binds the changed implementation at b44075c; final affected-test hashes are in migration-targeted-final-command.json.
-- Final source: `b44075cee316ce46f2ed4bfe667c015481310ef9`. Integrated local attempt at 134f67b: **401 pass/1 policy failure/0 skip**, 61 subtests. The corrected final affected suite passes **45 cases/70 subtests**; final main collection is 406 cases. Exact-head full CI remains a separate gate. Historical security checkpoint: 331 main +60 helper +4 Delta-RS = 395 passed, 37 subtests; reused unchanged-helper evidence is labeled separately.
+- Review branch: `audit/2026-12-14-retail-contract-guards`; initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`. The later audit-introduced CI correction is identified by exact source hashes in the follow-up receipt and the enclosing final commit.
+- [Coverage ledger](AUDIT_COVERAGE.csv) accounts for every final tracked path, retaining baseline counts/provenance and explicit review methods. The [added-file subset](docs/audit/2026-12-14/ADDED_FILE_REVIEW.csv) is a reconcilable subset of the main ledger, not an extra coverage denominator. [Notebook cell receipt](docs/audit/2026-12-14/NOTEBOOK_CELL_REVIEW.csv) records exact cell ranges. [Historical source digests](docs/audit/2026-12-14/tested-source-digests.json) identify the earlier 89-source snapshot. The earlier [independent 25-file receipt](docs/audit/2026-12-14/independent_remaining_review.json) binds the previous implementation at b44075c. Continuation source hashes and exact affected commands are in continuation-validation.json; later independent review is recorded separately.
+- Current source: `827cc85582066f3ac8d8b5eb03d3727265f777ec` (tree-identical to tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`). This continuation passes **36 distinct affected cases/33 subtests** (27 money and 9 App cases); all 10 new regressions failed before correction. Current main collection is **416 cases**, with all 406 prior case IDs retained. Collection is not a full executed suite. Earlier integrated and targeted results remain historical evidence in the validation chronology; the final published exact-head CI result is supplied externally.
 - Native Databricks execution, live data counts, model artifacts, warehouse/App permissions, dashboard sharing, checkpoint contents and resource binding readback were not verified. The connector is disabled by the workspace administrator and CLI credentials are unavailable. The actual Retail CLI validation attempt exited 1 at authentication. Prior documentation is historical evidence only.
 
-The final coverage ledger contains **207 tracked paths**, including the two ledgers themselves. The original 109-file ledger is preserved verbatim in `docs/audit/2026-12-14/BASELINE_COVERAGE.csv`; the 98 added paths are an exact subset of the current ledger. Source and documentation lines are distinguished from generated evidence: JSON/XML/CSV/log records have complete structured review, with `reviewed_lines=0` to avoid presenting record parsing as line-by-line source review. Every current line and notebook cell is accounted for. The final immutable commit and the two self-referential ledger hashes are supplied by the external Git inventory.
+The final coverage ledger contains every current tracked path, including the two ledgers themselves. The original 109-file ledger is preserved verbatim in `docs/audit/2026-12-14/BASELINE_COVERAGE.csv`; all subsequently added paths are an exact subset of the current ledger. Source and documentation lines are distinguished from generated evidence: JSON/XML/CSV/log records have complete structured review, with `reviewed_lines=0` to avoid presenting record parsing as line-by-line source review. Every current line and notebook cell is accounted for. The final immutable commit and the two self-referential ledger hashes are supplied by the external Git inventory.
 
 ## What, why and how
 
@@ -304,7 +304,7 @@ The first fourteen findings and the later-discovered RET-APP-002 refer to the ex
 | Technical impact | Exact decimal representation is not guaranteed; rounding only at outputs does not replace an exact storage contract. |
 | Business impact | Accounting-grade precision acceptance is unmet. |
 | Correction | Implemented retail-usd-decimal-v2 with source-derived DECIMAL(12, 2) atomic money, DECIMAL(22, 2) aggregates, DECIMAL(3, 2) rates, HALF_UP conversion, strict profile/key/currency/overflow/FK checks, eleven-source version-pinned historical comparisons, read-only default and approved isolated preparation. Python/SQL/App authoritative money text preserves Decimal cents; empty executive sums render unavailable. Original storage/readers remain unchanged pending native cutover. |
-| Regression test | tests/test_monetary_contract.py; tests/test_money_migration_spark.py; tests/test_candidate_materialization.py; tests/test_app_rendering.py; integrated migration-final-pytest.xml. All18 candidate frames exercised on generated local Spark data; no native execution. |
+| Regression test | tests/test_monetary_contract.py; tests/test_money_migration_spark.py; tests/test_candidate_materialization.py; tests/test_app_rendering.py; integrated migration-final-pytest.xml. All 18 candidate frames exercised on generated local Spark data; no native execution. |
 | Deployment implications | IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED: native source profiles/history/types/Delta concurrency, approved discrepancies and reader plan must pass before separate preparation or cutover approval. Optional02 mode defaults off; no active table type altered. |
 | Rollback implications | Keep original physical tables/versions and reader definitions; do not narrow types or reset checkpoints. Approve explicit rollback before migration. |
 | Final verification status | IMPLEMENTED_NATIVE_VERIFICATION_REQUIRED |
@@ -365,7 +365,7 @@ The first review-branch CI run [49257445605](https://github.com/ChandraLKaikala/
 
 ## Concurrent owner changes and security checkpoint
 
-The owner merged PR194 in commit `3c4558e2e5ca2a344165790acd441824ec3a1bc6` at **04:01:32 America/Chicago on December 14** (10:01:32 UTC). Subsequent merges advanced main to `e22623c86a0c0313a4fd98fa52a8dcf91190dc43`. The entire content delta from the published audit reports was one new five-line `.gitleaks.toml`; the other owner changes were merge history. This fresh branch starts from that main commit and replays only the pending CI follow-up, preserving every owner history commit and correcting the new config in place. No audit agent merged or rewrote the default branch.
+The owner merged PR194 in commit `3c4558e2e5ca2a344165790acd441824ec3a1bc6` at **04:01:32 America/Chicago on December 14** (10:01:32 UTC). Subsequent merges advanced main to `e22623c86a0c0313a4fd98fa52a8dcf91190dc43`. The entire content delta from the published audit reports was one new five-line `.gitleaks.toml`; the other owner changes were merge history. The earlier security branch started from that main commit and replayed the pending CI follow-up, preserving every owner history commit and correcting the new config in place. No audit agent merged or rewrote the default branch.
 
 Owner main run [49261486048](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/49261486048) reported **326 passed, one skipped, 37 passing subtests**; its deployment job was explicitly skipped. That specific run did not apply a deployment. Its scanner used the defective custom configuration and its test environment omitted required Spark coverage, so workflow success does not certify those checks. Actual current deployment variables, protected-environment policy and live bindings remain BLOCKED. See [concurrent evidence](docs/audit/2026-12-14/concurrent-owner-evidence.json).
 
@@ -384,9 +384,63 @@ Owner main run [49261486048](https://github.com/ChandraLKaikala/retail-ai-free-e
 | Rollback implications | Preserve default rules and narrow exceptions; do not restore the allowlist-only config or rewrite history |
 | Final verification status | CORRECTED_LOCAL_PASS; fresh branch CI remains to be verified |
 
+## Continuation findings confirmed against 07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b
+
+The requested narrow follow-up found the three defects below. RET-AUDIT-MONEY-001 was introduced in the optional candidate implementation during this audit; it is not an original-baseline defect. The App findings are anchored to the exact preceding review snapshot. This pass did not repeat the original 109-file audit or execute native processing.
+### RET-AUDIT-MONEY-001 — P1 — Implicit Spark type coercion hides changed identities and multiplies candidate customer revenue
+
+**Repository:** `ChandraLKaikala/retail-ai-free-edition`. **File:** `RetailAI_EndToEnd_Lakehouse/retail_money_migration.py`. **Before commit:** `07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b`. **Exact source lines:** 251-257;279-286;300-316; notebook cell not applicable.
+
+| Field | Evidence/disposition |
+| --- | --- |
+| Existing implementation | Foreign-key membership and candidate-to-legacy comparisons use implicit Spark equality without preserving key/non-money data types; Decimal ratio targets are not checked and ratios can compare through DOUBLE. |
+| Evidence | Generated local Spark with unique STRING customer keys 01/1 and BIGINT order customer_id1 passes source checks and assigns27.00 to each customer while fact_orders totals27.00. STRING payment_id01 and BIGINT1 compare as unchanged with no missing keys. A Decimal margin change of 0.01 can compare equal through DOUBLE. Seven focused regressions fail before correction;27 affected money cases and 33 subtests pass after. See continuation-probes.json and continuation-money-before/after.xml. |
+| Root cause | Implicit coercion is lossy for identifiers and exact Decimal ratios; uniqueness and foreign-key membership alone do not guarantee join cardinality when operand types differ. |
+| Technical impact | Candidate joins can multiply aggregates, historical comparisons can hide identity changes, and unreviewed reader type changes can pass the prior guard. |
+| Business impact | An operator could receive misleading migration evidence or a candidate attributing one order population to multiple customers. This was reproduced only with generated data; no live data incidence or migration is claimed. |
+| Correction | Require exact source FK/PK types before joining and exact unchanged reader types before comparison. Allow only the declared monetary,discount_pct andmargin_pct Decimal targets; compare ratios against the observed legacy Decimal representation. No active pipeline or reader binding changes. |
+| Regression test | tests/test_money_migration_spark.py::test_comparison_rejects_implicit_non_money_type_coercion (2 cases);::test_foreign_key_type_coercion_cannot_multiply_customer_revenue;::test_only_documented_decimal_ratio_type_changes_are_accepted (3 cases);::test_decimal_margin_comparison_does_not_round_back_through_binary_float |
+| Deployment implications | Optional migration tooling only. Older dry-run receipts bind older module hashes and must be regenerated; no in-place candidate or consumer replacement. Native execution and any preparation/cutover still require approval. |
+| Rollback implications | Keep the stricter validation unless a separately reviewed key/type migration is intended. A source revert can restore unsafe coercion; preserve all source history, existing candidates and receipt evidence. |
+| Final verification status | CORRECTED_LOCAL_PASS |
+
+### RET-APP-003 — P2 — Metric request failures misrepresent pipeline history
+
+**Repository:** `ChandraLKaikala/retail-ai-free-edition`. **File:** `extensions/app/app.py`. **Before commit:** `07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b`. **Exact source lines:** 223-253;560-629; notebook cell not applicable.
+
+| Field | Evidence/disposition |
+| --- | --- |
+| Existing implementation | The failure branch only replaced the metrics grid; the pipeline branch treated missing/error results as an empty successful read. The collector also marked a successful empty pipeline history unavailable. |
+| Evidence | Root executed the shipped renderer/index with generated DOM/HTTP doubles or a compiled index function: two new cases fail before; the initial 8 App rendering cases pass, then the independently discovered collector gap is fixed and all 9 final App cases pass. Exact scopes, commands and source hashes are in continuation-validation.json; failure outcomes are in continuation-probes.json and continuation-app-before/after.xml. Zero browser/native cases. |
+| Root cause | The failure branch only replaced the metrics grid; the pipeline branch treated missing/error results as an empty successful read. The collector also marked a successful empty pipeline history unavailable. |
+| Technical impact | HTTP/network/malformed responses leave Loading visible; partial failures falsely claim no pipeline runs. |
+| Business impact | HTTP/network/malformed responses leave Loading visible; partial failures falsely claim no pipeline runs. |
+| Correction | Mark both panes unavailable on response failure, reject non-object payloads, and distinguish unavailable pipeline data from a valid empty array. Preserve successful pipeline_runs=[] in the collector while retaining query-error and missing/null scalar policies. |
+| Regression test | tests/test_app_rendering.py::test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results; test_metrics_endpoint_preserves_empty_history_through_actual_renderer |
+| Deployment implications | Requires separately approved update of the existing optional App; no resources, schedules, credentials or sharing changed. |
+| Rollback implications | Revert the App rendering source only if required; preserve all data and resource bindings. |
+| Final verification status | CORRECTED_LOCAL_PASS |
+
+### RET-APP-004 — P3 — Available Tables labels ignore the configured catalog
+
+**Repository:** `ChandraLKaikala/retail-ai-free-edition`. **File:** `extensions/app/app.py`. **Before commit:** `07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b`. **Exact source lines:** 532-536;735-736; notebook cell not applicable.
+
+| Field | Evidence/disposition |
+| --- | --- |
+| Existing implementation | The endpoint returned static workspace-prefixed table labels while SQL uses RETAIL_CATALOG. |
+| Evidence | Root executed the shipped renderer/index with generated DOM/HTTP doubles or a compiled index function: two new cases fail before; all 8 App rendering cases pass after. Exact scopes, commands and source hashes are in continuation-validation.json; failure outcomes are in continuation-probes.json and continuation-app-before/after.xml. Zero browser/native cases. |
+| Root cause | The endpoint returned static workspace-prefixed table labels while SQL uses RETAIL_CATALOG. |
+| Technical impact | A valid isolated development catalog is described as workspace tables, misleading resource/binding verification. |
+| Business impact | A valid isolated development catalog is described as workspace tables, misleading resource/binding verification. |
+| Correction | Replace only the static table-label prefix with the startup-validated catalog when rendering the page. |
+| Regression test | tests/test_app_rendering.py::test_available_table_labels_follow_the_configured_catalog |
+| Deployment implications | Requires separately approved update of the existing optional App; no resources, schedules, credentials or sharing changed. |
+| Rollback implications | Revert the App rendering source only if required; preserve all data and resource bindings. |
+| Final verification status | CORRECTED_LOCAL_PASS |
+
 ## Blockers, suspected defects and optional work
 
-No unverified suspicion is included in the confirmed 17 findings. The following questions require native evidence: current job/pipeline/resource bindings; existing checkpoint and table schema history; repeated full notebook order under the pinned environment; native concurrency and lost-acknowledgement behavior; multi-table dashboard/Genie read consistency; current deployed source SHA; model artifacts and predictions; effective grants/sharing; actual quota, memory, query-plan and latency measurements. These remain BLOCKED, including source-vs-workspace discrepancies that cannot currently be observed.
+No unverified suspicion is included in the confirmed 20 findings. The following questions require native evidence: current job/pipeline/resource bindings; existing checkpoint and table schema history; repeated full notebook order under the pinned environment; native concurrency and lost-acknowledgement behavior; multi-table dashboard/Genie read consistency; current deployed source SHA; model artifacts and predictions; effective grants/sharing; actual quota, memory, query-plan and latency measurements. These remain BLOCKED, including source-vs-workspace discrepancies that cannot currently be observed.
 
 The exact-money and cancellation-aware implementations are complete within repository scope; native historical verification and approved migration execution remain required. Separately, optional enhancements are limited to measured needs: a durable source landing inventory if metadata scans prove costly, consumer snapshot views if native consistency tests require them, and drift-triggered retraining only after enough matured synthetic/approved data supports useful thresholds. No new framework, model family, paid service or live permission change was introduced.
 
@@ -394,4 +448,10 @@ See [validation](VALIDATION_REPORT.md), [deployment safety](DEPLOYMENT_SAFETY_CH
 
 The [independent security follow-up](docs/audit/2026-12-14/independent_security_followup.json) separately verifies the owner regression, default-rule correction and both canary paths. The earlier independent source review remains valid except for its explicitly superseded CI-test digest.
 
-The current independent remaining-work review binds 25 changed source/test/project-document blobs at `b44075cee316ce46f2ed4bfe667c015481310ef9`: 18 full changed-file reviews and 7 changed-context reviews reusing the original complete baseline review. It records 31 current guard/oracle cases plus 33 subtests, 2 actual local Spark serialization cases whose bodies remain unchanged, and 11 direct fault/precision probes. No remaining reproducible source defect was found within that scope; native runtime and final exact-head CI remain separate gates.
+The preceding independent remaining-work review binds 25 changed source/test/project-document blobs at `b44075cee316ce46f2ed4bfe667c015481310ef9`: 18 full changed-file reviews and 7 changed-context reviews reusing the original complete baseline review. It records 31 guard/oracle cases at that checkpoint plus 33 subtests, 2 actual local Spark serialization cases whose bodies remain unchanged, and 11 direct fault/precision probes. No remaining reproducible source defect was found within that scope; native runtime and final exact-head CI remain separate gates.
+
+The [continuation independent review](docs/audit/2026-12-14/independent_continuation_review.json) binds all 7 changed implementation/test/runbook paths to current source. Root independently ran the 7 new Spark cases; a separate reviewer ran 3 focused App cases plus direct collector/cache probes after finding and resolving the empty-success gap. Those 10 independent reruns are not added to the 36 primary affected passes. No remaining reproducible defect was found in this narrow scope; native/browser/full-CI limits remain explicit.
+
+## Owner merge and preserved source equivalence
+
+The owner merged PR197 at 06:31:14 America/Chicago on December 14, advancing main to `0c734221742f695b26ae57ed154b6c8db95c640f`. Its entire Git tree equals the previously reviewed 07f0a8e snapshot. The new isolated branch `audit/2026-12-14-retail-contract-guards` preserves that merge and replays only the three continuation commits. Current implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` is tree-identical to tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the equivalence receipt](docs/audit/2026-12-14/continuation-branch-equivalence.json) records every old/new commit and exact tree. Original test commands, failures and hashes remain attached to their actual executed source. No source test rerun is claimed or required solely for this identical-content replay. The owner push CI was still running when this metadata was prepared; its deployment outcome was not yet observed. No audit-agent merge, native processing, deployment or permission change occurred.
