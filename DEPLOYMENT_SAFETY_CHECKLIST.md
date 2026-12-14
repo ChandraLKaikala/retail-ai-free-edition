@@ -2,7 +2,7 @@
 
 **Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
 
-**Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`; current implementation: `827cc85582066f3ac8d8b5eb03d3727265f777ec`. No resource YAML, existing IDs, schedules, checkpoint path, active data schema or live permission was changed.
+**Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`; preceding continuation implementation: `827cc85582066f3ac8d8b5eb03d3727265f777ec`. No resource YAML, existing IDs, schedules, checkpoint path, active data schema or live permission was changed.
 
 ## Preserve this source/historical contract
 
