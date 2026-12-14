@@ -45,7 +45,7 @@ import time
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
-    EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity, fresh,
+    EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity,
     fresh_report_date, metric_answer, numeric_metric, evaluation_data_identity, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
 from retail_knowledge_guides import render_guide, reviewed_guide, verified_guide_response
@@ -56,7 +56,7 @@ SOURCE_REVISION, RUN_ID = evaluation_identity(
     dbutils.widgets.get("evaluation_run_id").strip(),
     allow_manual=True,
 )
-_genai_start = datetime.now(timezone.utc).replace(tzinfo=None)
+_genai_start = datetime.now(timezone.utc)
 print("Initializing GenAI & Agentic AI System...\n")
 
 # COMMAND ----------
@@ -206,6 +206,9 @@ def grouped_sales_statements(table, date_column, amount_column):
 
 
 class MetricTool:
+    # Evaluate TIMESTAMP freshness in SQL. Classic Spark can deserialize a
+    # timestamp as a naive datetime in the Python driver's local timezone.
+    # Comparing that value with naive UTC would accept some future scores.
     METRICS = {
         "total_revenue": f"SELECT total_revenue AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
         "avg_order_value": f"SELECT avg_order_value AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
@@ -216,15 +219,20 @@ class MetricTool:
             count(distinct customer_id) AS entities, count(distinct scoring_run_id) AS runs,
             min(scored_at) AS oldest, max(scored_at) AS newest,
             count_if(churn_predicted IS NULL OR churn_predicted NOT IN (0, 1)
-                OR scoring_run_id IS NULL OR scored_at IS NULL) AS invalid
+                OR scoring_run_id IS NULL OR scored_at IS NULL
+                OR scored_at < current_timestamp() - INTERVAL 48 HOURS
+                OR scored_at > current_timestamp()) AS invalid
             FROM pinned_churn_predictions""",
         "quality_score": f"""SELECT overall_pass_rate_pct AS val, total_rules, evaluated_at,
+            evaluated_at BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp() AS evidence_fresh,
             evaluation_run_id, quality_gate_status FROM {CAT}.retail_gold.data_quality_kpi""",
         "anomaly_count": """SELECT sum(is_anomaly) AS val, count(*) AS rows,
             count(distinct customer_id) AS entities, count(distinct scoring_run_id) AS runs,
             min(scored_at) AS oldest, max(scored_at) AS newest,
             count_if(is_anomaly IS NULL OR is_anomaly NOT IN (0, 1)
-                OR scoring_run_id IS NULL OR scored_at IS NULL) AS invalid
+                OR scoring_run_id IS NULL OR scored_at IS NULL
+                OR scored_at < current_timestamp() - INTERVAL 48 HOURS
+                OR scored_at > current_timestamp()) AS invalid
             FROM pinned_anomaly_scores""",
     }
 
@@ -263,12 +271,11 @@ class MetricTool:
                 return {"status":"UNAVAILABLE","message":"Sales or customer evidence is stale."}
             if metric in {"high_churn_risk", "predicted_churn_rate", "anomaly_count"} and (
                 row["rows"] < 1 or row["rows"] != row["entities"] or row["runs"] != 1 or row["invalid"]
-                or not fresh(row["oldest"], now) or not fresh(row["newest"], now)
             ):
                 return {"status":"UNAVAILABLE","message":"Model score evidence is incomplete or stale."}
             if metric == "quality_score" and (
                 not row["total_rules"] or not row["evaluation_run_id"] or
-                row["quality_gate_status"] not in {"PASSED", "FAILED"} or not fresh(row["evaluated_at"], now)
+                row["quality_gate_status"] not in {"PASSED", "FAILED"} or row["evidence_fresh"] is not True
             ):
                 return {"status":"UNAVAILABLE","message":"Quality evidence is incomplete or stale."}
             result = {"status":"OK","metric":metric,"value":value}
@@ -283,30 +290,33 @@ class AlertTool:
     def get_alerts(self, limit=10):
         if type(limit) is not int or not 1 <= limit <= 20:
             raise ValueError("Invalid Retail alert limit.")
-        rows = spark.sql(f"""SELECT entity_id, anomaly_score, severity, detected_at
+        rows = spark.sql(f"""SELECT entity_id, anomaly_score, severity, detected_at,
+            detected_at BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp() AS evidence_fresh
             FROM pinned_anomaly_events
             ORDER BY detected_at DESC, anomaly_score DESC, entity_id LIMIT {limit}""").collect()
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if len({r.entity_id for r in rows}) != len(rows) or any(
             not r.entity_id or r.anomaly_score is None or not math.isfinite(r.anomaly_score)
-            or r.severity not in {"critical", "high", "medium"} or not fresh(r.detected_at, now) for r in rows
+            or r.severity not in {"critical", "high", "medium"} or r.evidence_fresh is not True for r in rows
         ):
             raise RuntimeError("Incomplete Retail anomaly evidence.")
-        return [r.asDict() for r in rows]
+        return [{key: value for key, value in r.asDict().items() if key != "evidence_fresh"} for r in rows]
 
     def get_pipeline_status(self):
         rows = spark.sql(f"""
-            SELECT run_id, notebook, layer, status, end_time
+            SELECT run_id, notebook, layer, status, date_format(end_time, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS end_time,
+                   end_time BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp() AS evidence_fresh
             FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE notebook <> '05_genai_agent'
             ORDER BY end_time DESC NULLS LAST, notebook, run_id LIMIT 5
         """).collect()
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if len({(r.run_id, r.notebook) for r in rows}) != len(rows) or any(
-            not r.run_id or not r.notebook or not r.status or not fresh(r.end_time, now) for r in rows
+            not r.run_id or not r.notebook or not r.status or r.evidence_fresh is not True for r in rows
         ):
             raise RuntimeError("Incomplete or stale Retail pipeline evidence.")
-        return [r.asDict() for r in rows]
+        # The operations answer labels this value UTC; retain the explicit SQL
+        # offset instead of formatting a driver-local naive datetime as UTC.
+        return [{**{key: value for key, value in r.asDict().items() if key != "evidence_fresh"},
+                 "end_time": datetime.fromisoformat(r.end_time).astimezone(timezone.utc)} for r in rows]
 
 
 TOOLS = {"sql": SQLTool(), "retrieval": RetrievalTool(), "metric": MetricTool(), "alert": AlertTool()}
@@ -495,7 +505,7 @@ class AgentOrchestrator:
             "response": response, "status": status, "evidence": evidence,
             "injection_detected": route == "safety_filter",
             "latency_ms": round((time.perf_counter()-started)*1000,2),
-            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
+            "timestamp": datetime.now(timezone.utc),
         }
 
 def agent_safe(query, session_id="default"): return orchestrator.handle(query)
@@ -599,7 +609,7 @@ def merge_evidence(table, stage, keys):
 
 
 def persist_terminal_run(status, reason, rows):
-    finished = datetime.now(timezone.utc).replace(tzinfo=None)
+    finished = datetime.now(timezone.utc)
     duration = round((finished - _genai_start).total_seconds(), 2)
     spark.createDataFrame(
         [(RUN_ID, "05_genai_agent", "genai", status, rows, _genai_start, finished, duration,

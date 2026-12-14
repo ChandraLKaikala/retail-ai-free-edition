@@ -72,7 +72,8 @@ def compare_candidate_histories(available, lakeflow, start, end, as_of, *, allow
         raise ValueError("allow_empty_window must be an explicit boolean")
     available_frames, available_profile = candidate_frames(available)
     lakeflow_frames, lakeflow_profile = candidate_frames(lakeflow)
-    bounds = (start.replace(tzinfo=None), end.replace(tzinfo=None))
+    # Preserve the validated UTC offsets through Python-to-Spark serialization.
+    bounds = (start, end)
     def in_window(name):
         return (F.col(name) >= F.lit(bounds[0])) & (F.col(name) < F.lit(bounds[1]))
     cohort = (available.where(in_window("event_time")).select("order_id")

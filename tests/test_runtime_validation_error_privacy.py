@@ -10,7 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py"
 
 
-def test_persisted_validation_rows_exclude_provider_error_payloads():
+def test_persisted_validation_rows_exclude_provider_error_payloads(monkeypatch):
+    # Exercise real sibling imports even when this file runs independently;
+    # another test's sys.path mutation must not provide the notebook directory.
+    monkeypatch.syspath_prepend(str(NOTEBOOK.parent))
     def fail(*args, **kwargs):
         raise RuntimeError("synthetic provider response: private-example.invalid and raw record")
 
@@ -34,7 +37,7 @@ def test_persisted_validation_rows_exclude_provider_error_payloads():
     checks = []
     contract = runpy.run_path(str(NOTEBOOK.with_name("retail_agent_contract.py")))
     scope = {**contract, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
-             "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "checks": checks}
+             "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "NOW_UTC": None, "checks": checks}
     scope["required_business_date_queries"] = runpy.run_path(
         str(NOTEBOOK.with_name("retail_quality_policy.py"))
     )["required_business_date_queries"]

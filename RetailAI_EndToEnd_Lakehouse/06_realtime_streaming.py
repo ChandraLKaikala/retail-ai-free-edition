@@ -45,7 +45,7 @@ AVAILABLE_ORDER_NET = order_net_revenue("c")
 AVAILABLE_MINUTE_FIELDS = minute_sales_fields("f")
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-_stream_start = datetime.now(timezone.utc).replace(tzinfo=None)
+_stream_start = datetime.now(timezone.utc)
 STREAM_NAME = "retail_orders_available_now"
 FILE_VOLUME = "retail_ai_files"
 VOLUME_ROOT = f"/Volumes/{CAT}/retail_monitoring/{FILE_VOLUME}"
@@ -298,7 +298,7 @@ def verify_event_id_contract(session):
 def process_microbatch(batch_df, batch_id):
     session = batch_df.sparkSession
     started = time.perf_counter()
-    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    started_at = datetime.now(timezone.utc)
     counters = dict.fromkeys(
         ("attempted", "valid", "inserted", "silver", "rejected", "malformed", "corrupt",
          "duplicates", "previously_committed", "recovered", "quarantined"), 0
@@ -311,7 +311,7 @@ def process_microbatch(batch_df, batch_id):
             F.count("_corrupt_record").alias("malformed"),
             F.countDistinct(F.when(F.col("_corrupt_record").isNotNull(), F.col("_landing_file"))).alias("corrupt"),
             F.countDistinct(F.when(F.col("_rejection_reason").isNull(), F.col("event_id"))).alias("valid"),
-            F.max(F.when(F.col("_rejection_reason").isNull(), F.col("event_time"))).alias("latest_event")
+            F.max(F.when(F.col("_rejection_reason").isNull(), F.unix_micros("event_time"))).alias("latest_event_epoch_us")
         ).first()
         counters.update({key: stats[key] for key in ("attempted", "rejected", "malformed", "corrupt", "valid")})
         if not counters["attempted"]:
@@ -430,8 +430,9 @@ def process_microbatch(batch_df, batch_id):
         VALUES (s.event_minute, s.channel, s.order_count, s.unique_customers, s.gross_sales,
                 s.discounts, s.revenue, s.avg_order_value, s.last_updated)
         """)
-        finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        lag = max(0.0, (finished_at - stats["latest_event"].replace(tzinfo=None)).total_seconds())
+        finished_at = datetime.now(timezone.utc)
+        # A numeric epoch avoids client-local TimestampType collection semantics.
+        lag = max(0.0, finished_at.timestamp() - stats["latest_event_epoch_us"] / 1_000_000)
         write_metrics(session, batch_id, counters, started_at, started, lag, "SUCCEEDED", "")
     except Exception as exc:
         try:
@@ -465,7 +466,7 @@ def collect_committed_stream_rows():
 
 
 def write_stream_summary(status, rows):
-    finished = datetime.now(timezone.utc).replace(tzinfo=None)
+    finished = datetime.now(timezone.utc)
     duration = round((finished - _stream_start).total_seconds(), 2)
     spark.sql(f"""
         MERGE INTO {CAT}.retail_monitoring.pipeline_runs AS target

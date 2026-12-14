@@ -17,6 +17,8 @@ GRACE = timedelta(hours=2)
 
 
 def latest_daily_tick(schedule, now):
+    if not isinstance(schedule, dict):
+        return None
     expression = schedule.get("quartz_cron_expression")
     timezone_id = schedule.get("timezone_id")
     if not isinstance(expression, str) or not isinstance(timezone_id, str):
@@ -99,6 +101,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         "latest_scheduled_success": next(filter(terminal_success, scheduled), None),
         "last_failure": failed[0] if failed else None,
     }
+    if not isinstance(schedule, dict):
+        return {"status": "SCHEDULE_NOT_EVALUATED", **snapshot}
     if schedule.get("pause_status") == "PAUSED":
         return {"status": "PAUSED", **snapshot}
     tick = latest_daily_tick(schedule, now)

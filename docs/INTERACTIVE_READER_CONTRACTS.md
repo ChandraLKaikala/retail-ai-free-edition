@@ -1,5 +1,22 @@
 # Interactive reader contracts
 
+The manual agent validates score, quality, alert and operation timestamps in the SQL query against
+the query's current timestamp, preserving its inclusive 48-hour freshness window
+and rejecting future evidence. This avoids treating a classic Spark timestamp
+deserialized in the Python driver's local timezone as UTC. Generated tests execute
+the actual grouped-sales and predicted-rate SQL and exercise normal, exact-boundary,
+expired and future evidence under both UTC and America/Chicago driver timezones.
+Optional evaluation validation collects explicit timestamp offsets before checking
+the exact source/run identity; operation answers retain the actual UTC instant.
+Agent interactions, evaluation rows and terminal receipts, plus runtime validation
+rows and receipts, keep timezone-aware UTC values at the Spark write boundary.
+Otherwise a non-UTC Python driver can reinterpret a naive UTC wall clock as local
+time. Tests round-trip the actual writer timestamps through Spark and compare exact
+epoch microseconds under both driver timezones. Existing persisted timestamps are
+unchanged; review any old evidence from a non-UTC driver before accepting it.
+These tests do not certify live Databricks evidence. See the official
+[query timestamp semantics](https://docs.databricks.com/aws/en/sql/language-manual/functions/current_timestamp).
+
 The manual notebook agent no longer silently falls back to the adopted catalog when discovery fails. Knowledge search validates input and result limits, rejects incomplete/duplicate chunk evidence, and bounds title output. Customer lookup validates canonical identifiers and rejects ambiguous matches. Inventory, churn, anomaly and realtime readers enforce integer limits before SQL; ranking ties are deterministic. Quality summaries are bounded and unique, executive KPI snapshots must be singular, and ML summary counts must reconcile with the pinned segmentation. Realtime permission or query errors are not reported as empty data. Score projection sources require safe SQL identifiers and isolated scenarios require a canonical calendar date. These are offline source and mocked-reader checks, not live App permissions or warehouse load tests. No live data or resource was changed.
 
 Curated answers in `AGENT_CHAT` require the same completed curation marker before and after the query. Diagnostic quality, operations, knowledge and realtime routes remain independently available. Model names come from the verified release matching the pinned scores, including a fallback release, rather than the newest weekly receipt.

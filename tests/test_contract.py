@@ -1177,7 +1177,7 @@ def test_stream_recovers_after_partial_table_write(failure_table):
         getattr(frame, operation).return_value = frame
     frame.agg.return_value.first.return_value = {
         "attempted": 1, "rejected": 0, "malformed": 0, "corrupt": 0, "valid": 1,
-        "latest_event": datetime(2026, 12, 1),
+        "latest_event_epoch_us": int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()) * 1_000_000,
     }
     import runpy
     sales = runpy.run_path(str(NB_DIR / "retail_realtime_sales.py"))
