@@ -396,3 +396,154 @@ const fetch = async () => {
     path = tmp_path / "chat-regression.js"
     path.write_text(script)
     subprocess.run(["node", str(path)], check=True)
+
+
+def test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results(tmp_path):
+    """Execute the shipped renderer; failed reads cannot become an empty-history claim."""
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    html = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    functions = html.split("<script>", 1)[1].split("document.getElementById('chat-form')", 1)[0]
+    script = r"""
+const assert = require('node:assert/strict');
+function element() { return {children: [], style: {}, textContent: '',
+  append(...items) { this.children.push(...items); },
+  replaceChildren(...items) { this.children = items; this.textContent = ''; }}; }
+const nodes = {'metrics-grid': element(), 'pipeline-runs': element()};
+const document = {getElementById: id => nodes[id], createElement: element,
+  createTextNode: text => ({children: [], textContent: text})};
+let mode, parsed = 0;
+const fetch = async () => {
+  if (mode === 'network') throw new Error('private-network-diagnostic');
+  return {ok: mode !== 'http503', json: async () => {
+    parsed++;
+    if (mode === 'malformed') throw new Error('private-payload');
+    if (mode === 'null') return null;
+    if (mode === 'array') return [];
+    const data = {publication: {status: 'PUBLISHED', published_at: '2026-12-14T00:00:00Z', published_version: 'fixture'},
+                  revenue: {total_revenue: '27.00', total_orders: '1'}};
+    if (mode === 'partial') data.unavailable = ['pipeline_runs'];
+    else if (mode === 'empty') data.pipeline_runs = [];
+    else if (mode === 'success') data.pipeline_runs = [{notebook: 'generated-check', status: 'SUCCEEDED', start_time: '2026-12-14T00:00:00Z'}];
+    return data;
+  }};
+};
+""" + functions + r"""
+(async () => {
+  const text = node => [node.textContent, ...node.children.map(text)].join(' ').trim();
+  for (mode of ['http503', 'network', 'malformed', 'null', 'array', 'partial', 'missing', 'empty', 'success']) {
+    nodes['metrics-grid'].replaceChildren();
+    nodes['pipeline-runs'].replaceChildren();
+    nodes['pipeline-runs'].textContent = 'Loading...';
+    const beforeParsed = parsed;
+    await loadMetrics();
+    const history = text(nodes['pipeline-runs']);
+    assert.ok(!history.includes('Loading'), mode);
+    assert.ok(!history.includes('private-'), mode);
+    if (mode === 'success') assert.match(history, /generated-check.*SUCCEEDED/);
+    else if (mode === 'empty') assert.match(history, /No pipeline runs found/);
+    else {
+      assert.match(history, /unavailable/i, mode);
+      assert.ok(!history.includes('No pipeline runs found'), mode);
+    }
+    if (['http503', 'network', 'malformed', 'null', 'array'].includes(mode)) {
+      assert.match(text(nodes['metrics-grid']), /unavailable/i, mode);
+    } else assert.ok(text(nodes['metrics-grid']).includes('$27'), mode);
+    if (mode === 'http503') assert.equal(parsed, beforeParsed);
+  }
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+    path = tmp_path / "metrics-status-regression.js"
+    path.write_text(script)
+    subprocess.run(["node", str(path)], check=True)
+
+
+def test_available_table_labels_follow_the_configured_catalog():
+    """The display must describe the catalog used by configured SQL, including dev."""
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    html = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    index = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "index")
+    index.decorator_list = []
+    for catalog in ("workspace", "retail_demo_dev"):
+        scope = {"HTML": html, "CATALOG": catalog}
+        exec(compile(ast.Module(body=[index], type_ignores=[]), "<app-index>", "exec"), scope)
+        rendered = scope["index"]()
+        assert f"<code>{catalog}.retail_gold.daily_sales_summary</code>" in rendered
+        if catalog != "workspace":
+            assert "<code>workspace." not in rendered
+
+
+def test_metrics_endpoint_preserves_empty_history_through_actual_renderer(tmp_path):
+    """A successful empty list must survive collection, API caching and rendering."""
+    import json
+    import re
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime
+    from threading import Lock
+
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name in {"metrics", "collect_metrics", "read_publication", "published_generation"}]
+    for node in nodes:
+        node.decorator_list = []
+    published = {"publication_id": "fixture", "status": "PUBLISHED", "published_version": "v1",
+                 "candidate_version": "v1", "published_at": "2026-12-14T00:00:00Z"}
+    queries = {"publication": "publication", "revenue": "revenue", "pipeline_runs": "pipeline_runs"}
+    scope = {"METRIC_QUERIES": queries, "CURATED_METRICS": {"revenue"}, "ThreadPoolExecutor": ThreadPoolExecutor,
+             "metrics_lock": Lock(), "metrics_refresh_lock": Lock(), "metrics_cache": {"value": None, "expires": 0},
+             "jsonify": lambda value: value, "datetime": datetime, "re": re, "time": time}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<metrics-endpoint>", "exec"), scope)
+    rendered_cases = []
+    valid_scalar = [{"total_revenue": "27.00", "total_orders": "1"}]
+    nonempty = [{"notebook": "generated-check", "status": "SUCCEEDED", "start_time": "2026-12-14T00:00:00Z"}]
+    for name, history, scalar, expected_text in (
+        ("empty", [], valid_scalar, "No pipeline runs found"),
+        ("error", [{"error": "generated unavailable"}], valid_scalar, "Pipeline runs unavailable"),
+        ("nonempty", nonempty, valid_scalar, "generated-check — SUCCEEDED"),
+        ("missing_scalar", [], [], "No pipeline runs found"),
+        ("null_scalar", [], [{"total_revenue": None, "total_orders": None}], "No pipeline runs found"),
+    ):
+        responses = {"publication": [published], "revenue": scalar, "pipeline_runs": history}
+        scope["run_sql"] = responses.__getitem__
+        scope["metrics_cache"].update(value=None, expires=0)
+        result = scope["metrics"]()
+        if name == "error":
+            assert "pipeline_runs" not in result and "pipeline_runs" in result["unavailable"]
+        else:
+            assert result.get("pipeline_runs") == history
+            assert "pipeline_runs" not in result.get("unavailable", [])
+        if name in {"missing_scalar", "null_scalar"}:
+            assert "revenue" not in result and "revenue" in result["unavailable"]
+        assert (scope["metrics_cache"]["value"] is None) == bool(result.get("unavailable"))
+        rendered_cases.append({"result": result, "expected": expected_text})
+
+    html = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    functions = html.split("<script>", 1)[1].split("document.getElementById('chat-form')", 1)[0]
+    script = r"""
+const assert = require('node:assert/strict');
+function element() { return {children: [], style: {}, textContent: '',
+  append(...items) { this.children.push(...items); },
+  replaceChildren(...items) { this.children = items; this.textContent = ''; }}; }
+const nodes = {'metrics-grid': element(), 'pipeline-runs': element()};
+const document = {getElementById: id => nodes[id], createElement: element,
+  createTextNode: text => ({children: [], textContent: text})};
+let response;
+const fetch = async () => ({ok: true, json: async () => response});
+""" + functions + "\nconst cases = " + json.dumps(rendered_cases) + ";\n" + r"""
+(async () => {
+  const text = node => [node.textContent, ...node.children.map(text)].join(' ').trim();
+  for (const test of cases) {
+    response = test.result;
+    await loadMetrics();
+    assert.ok(text(nodes['pipeline-runs']).includes(test.expected));
+  }
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+    path = tmp_path / "metrics-endpoint-rendering.js"
+    path.write_text(script)
+    subprocess.run(["node", str(path)], check=True)

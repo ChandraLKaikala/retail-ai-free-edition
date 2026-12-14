@@ -1,0 +1,190 @@
+{
+  "current_source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+  "status": "PASS_SOURCE_AND_FOCUSED_LOCAL_SCOPE",
+  "current_source_hashes_match": true,
+  "files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "sha256": "c9a1b3761d96034d4b0aa6b66ba0407bccc21d0513e874395aa99b77cd45cb32",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused",
+      "reviewed_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "2cb3c362c3e7fe48ab3b992ea70c75b56bebf72010818c8dbd92fa6299d35f0c",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused",
+      "reviewed_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "path": "tests/test_money_migration_spark.py",
+      "sha256": "48d622d0618ea00bbcbad388266b4fc7876607d9fbdbf7c19bdcf8e0d36ab638",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused",
+      "reviewed_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "path": "docs/MONETARY_MIGRATION.md",
+      "sha256": "0129bb615fd7843436e2273b5d30da3fa897d9e39ba857e54b86eaf3c59abc79",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused",
+      "reviewed_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "dd3636e736c9e4551a7621b5bfea4a79a1cf5cec9b54cb1fe9560e3531755325",
+      "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused",
+      "reviewed_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1"
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "393ee959e0479a72ac77fcd63607bfc9478df74facbe0293f3842a0b0a2bcf5f",
+      "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused",
+      "reviewed_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1"
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355",
+      "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused",
+      "reviewed_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1"
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "/root; independent of repository implementation agent",
+      "checked_at_utc": "2026-12-14T12:20:35.118783+00:00",
+      "repository": "retail-ai-free-edition",
+      "commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0",
+      "tree": "65fb62b15ac0b0e79289b060af0d1617b3261c1a",
+      "status": "PASS_SOURCE_AND_TARGETED_LOCAL_SCOPE",
+      "files": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+          "sha256": "c9a1b3761d96034d4b0aa6b66ba0407bccc21d0513e874395aa99b77cd45cb32",
+          "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+        },
+        {
+          "path": "tests/test_monetary_contract.py",
+          "sha256": "2cb3c362c3e7fe48ab3b992ea70c75b56bebf72010818c8dbd92fa6299d35f0c",
+          "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+        },
+        {
+          "path": "tests/test_money_migration_spark.py",
+          "sha256": "48d622d0618ea00bbcbad388266b4fc7876607d9fbdbf7c19bdcf8e0d36ab638",
+          "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+        },
+        {
+          "path": "docs/MONETARY_MIGRATION.md",
+          "sha256": "0129bb615fd7843436e2273b5d30da3fa897d9e39ba857e54b86eaf3c59abc79",
+          "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+        }
+      ],
+      "findings_remaining": [],
+      "tests": {
+        "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_money_migration_spark.py -k 'implicit_non_money_type_coercion or foreign_key_type_coercion or only_documented_decimal_ratio or decimal_margin_comparison' --junitxml=../audit_evidence/retail-money-continue-independent.xml",
+        "passed": 7,
+        "subtests_passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "deselected": 6,
+        "exit_code": 0,
+        "log": "retail-money-continue-independent.log",
+        "junit": "retail-money-continue-independent.xml"
+      },
+      "observations": [
+        "Foreign-key data types are compared before membership joins; unique string identifiers cannot match numeric keys implicitly.",
+        "All unchanged reader columns retain exact Spark data types; only declared money and ratio transitions are allowed.",
+        "Ratio comparison uses the observed legacy Decimal representation, preventing binary conversion from hiding a changed hundredth.",
+        "Positive generated Decimal transitions remain valid; temporary view cleanup survives a rejected foreign key.",
+        "No active table, legacy stream helper, checkpoint, resource binding, dependency or consumer route changed."
+      ],
+      "limits": [
+        "Generated local Spark or CLI/SQL doubles establish only their recorded scope; native Databricks, actual retained history and live permissions remain unverified.",
+        "Final exact-reviewed-tree full CI is a separate required gate."
+      ]
+    },
+    {
+      "reviewer": "DrugSafety agent, independent of Retail App implementation",
+      "baseline": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "reviewed_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+      "reviewed_tree": "6fd917eeeefdee2e8ca32d06340f511af707a558",
+      "status": "PASS_SOURCE_AND_FOCUSED_LOCAL_SCOPE",
+      "files": [
+        {
+          "path": "extensions/app/app.py",
+          "sha256": "dd3636e736c9e4551a7621b5bfea4a79a1cf5cec9b54cb1fe9560e3531755325",
+          "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused"
+        },
+        {
+          "path": "extensions/app/README.md",
+          "sha256": "393ee959e0479a72ac77fcd63607bfc9478df74facbe0293f3842a0b0a2bcf5f",
+          "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused"
+        },
+        {
+          "path": "tests/test_app_rendering.py",
+          "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355",
+          "review_scope": "All changed hunks from 07f0a8e, full new test functions, affected collector/API/cache/renderer/catalog validation context; prior full baseline review reused"
+        }
+      ],
+      "finding_disposition": [
+        {
+          "id": "RET-APP-003",
+          "independent_observation": "A successful empty pipeline query still became unavailable in collect_metrics, making the renderer empty-history path unreachable through the endpoint.",
+          "before_evidence": "INDEPENDENT_RETAIL_APP_EMPTY_PIPELINE_PROBE.json",
+          "correction_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+          "resolved": true,
+          "after_evidence": "INDEPENDENT_RETAIL_APP_EMPTY_PIPELINE_AFTER.json",
+          "regression": "test_metrics_endpoint_preserves_empty_history_through_actual_renderer; actual API function outputs passed to shipped JavaScript with DOM/HTTP doubles."
+        },
+        {
+          "id": "RET-APP-004",
+          "independent_observation": "Startup ASCII identifier validation bounds the replacement value; only static <code>workspace. table prefixes are substituted. Both default and isolated dev catalog label tests pass.",
+          "resolved": true
+        }
+      ],
+      "tests": [
+        {
+          "revision_scope": "before endpoint completion, source6fc2f07",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_app_rendering.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/retail-app-independent-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-app-continue-independent.xml",
+          "exit_code": 0,
+          "tests": 8,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "junit_file": "retail-app-continue-independent.xml",
+          "junit_sha256": "4fac4acdd06abe3fbf3e06ee070f3579d99d899d467073cf2773eab13b35f2ad"
+        },
+        {
+          "revision_scope": "final corrected source daa8d1cd",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_app_rendering.py -k 'metrics_endpoint_preserves or metrics_renderer_distinguishes or available_table_labels' --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/retail-app-independent-final-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-app-continue-independent-final.xml",
+          "exit_code": 0,
+          "tests": 3,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "junit_file": "retail-app-continue-independent-final.xml",
+          "junit_sha256": "93c69751e3d37252e11387962d411e592b54b58153547cc38f1f6705cfed6f4d"
+        }
+      ],
+      "independent_final_collector_probes": {
+        "cases": 3,
+        "passed": 3,
+        "scope": "Successful empty, failed query, successful nonempty; correct cache eligibility verified",
+        "evidence": "INDEPENDENT_RETAIL_APP_EMPTY_PIPELINE_AFTER.json"
+      },
+      "other_checks": [
+        "All old app test assertions retained; one primary development expected-text correction preserved an existing em dash, not a production change.",
+        "Only empty pipeline list gets special handling; missing/null scalar data still unavailable and partial/error responses uncached.",
+        "HTTP/network/malformed metric failures clear both panes to generic availability text, never internal diagnostics.",
+        "Catalog binding/SQL/resource permissions/deployment config were not changed."
+      ],
+      "remaining_confirmed_defects": [],
+      "limitations": [
+        "No native Databricks, actual warehouse/Flask deployment, service identity, credentials or sharing tested.",
+        "Node executed shipped JavaScript with DOM/HTTP doubles; no real browser acceptance.",
+        "Final independent run has three pytest cases plus three separate collector probes; earlier eight-case run is retained at its earlier source scope and not claimed as a new nine-case final run."
+      ]
+    }
+  ],
+  "distinct_independent_pytest_cases": 10,
+  "native_cases": 0,
+  "browser_cases": 0,
+  "note": "Seven money cases and three App cases are independent reruns; do not add them to the primary36distinct affected pass count. Earlier25-file receipt remains a historical snapshot; unchanged prior files and these changed contexts together retain review provenance."
+}

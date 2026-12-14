@@ -1,0 +1,168 @@
+{
+  "prior_artifact_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+  "source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+  "source_tree": "6fd917eeeefdee2e8ca32d06340f511af707a558",
+  "environment": {
+    "python": "3.12.16",
+    "pytest": "9.0.3",
+    "pyspark": "3.5.8",
+    "java": "21.0.13.1",
+    "spark_session_timezone": "UTC",
+    "SPARK_LOCAL_IP": "127.0.0.1"
+  },
+  "commands": [
+    {
+      "scope": "money regression reproduction",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_money_migration_spark.py -k 'implicit_non_money or foreign_key_type_coercion or documented_decimal_ratio or decimal_margin_comparison' --basetemp=../retail-adversarial-before-pytest --junitxml=../audit_evidence/retail-migration-continue-before.xml",
+      "exit_code": 1,
+      "passed": 0,
+      "failed": 7,
+      "skipped": 0,
+      "deselected": 6,
+      "source_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "fixture_scope": "new regression tests against unchanged prior implementation",
+      "evidence": "continuation-money-before.xml"
+    },
+    {
+      "scope": "complete affected monetary modules",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python -m pytest -q tests/test_money_migration_spark.py tests/test_monetary_contract.py --basetemp=../retail-adversarial-after-pytest --junitxml=../audit_evidence/retail-migration-continue-after.xml",
+      "exit_code": 0,
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "passed_subtests": 33,
+      "source_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0",
+      "actual_spark_cases": 13,
+      "pure_cases": 14,
+      "evidence": "continuation-money-after.xml"
+    },
+    {
+      "scope": "App regression reproduction",
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_app_rendering.py -k \"metrics_renderer_distinguishes or available_table_labels\" --junitxml=../audit_evidence/retail-app-continue-before.xml",
+      "exit_code": 1,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 0,
+      "deselected": 6,
+      "source_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "evidence": "continuation-app-before.xml"
+    },
+    {
+      "scope": "complete App rendering module",
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_app_rendering.py --junitxml=../audit_evidence/retail-app-continue-after.xml",
+      "exit_code": 0,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "source_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0",
+      "evidence": "continuation-app-after.xml"
+    },
+    {
+      "scope": "collection only",
+      "command": "../audit-venv/bin/python -m pytest --collect-only -q",
+      "exit_code": 0,
+      "collected": 416,
+      "execution_claim": false,
+      "source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+      "evidence": "continuation-collection.txt"
+    },
+    {
+      "scope": "independently discovered collector completion regression",
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_app_rendering.py -k metrics_endpoint_preserves_empty_history --junitxml=../audit_evidence/retail-app-empty-before.xml",
+      "exit_code": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "deselected": 8,
+      "source_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0",
+      "fixture_scope": "new endpoint-to-renderer test against prior collector",
+      "evidence": "continuation-app-empty-before.xml"
+    },
+    {
+      "scope": "intermediate test-fixture correction",
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_app_rendering.py --junitxml=../audit_evidence/retail-app-empty-after.xml",
+      "exit_code": 1,
+      "passed": 8,
+      "failed": 1,
+      "skipped": 0,
+      "source_scope": "corrected collector, new test expected a nonempty row without its existing em dash",
+      "disposition": "Corrected expected display text to include the existing em dash; no source behavior or error assertion weakened",
+      "evidence": "continuation-app-fixture-failure.xml"
+    },
+    {
+      "scope": "final complete App rendering module",
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_app_rendering.py --basetemp=../retail-app-continue-final-pytest --junitxml=../audit_evidence/retail-app-empty-final.xml",
+      "exit_code": 0,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+      "evidence": "continuation-app-final.xml"
+    }
+  ],
+  "distinct_affected_passed": 36,
+  "passed_subtests": 33,
+  "native_cases": 0,
+  "browser_cases": 0,
+  "new_main_cases": [
+    "tests/test_app_rendering.py::test_available_table_labels_follow_the_configured_catalog",
+    "tests/test_app_rendering.py::test_metrics_endpoint_preserves_empty_history_through_actual_renderer",
+    "tests/test_app_rendering.py::test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results",
+    "tests/test_money_migration_spark.py::test_comparison_rejects_implicit_non_money_type_coercion[payment_id]",
+    "tests/test_money_migration_spark.py::test_comparison_rejects_implicit_non_money_type_coercion[transaction_ref]",
+    "tests/test_money_migration_spark.py::test_decimal_margin_comparison_does_not_round_back_through_binary_float",
+    "tests/test_money_migration_spark.py::test_foreign_key_type_coercion_cannot_multiply_customer_revenue",
+    "tests/test_money_migration_spark.py::test_only_documented_decimal_ratio_type_changes_are_accepted[dim_products-margin_pct-product_id string, product_name string, category_id string, category_name string, supplier_id string, price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), sku string, weight_kg double, status string-values1]",
+    "tests/test_money_migration_spark.py::test_only_documented_decimal_ratio_type_changes_are_accepted[fact_order_items-discount_pct-item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)-values0]",
+    "tests/test_money_migration_spark.py::test_only_documented_decimal_ratio_type_changes_are_accepted[product_kpis-margin_pct-product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), status string, order_count long, total_units_sold long, total_revenue decimal(22,2), approved_refunds decimal(22,2), avg_review_rating double, review_count long-values2]"
+  ],
+  "removed_main_cases": [],
+  "files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "sha256": "c9a1b3761d96034d4b0aa6b66ba0407bccc21d0513e874395aa99b77cd45cb32",
+      "lines": 443
+    },
+    {
+      "path": "docs/MONETARY_MIGRATION.md",
+      "sha256": "0129bb615fd7843436e2273b5d30da3fa897d9e39ba857e54b86eaf3c59abc79",
+      "lines": 112
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "393ee959e0479a72ac77fcd63607bfc9478df74facbe0293f3842a0b0a2bcf5f",
+      "lines": 52
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "dd3636e736c9e4551a7621b5bfea4a79a1cf5cec9b54cb1fe9560e3531755325",
+      "lines": 749
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355",
+      "lines": 549
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "2cb3c362c3e7fe48ab3b992ea70c75b56bebf72010818c8dbd92fa6299d35f0c",
+      "lines": 212
+    },
+    {
+      "path": "tests/test_money_migration_spark.py",
+      "sha256": "48d622d0618ea00bbcbad388266b4fc7876607d9fbdbf7c19bdcf8e0d36ab638",
+      "lines": 239
+    }
+  ],
+  "notebook_cells_changed": 0,
+  "resource_checkpoint_workflow_files_changed": false,
+  "full_exact_head_ci": "Not executed locally in this continuation; final published commit/run is recorded by the external release evidence. Earlier exact-head results apply only to their original source trees.",
+  "narrow_nonfindings": [
+    "Tested leading zeros, scientific notation, signed zero and supported effective scales agree numerically with the driver oracle.",
+    "Fractional or malformed string quantities in the generated probe fail closed.",
+    "The stream as_of parameter closes the comparison interval; the runbook explicitly defines source history by Delta version rather than event-time snapshot. No speculative event-time policy was added.",
+    "Stream latest-state and shared immutable-writer source remain byte-identical to the preceding reviewed checkpoint."
+  ],
+  "source_reuse_note": "Money source/tests/runbook at6fc2f07 are byte-identical atdaa8d1c. The later commit changes only collector handling and its additional App regression; the App HTML constant used by the pure money formatting test is unchanged. Final full CI is separate.",
+  "text_normalization": "Tracked continuation JUnit artifacts use LF and trimmed trailing line whitespace; failure records/counts are preserved. Original raw output remains in audit_evidence."
+}

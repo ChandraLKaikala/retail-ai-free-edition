@@ -1,6 +1,6 @@
 {
   "baseline_commit": "81aa33572209a1119f5e50853b2259682cdba29a",
-  "corrected_code_commit": "5c10768f5b9c170ffa8e179d011611b39c2a79c7",
+  "corrected_code_commit": "827cc85582066f3ac8d8b5eb03d3727265f777ec",
   "findings": [
     {
       "id": "RET-SETUP-001",
@@ -337,6 +337,97 @@
       "rollback_implications": "Use a reviewed App-source revert if necessary; preserve HTTP/payload checks unless a demonstrated compatibility defect warrants change. No data rollback.",
       "verification_status": "CORRECTED_LOCAL_PASS",
       "implementation_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9"
+    },
+    {
+      "id": "RET-AUDIT-MONEY-001",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P1",
+      "title": "Implicit Spark type coercion hides changed identities and multiplies candidate customer revenue",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "introduced_during_audit": true,
+      "introduced_commit": "134f67be74e09d18eefdb1ba2081ef39d6221ad0",
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "baseline_lines": "251-257;279-286;300-316",
+      "notebook_cell": null,
+      "existing_implementation": "Foreign-key membership and candidate-to-legacy comparisons use implicit Spark equality without preserving key/non-money data types; Decimal ratio targets are not checked and ratios can compare through DOUBLE.",
+      "evidence": "Generated local Spark with unique STRING customer keys 01/1 and BIGINT order customer_id1 passes source checks and assigns27.00 to each customer while fact_orders totals27.00. STRING payment_id01 and BIGINT1 compare as unchanged with no missing keys. A Decimal margin change of0.01 can compare equal through DOUBLE. Seven focused regressions fail before correction;27 affected money cases and33 subtests pass after. See continuation-probes.json and continuation-money-before/after.xml.",
+      "root_cause": "Implicit coercion is lossy for identifiers and exact Decimal ratios; uniqueness and foreign-key membership alone do not guarantee join cardinality when operand types differ.",
+      "technical_impact": "Candidate joins can multiply aggregates, historical comparisons can hide identity changes, and unreviewed reader type changes can pass the prior guard.",
+      "business_impact": "An operator could receive misleading migration evidence or a candidate attributing one order population to multiple customers. This was reproduced only with generated data; no live data incidence or migration is claimed.",
+      "correction": "Require exact source FK/PK types before joining and exact unchanged reader types before comparison. Allow only the declared monetary,discount_pct andmargin_pct Decimal targets; compare ratios against the observed legacy Decimal representation. No active pipeline or reader binding changes.",
+      "regression_test": "tests/test_money_migration_spark.py::test_comparison_rejects_implicit_non_money_type_coercion (2 cases);::test_foreign_key_type_coercion_cannot_multiply_customer_revenue;::test_only_documented_decimal_ratio_type_changes_are_accepted (3 cases);::test_decimal_margin_comparison_does_not_round_back_through_binary_float",
+      "deployment_implications": "Optional migration tooling only. Older dry-run receipts bind older module hashes and must be regenerated; no in-place candidate or consumer replacement. Native execution and any preparation/cutover still require approval.",
+      "rollback_implications": "Keep the stricter validation unless a separately reviewed key/type migration is intended. A source revert can restore unsafe coercion; preserve all source history, existing candidates and receipt evidence.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "implementation_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "id": "RET-APP-003",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P2",
+      "title": "Metric request failures misrepresent pipeline history",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "locations": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            560,
+            608,
+            629
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "The failure branch only replaced the metrics grid; the pipeline branch treated missing/error results as an empty successful read. The collector also required a nonempty row list and marked a successful empty pipeline history unavailable.",
+      "evidence": "Two initial renderer regressions failed against07f0a8e. Independent review then reproduced the collector classifying successful pipeline_runs=[] as unavailable at6fc2f07. A new actual collector/API-function-to-JavaScript regression failed before; final full App module9cases passes atdaa8d1c. Empty,error,nonempty history and missing/null scalar/cache behavior are covered. Exact commands and retained failures are in continuation-validation.json and continuation-app-*.xml. Zero actual browser/native cases.",
+      "root_cause": "The failure branch only replaced the metrics grid; the pipeline branch treated missing/error results as an empty successful read. List availability was conflated with scalar metric presence in the collector.",
+      "technical_impact": "HTTP/network/malformed responses leave Loading visible; partial failures falsely claim no pipeline runs.",
+      "business_impact": "HTTP/network/malformed responses leave Loading visible; partial failures falsely claim no pipeline runs.",
+      "correction": "Mark both panes unavailable on response failure, reject non-object payloads, and distinguish unavailable pipeline data from a valid empty array. Preserve pipeline_runs=[] only for a successful empty list, after the error branch; retain missing/null scalar and query-error policies.",
+      "deployment_implications": "Requires separately approved update of the existing optional App; no resources, schedules, credentials or sharing changed.",
+      "rollback_implications": "Revert the App rendering source only if required; preserve all data and resource bindings.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "path": "extensions/app/app.py",
+      "baseline_lines": "223-253;560-629",
+      "notebook_cell": null,
+      "regression_test": "tests/test_app_rendering.py::test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results; tests/test_app_rendering.py::test_metrics_endpoint_preserves_empty_history_through_actual_renderer",
+      "verification_detail": "CORRECTED_EXECUTED_COLLECTOR_API_FUNCTION_JS_AND_INDEX_PASS_NATIVE_BROWSER_BLOCKED",
+      "implementation_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1"
+    },
+    {
+      "id": "RET-APP-004",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P3",
+      "title": "Available Tables labels ignore the configured catalog",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "locations": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            532,
+            735
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "The endpoint returned static workspace-prefixed table labels while SQL uses RETAIL_CATALOG.",
+      "evidence": "Root executed the shipped renderer/index with generated DOM/HTTP doubles or a compiled index function: two new cases fail before; all8 App rendering cases pass after. Exact scopes,commands and source hashes are in continuation-validation.json; failure outcomes are in continuation-probes.json and continuation-app-before/after.xml. Zero browser/native cases.",
+      "root_cause": "The endpoint returned static workspace-prefixed table labels while SQL uses RETAIL_CATALOG.",
+      "technical_impact": "A valid isolated development catalog is described as workspace tables, misleading resource/binding verification.",
+      "business_impact": "A valid isolated development catalog is described as workspace tables, misleading resource/binding verification.",
+      "correction": "Replace only the static table-label prefix with the startup-validated catalog when rendering the page.",
+      "deployment_implications": "Requires separately approved update of the existing optional App; no resources, schedules, credentials or sharing changed.",
+      "rollback_implications": "Revert the App rendering source only if required; preserve all data and resource bindings.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "path": "extensions/app/app.py",
+      "baseline_lines": "532-536;735-736",
+      "notebook_cell": null,
+      "regression_test": "tests/test_app_rendering.py::test_available_table_labels_follow_the_configured_catalog",
+      "verification_detail": "CORRECTED_EXECUTED_JS_AND_ROUTE_PASS_NATIVE_BROWSER_BLOCKED",
+      "implementation_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
     }
   ],
   "followup_scope": "RET-AUDIT-CI-001 was introduced by audit commit 5c10768f5b9c170ffa8e179d011611b39c2a79c7, absent from the original baseline. The enclosing follow-up commit identifies its correction; exact executable digests are in ci-followup-evidence.json.",
@@ -345,5 +436,26 @@
     "source_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9",
     "new_finding": "RET-APP-002 is a later-confirmed original baseline defect. RET-MONEY-001 and RET-STREAM-002 now have versioned implementations; native migration remains unexecuted.",
     "development_regressions": "Uncommitted candidate drafts exposed join-column positional comparison, schema-only/lazy-frame receipt binding and Connect temporary-view lifetime defects. Fixed before this source checkpoint, with failures and independent reproductions retained; not mislabeled as original source defects."
+  },
+  "continuation_scope": {
+    "base_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+    "source_commit": "827cc85582066f3ac8d8b5eb03d3727265f777ec",
+    "finding_ids": [
+      "RET-AUDIT-MONEY-001",
+      "RET-APP-003",
+      "RET-APP-004"
+    ],
+    "source_test_document_files_changed": 7,
+    "notebook_cells_changed": 0,
+    "local_affected_cases_passed": 36,
+    "passed_subtests": 33,
+    "full_main_collected": 416,
+    "full_exact_head_ci": "external final published-head record",
+    "native_cases": 0,
+    "browser_cases": 0,
+    "current_branch": "audit/2026-12-14-retail-contract-guards",
+    "current_owner_main": "0c734221742f695b26ae57ed154b6c8db95c640f",
+    "tested_source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+    "source_equivalence_receipt": "continuation-branch-equivalence.json"
   }
 }

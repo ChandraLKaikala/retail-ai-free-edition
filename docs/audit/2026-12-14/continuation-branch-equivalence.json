@@ -1,0 +1,43 @@
+{
+  "current_branch": "audit/2026-12-14-retail-contract-guards",
+  "preserved_previous_local_branch": "audit/2026-12-14-retail-ci-followup",
+  "owner_merge_pr": 197,
+  "owner_merge_commit": "0c734221742f695b26ae57ed154b6c8db95c640f",
+  "owner_merge_time_utc": "2026-12-14T12:31:14Z",
+  "owner_merge_time_chicago": "2026-12-14T06:31:14-06:00",
+  "current_implementation_commit": "827cc85582066f3ac8d8b5eb03d3727265f777ec",
+  "tested_implementation_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+  "full_tree_equivalence": [
+    {
+      "before_commit": "07f0a8ec5ddd4c9763f8ae4f66fb370dbbd4352b",
+      "current_commit": "0c734221742f695b26ae57ed154b6c8db95c640f",
+      "identical_tree": "5a1777a8b09b8e2b66d8e8c1864fbb0d2713323a",
+      "scope": "Owner merge retained the complete previous review tree"
+    },
+    {
+      "before_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0",
+      "current_commit": "e356906eced5a56b8b40c8da22d4392b9c04fc61",
+      "identical_tree": "65fb62b15ac0b0e79289b060af0d1617b3261c1a",
+      "scope": "Money guards and first App corrections"
+    },
+    {
+      "before_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
+      "current_commit": "827cc85582066f3ac8d8b5eb03d3727265f777ec",
+      "identical_tree": "6fd917eeeefdee2e8ca32d06340f511af707a558",
+      "scope": "Final implementation including empty-history collector completion"
+    },
+    {
+      "before_commit": "cdded669122ac7cdb1b36996935e849638fee56a",
+      "current_commit": "92577b0d687761fd6ba02bb52d4fa1f0abb69606",
+      "identical_tree": "1093ea7c4895fe6e0481711f5884dbfe41e637e3",
+      "scope": "Complete continuation artifacts before branch-metadata refresh"
+    }
+  ],
+  "mutations": "New isolated local branch and cherry-picks only; no default-branch or remote update, merge, deployment or native resource action by this agent. Main tracking was removed from the new branch.",
+  "test_reuse": "No repeated source test execution: original exact commands/commits remain unchanged and all implementation/test contents are identical. Current metadata/static ledger checks are separate.",
+  "owner_push_ci": {
+    "run_id": 49286778645,
+    "observed_status_at_handoff": "running",
+    "deployment_outcome": "not yet observed; must not infer native deployment or success"
+  }
+}

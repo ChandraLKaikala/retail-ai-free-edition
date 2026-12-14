@@ -169,3 +169,71 @@ def test_full_accepted_price_cost_range_preserves_derived_margin(spark):
     finally:
         spark.catalog.dropTempView('money_margin_products')
         spark.catalog.dropTempView('money_margin_categories')
+
+
+@pytest.mark.parametrize('column', ['payment_id', 'transaction_ref'])
+def test_comparison_rejects_implicit_non_money_type_coercion(spark, column):
+    candidate = spark.createDataFrame(
+        [('01', 'o1', Decimal('1.00'), 'card', 'Completed', date(2026, 12, 14), 'USD', '01')],
+        'payment_id string, order_id string, amount decimal(12,2), method string, '
+        'payment_status string, payment_date date, currency string, transaction_ref string')
+    legacy = candidate.withColumn('amount', F.col('amount').cast('double')).withColumn(
+        column, F.col(column).cast('long'))
+    # Without the schema guard Spark matches STRING '01' with BIGINT 1 and
+    # reports no changed keys/values. Reader identity must not be coerced.
+    with pytest.raises(RuntimeError, match='Non-monetary column type changed'):
+        compare_candidate(candidate, legacy, 'fact_payments')
+
+
+def test_foreign_key_type_coercion_cannot_multiply_customer_revenue(spark):
+    inputs = sources(spark)
+    inputs['customers'] = inputs['customers'].withColumn(
+        'customer_id', F.when(F.col('customer_id') == 'c1', F.lit('01')).otherwise(F.lit('1')))
+    inputs['orders'] = inputs['orders'].withColumn('customer_id', F.lit(1).cast('long'))
+    # Both parent keys are unique. An implicit numeric join nevertheless
+    # matches each order twice and attributes its revenue to both customers.
+    with pytest.raises(ValueError, match='Foreign-key type mismatch'):
+        with build_candidate(spark, inputs, date(2026, 12, 14)):
+            pass
+    assert not any(table.name.startswith('retail_money_') for table in spark.catalog.listTables())
+
+
+@pytest.mark.parametrize('name,ratio,schema,values', [
+    ('fact_order_items', 'discount_pct',
+     'item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), '
+     'line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)',
+     ('i', 'o', 'p', 1, Decimal('10.00'), Decimal('10.00'), Decimal('0.10'), Decimal('9.00'))),
+    ('dim_products', 'margin_pct',
+     'product_id string, product_name string, category_id string, category_name string, supplier_id string, '
+     'price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), '
+     'sku string, weight_kg double, status string',
+     ('p', 'Product', 'c', 'Category', 's', Decimal('10.00'), Decimal('9.00'), Decimal('1.00'),
+      Decimal('10.00'), 'sku', 1.0, 'Active')),
+    ('product_kpis', 'margin_pct',
+     'product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), '
+     'status string, order_count long, total_units_sold long, total_revenue decimal(22,2), '
+     'approved_refunds decimal(22,2), avg_review_rating double, review_count long',
+     ('p', 'Product', 'Category', Decimal('10.00'), Decimal('10.00'), 'Active', 1, 1,
+      Decimal('9.00'), Decimal('0.00'), 4.0, 1)),
+])
+def test_only_documented_decimal_ratio_type_changes_are_accepted(spark, name, ratio, schema, values):
+    candidate = spark.createDataFrame([values], schema)
+    legacy = candidate.select(*[
+        F.col(column).cast('double').alias(column) if column in {*OUTPUT_MONEY[name], ratio} else F.col(column)
+        for column in candidate.columns
+    ])
+    metrics = compare_candidate(candidate, legacy, name)['metrics']
+    assert metrics['candidate_only_keys'] == metrics['legacy_only_keys'] == 0
+    assert not any(value for key, value in metrics.items() if key.endswith('_changed_rows'))
+    with pytest.raises(RuntimeError, match='Unexpected candidate decimal type'):
+        compare_candidate(candidate.withColumn(ratio, F.col(ratio).cast('double')), legacy, name)
+
+
+def test_decimal_margin_comparison_does_not_round_back_through_binary_float(spark):
+    candidate = spark.createDataFrame(
+        [('p', Decimal('0.01'), Decimal('9999999999.99'), Decimal('-9999999999.98'),
+          Decimal('-99999999999800.01'))],
+        'product_id string, price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2)')
+    legacy = candidate.withColumn('margin_pct', F.lit(-99999999999800.02))
+    metrics = compare_candidate(candidate, legacy, 'dim_products')['metrics']
+    assert metrics['margin_pct_changed_rows'] == 1

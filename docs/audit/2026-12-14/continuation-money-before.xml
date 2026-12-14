@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="7" skipped="0" tests="7" time="42.256" timestamp="2026-12-14T06:11:13.279256-06:00" hostname="86a34098ac4e"><testcase classname="tests.test_money_migration_spark" name="test_comparison_rejects_implicit_non_money_type_coercion[payment_id]" time="18.451"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+column = 'payment_id'
+
+    @pytest.mark.parametrize('column', ['payment_id', 'transaction_ref'])
+    def test_comparison_rejects_implicit_non_money_type_coercion(spark, column):
+        candidate = spark.createDataFrame(
+            [('01', 'o1', Decimal('1.00'), 'card', 'Completed', date(2026, 12, 14), 'USD', '01')],
+            'payment_id string, order_id string, amount decimal(12,2), method string, '
+            'payment_status string, payment_date date, currency string, transaction_ref string')
+        legacy = candidate.withColumn('amount', F.col('amount').cast('double')).withColumn(
+            column, F.col(column).cast('long'))
+        # Without the schema guard Spark matches STRING '01' with BIGINT 1 and
+        # reports no changed keys/values. Reader identity must not be coerced.
+&gt;       with pytest.raises(RuntimeError, match='Non-monetary column type changed'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_money_migration_spark.py:184: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_comparison_rejects_implicit_non_money_type_coercion[transaction_ref]" time="1.281"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+column = 'transaction_ref'
+
+    @pytest.mark.parametrize('column', ['payment_id', 'transaction_ref'])
+    def test_comparison_rejects_implicit_non_money_type_coercion(spark, column):
+        candidate = spark.createDataFrame(
+            [('01', 'o1', Decimal('1.00'), 'card', 'Completed', date(2026, 12, 14), 'USD', '01')],
+            'payment_id string, order_id string, amount decimal(12,2), method string, '
+            'payment_status string, payment_date date, currency string, transaction_ref string')
+        legacy = candidate.withColumn('amount', F.col('amount').cast('double')).withColumn(
+            column, F.col(column).cast('long'))
+        # Without the schema guard Spark matches STRING '01' with BIGINT 1 and
+        # reports no changed keys/values. Reader identity must not be coerced.
+&gt;       with pytest.raises(RuntimeError, match='Non-monetary column type changed'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_money_migration_spark.py:184: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_foreign_key_type_coercion_cannot_multiply_customer_revenue" time="12.384"><failure message="Failed: DID NOT RAISE &lt;class 'ValueError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+
+    def test_foreign_key_type_coercion_cannot_multiply_customer_revenue(spark):
+        inputs = sources(spark)
+        inputs['customers'] = inputs['customers'].withColumn(
+            'customer_id', F.when(F.col('customer_id') == 'c1', F.lit('01')).otherwise(F.lit('1')))
+        inputs['orders'] = inputs['orders'].withColumn('customer_id', F.lit(1).cast('long'))
+        # Both parent keys are unique. An implicit numeric join nevertheless
+        # matches each order twice and attributes its revenue to both customers.
+&gt;       with pytest.raises(ValueError, match='Foreign-key type mismatch'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'ValueError'&gt;
+
+tests/test_money_migration_spark.py:195: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_only_documented_decimal_ratio_type_changes_are_accepted[fact_order_items-discount_pct-item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)-values0]" time="1.740"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+name = 'fact_order_items', ratio = 'discount_pct'
+schema = 'item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)'
+values = ('i', 'o', 'p', 1, Decimal('10.00'), Decimal('10.00'), ...)
+
+    @pytest.mark.parametrize('name,ratio,schema,values', [
+        ('fact_order_items', 'discount_pct',
+         'item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), '
+         'line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)',
+         ('i', 'o', 'p', 1, Decimal('10.00'), Decimal('10.00'), Decimal('0.10'), Decimal('9.00'))),
+        ('dim_products', 'margin_pct',
+         'product_id string, product_name string, category_id string, category_name string, supplier_id string, '
+         'price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), '
+         'sku string, weight_kg double, status string',
+         ('p', 'Product', 'c', 'Category', 's', Decimal('10.00'), Decimal('9.00'), Decimal('1.00'),
+          Decimal('10.00'), 'sku', 1.0, 'Active')),
+        ('product_kpis', 'margin_pct',
+         'product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), '
+         'status string, order_count long, total_units_sold long, total_revenue decimal(22,2), '
+         'approved_refunds decimal(22,2), avg_review_rating double, review_count long',
+         ('p', 'Product', 'Category', Decimal('10.00'), Decimal('10.00'), 'Active', 1, 1,
+          Decimal('9.00'), Decimal('0.00'), 4.0, 1)),
+    ])
+    def test_only_documented_decimal_ratio_type_changes_are_accepted(spark, name, ratio, schema, values):
+        candidate = spark.createDataFrame([values], schema)
+        legacy = candidate.select(*[
+            F.col(column).cast('double').alias(column) if column in {*OUTPUT_MONEY[name], ratio} else F.col(column)
+            for column in candidate.columns
+        ])
+        metrics = compare_candidate(candidate, legacy, name)['metrics']
+        assert metrics['candidate_only_keys'] == metrics['legacy_only_keys'] == 0
+        assert not any(value for key, value in metrics.items() if key.endswith('_changed_rows'))
+&gt;       with pytest.raises(RuntimeError, match='Unexpected candidate decimal type'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_money_migration_spark.py:228: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_only_documented_decimal_ratio_type_changes_are_accepted[dim_products-margin_pct-product_id string, product_name string, category_id string, category_name string, supplier_id string, price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), sku string, weight_kg double, status string-values1]" time="2.801"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+name = 'dim_products', ratio = 'margin_pct'
+schema = 'product_id string, product_name string, category_id string, category_name string, supplier_id string, price decimal(1... cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), sku string, weight_kg double, status string'
+values = ('p', 'Product', 'c', 'Category', 's', Decimal('10.00'), ...)
+
+    @pytest.mark.parametrize('name,ratio,schema,values', [
+        ('fact_order_items', 'discount_pct',
+         'item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), '
+         'line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)',
+         ('i', 'o', 'p', 1, Decimal('10.00'), Decimal('10.00'), Decimal('0.10'), Decimal('9.00'))),
+        ('dim_products', 'margin_pct',
+         'product_id string, product_name string, category_id string, category_name string, supplier_id string, '
+         'price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), '
+         'sku string, weight_kg double, status string',
+         ('p', 'Product', 'c', 'Category', 's', Decimal('10.00'), Decimal('9.00'), Decimal('1.00'),
+          Decimal('10.00'), 'sku', 1.0, 'Active')),
+        ('product_kpis', 'margin_pct',
+         'product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), '
+         'status string, order_count long, total_units_sold long, total_revenue decimal(22,2), '
+         'approved_refunds decimal(22,2), avg_review_rating double, review_count long',
+         ('p', 'Product', 'Category', Decimal('10.00'), Decimal('10.00'), 'Active', 1, 1,
+          Decimal('9.00'), Decimal('0.00'), 4.0, 1)),
+    ])
+    def test_only_documented_decimal_ratio_type_changes_are_accepted(spark, name, ratio, schema, values):
+        candidate = spark.createDataFrame([values], schema)
+        legacy = candidate.select(*[
+            F.col(column).cast('double').alias(column) if column in {*OUTPUT_MONEY[name], ratio} else F.col(column)
+            for column in candidate.columns
+        ])
+        metrics = compare_candidate(candidate, legacy, name)['metrics']
+        assert metrics['candidate_only_keys'] == metrics['legacy_only_keys'] == 0
+        assert not any(value for key, value in metrics.items() if key.endswith('_changed_rows'))
+&gt;       with pytest.raises(RuntimeError, match='Unexpected candidate decimal type'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_money_migration_spark.py:228: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_only_documented_decimal_ratio_type_changes_are_accepted[product_kpis-margin_pct-product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), status string, order_count long, total_units_sold long, total_revenue decimal(22,2), approved_refunds decimal(22,2), avg_review_rating double, review_count long-values2]" time="3.248"><failure message="Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+name = 'product_kpis', ratio = 'margin_pct'
+schema = 'product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), status s...ts_sold long, total_revenue decimal(22,2), approved_refunds decimal(22,2), avg_review_rating double, review_count long'
+values = ('p', 'Product', 'Category', Decimal('10.00'), Decimal('10.00'), 'Active', ...)
+
+    @pytest.mark.parametrize('name,ratio,schema,values', [
+        ('fact_order_items', 'discount_pct',
+         'item_id string, order_id string, product_id string, quantity long, unit_price decimal(12,2), '
+         'line_total decimal(12,2), discount_pct decimal(3,2), net_line_total decimal(12,2)',
+         ('i', 'o', 'p', 1, Decimal('10.00'), Decimal('10.00'), Decimal('0.10'), Decimal('9.00'))),
+        ('dim_products', 'margin_pct',
+         'product_id string, product_name string, category_id string, category_name string, supplier_id string, '
+         'price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2), '
+         'sku string, weight_kg double, status string',
+         ('p', 'Product', 'c', 'Category', 's', Decimal('10.00'), Decimal('9.00'), Decimal('1.00'),
+          Decimal('10.00'), 'sku', 1.0, 'Active')),
+        ('product_kpis', 'margin_pct',
+         'product_id string, product_name string, category_name string, price decimal(12,2), margin_pct decimal(22,2), '
+         'status string, order_count long, total_units_sold long, total_revenue decimal(22,2), '
+         'approved_refunds decimal(22,2), avg_review_rating double, review_count long',
+         ('p', 'Product', 'Category', Decimal('10.00'), Decimal('10.00'), 'Active', 1, 1,
+          Decimal('9.00'), Decimal('0.00'), 4.0, 1)),
+    ])
+    def test_only_documented_decimal_ratio_type_changes_are_accepted(spark, name, ratio, schema, values):
+        candidate = spark.createDataFrame([values], schema)
+        legacy = candidate.select(*[
+            F.col(column).cast('double').alias(column) if column in {*OUTPUT_MONEY[name], ratio} else F.col(column)
+            for column in candidate.columns
+        ])
+        metrics = compare_candidate(candidate, legacy, name)['metrics']
+        assert metrics['candidate_only_keys'] == metrics['legacy_only_keys'] == 0
+        assert not any(value for key, value in metrics.items() if key.endswith('_changed_rows'))
+&gt;       with pytest.raises(RuntimeError, match='Unexpected candidate decimal type'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE &lt;class 'RuntimeError'&gt;
+
+tests/test_money_migration_spark.py:228: Failed</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_decimal_margin_comparison_does_not_round_back_through_binary_float" time="1.900"><failure message="assert 0 == 1">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f144c48b860&gt;
+
+    def test_decimal_margin_comparison_does_not_round_back_through_binary_float(spark):
+        candidate = spark.createDataFrame(
+            [('p', Decimal('0.01'), Decimal('9999999999.99'), Decimal('-9999999999.98'),
+              Decimal('-99999999999800.01'))],
+            'product_id string, price decimal(12,2), cost decimal(12,2), gross_margin decimal(12,2), margin_pct decimal(22,2)')
+        legacy = candidate.withColumn('margin_pct', F.lit(-99999999999800.02))
+        metrics = compare_candidate(candidate, legacy, 'dim_products')['metrics']
+&gt;       assert metrics['margin_pct_changed_rows'] == 1
+E       assert 0 == 1
+
+tests/test_money_migration_spark.py:239: AssertionError</failure></testcase></testsuite></testsuites>

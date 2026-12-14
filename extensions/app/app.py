@@ -232,6 +232,10 @@ def collect_metrics():
         for name, rows in zip(queries, executor.map(run_sql, queries.values())):
             if rows and "error" in rows[0]:
                 unavailable.extend(["churn","segments","anomaly"] if name=="scores" else [name])
+            elif name == "pipeline_runs" and rows == []:
+                # A successful empty history is distinct from an unavailable
+                # query. Scalar metrics still require a usable returned row.
+                result[name] = []
             elif name=="scores":
                 totals = [row for row in rows if str(row.get("is_total"))=="1"]
                 if len(totals)!=1:
@@ -562,6 +566,7 @@ async function loadMetrics() {
     const resp = await fetch('/api/metrics');
     if (!resp.ok) throw new Error('Metrics unavailable');
     const data = await resp.json();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid metrics response');
     const grid = document.getElementById('metrics-grid');
     grid.replaceChildren();
     if (data.unavailable?.length) {
@@ -605,7 +610,9 @@ async function loadMetrics() {
 
     const runs = document.getElementById('pipeline-runs');
     runs.replaceChildren();
-    if (data.pipeline_runs && data.pipeline_runs.length) {
+    if (data.unavailable?.includes('pipeline_runs') || !Array.isArray(data.pipeline_runs)) {
+      runs.append(card('Pipeline runs unavailable', '', 'Retry or check app logs.'));
+    } else if (data.pipeline_runs.length) {
       for (const run of data.pipeline_runs) {
         const row = document.createElement('div');
         row.style.padding = '6px 0';
@@ -626,7 +633,9 @@ async function loadMetrics() {
     }
   } catch (e) {
     const grid = document.getElementById('metrics-grid');
-    grid.replaceChildren(card('Error loading metrics. Make sure the E2E job has been run.', '', ''));
+    grid.replaceChildren(card('Retail metrics are temporarily unavailable.', '', 'Retry or check app logs.'));
+    const runs = document.getElementById('pipeline-runs');
+    runs.replaceChildren(card('Pipeline runs unavailable', '', 'Retry or check app logs.'));
   }
 }
 
@@ -733,7 +742,7 @@ loadMetrics();
 
 @app.route("/")
 def index():
-    return HTML
+    return HTML.replace("<code>workspace.", f"<code>{CATALOG}.")
 
 
 if __name__ == "__main__":

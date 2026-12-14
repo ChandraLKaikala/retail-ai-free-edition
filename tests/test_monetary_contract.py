@@ -159,7 +159,10 @@ class MonetaryContractTests(unittest.TestCase):
         views = {"unrelated_existing_view"}
         dropped = []
         class Frame:
-            def __init__(self, dependencies=()): self.dependencies = set(dependencies)
+            def __init__(self, dependencies=()):
+                self.dependencies = set(dependencies)
+                self.schema = {key: SimpleNamespace(dataType="string") for key in
+                               ("product_id", "category_id", "customer_id", "store_id", "order_id")}
             def createTempView(self, name):
                 if name in views: raise RuntimeError("view already exists")
                 views.add(name)

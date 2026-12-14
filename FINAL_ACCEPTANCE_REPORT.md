@@ -2,9 +2,9 @@
 
 **Overall acceptance: BLOCKED.** Repository audit and safe local remediation are complete for the reviewed baseline; native deployment readiness is not established. Two versioned corrections are implemented; native historical verification and approved migration remain outstanding. No claim of production readiness or zero defects is made.
 
-Baseline: `81aa33572209a1119f5e50853b2259682cdba29a` (`main`, initially clean); latest owner main observed `e22623c86a0c0313a4fd98fa52a8dcf91190dc43`. Review branch `audit/2026-12-14-retail-ci-followup`; final implementation source `b44075cee316ce46f2ed4bfe667c015481310ef9`. All **109 baseline files /17,089 lines /127 notebook cells** are accounted for; final tracked paths and current review methods are separately reconciled in `AUDIT_COVERAGE.csv`. Findings: **P0=0,P1=6,P2=9,P3=2; 17 total**. Fifteen have direct local corrections; RET-MONEY-001 and RET-STREAM-002 are **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**. Active data/storage/readers/checkpoints remain unchanged pending migration approval.
+Baseline: `81aa33572209a1119f5e50853b2259682cdba29a` (`main`, initially clean); latest owner main observed `0c734221742f695b26ae57ed154b6c8db95c640f`. Review branch `audit/2026-12-14-retail-contract-guards`; current implementation source `827cc85582066f3ac8d8b5eb03d3727265f777ec`. All **109 baseline files /17,089 lines /127 notebook cells** are accounted for; final tracked paths and current review methods are separately reconciled in `AUDIT_COVERAGE.csv`. Findings: **P0=0,P1=7,P2=10,P3=3; 20 total**. Eighteen have direct local corrections; RET-MONEY-001 and RET-STREAM-002 are **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**. Active data/storage/readers/checkpoints remain unchanged pending migration approval.
 
-The integrated local attempt at 134f67b had 401 passes / 1 compatibility-policy failure/0 skip and 61 subtests. The new create-only SQL writer and exact-scale oracle correction subsequently pass the final 45-case affected gate with70 subtests. The final main collection contains 406 cases; a complete exact-head CI result must be read from the external final release evidence. Historical 395-case security results are not mislabeled as this candidate suite. Native workloads/migrations and actual browser cases executed: **0**.
+The current continuation passed **36 distinct affected cases plus 33 subtests**, with zero failures/skips, after 10 new regressions reproduced the defects. The current main collection has 416 cases; a complete exact-head CI result is supplied by the external final release evidence. Earlier full and targeted test snapshots, including the 401-pass/1-resolved-policy-failure run, remain historical evidence. Native workloads/migrations and actual browser cases executed: **0**.
 
 PASS means the stated scope has evidence, not that a broader native criterion was implied. FAIL means a confirmed remaining unmet contract. BLOCKED means required access, runtime or approval is missing. NOT TESTED is an available or future empirical scope not executed here. NOT APPLICABLE means the feature is absent from this implementation.
 
@@ -17,9 +17,9 @@ PASS means the stated scope has evidence, not that a broader native criterion wa
 | Components, purpose, grain and source-to-consumption lineage explained | PASS | Full audit and corrected source/docs; live inventory count unknown |
 | Confirmed safe defects corrected with regressions | PASS | Thirteen baseline direct corrections plus the CI/security follow-ups; versioned money/stream code and affected local evidence pass; exact-head CI remains separate |
 | Findings have exact baseline paths/lines/cells, impacts and status | PASS | Full audit and `findings.json` |
-| Python/YAML/JSON/shell syntax and complete code diff reviewed | PASS | Current syntax/config/artifact validation is recorded in migration-artifact-validation.json; initial 87-check receipt is historical |
+| Python/YAML/JSON/shell syntax and complete code diff reviewed | PASS | Current syntax/config/artifact validation is in continuation-artifact-validation.json; earlier87-check/migration receipts are historical |
 | Entire notebook order in intended Databricks environment | BLOCKED | No authorized managed runtime/credentials |
-| Local unit/integration and edge cases | PASS | Integrated 401 passes / 1 resolved policy failure, followed by 45 final affected passes; 60 unchanged helpers/four Delta-RS reused; exact-head full CI pending |
+| Local unit/integration and edge cases | PASS | Continuation 36 affected cases and 33 subtests pass; 10 new regression failures before correction retained. Earlier full/targeted snapshots remain separate; current complete exact-head CI is external |
 | Native Delta concurrency, lost acknowledgements, retry and recovery | BLOCKED | Local proxies are not native Databricks proof |
 | Setup fails on missing mandatory Volume | PASS | Generated denied-permission regression; source fix |
 | Unknown/missing quality severity fails closed | PASS | Six invalid/four valid fixtures and existing quality gate tests |
@@ -27,6 +27,8 @@ PASS means the stated scope has evidence, not that a broader native criterion wa
 | Retry-safe generated identities and partial-run receipts | PASS | Source plus local scenario/replay contracts; native replay blocked |
 | Silver/Gold join grain and approved refunds/cancellations | PASS | Full source review and local SQL/Spark fixture; published live KPI reconciliation blocked |
 | Expanded product updates refresh supplier aggregate | PASS | Minimal conditional refresh/regression; historical fixture repair requires authorized reconciliation |
+| Monetary FK and unchanged reader types | PASS | Generated mixed STRING/BIGINT join and false comparison reproduced; strict type guards plus exact ratio comparison pass7 new regressions |
+| Pipeline history success/error/empty distinction | PASS | Actual collector/API-function outputs flow through shipped JS for empty/error/nonempty history and absent scalar metrics;9 final App tests pass; no browser/native claim |
 | Exact-decimal versioned implementation | PASS | RET-MONEY-001 code, local Decimal/SQL/display regressions, pinned dry-run and isolated preparation implemented; active storage migration remains BLOCKED |
 | Shared v2 streaming accounting | PASS | RET-STREAM-002 generated v2 revenue27; attempted/recognized counts and pre-refund semantics explicit. Native history/active-reader migration remains BLOCKED |
 | AvailableNow and Lakeflow native identical-interval parity | BLOCKED | Existing paths/source fixtures reviewed; actual native two-path run unavailable |
@@ -55,15 +57,15 @@ PASS means the stated scope has evidence, not that a broader native criterion wa
 | Native bundle validation and exact plan | BLOCKED | CLI 1.30.0 auth attempt exit 1; composed offline schema passes both targets |
 | Release retry/optimization drift guard | PASS | RET-CI-001; 33 helper tests pass, no live retry modification |
 | Audit-added Spark regressions mandatory in CI | PASS | RET-AUDIT-CI-001 fixed locally; pinned test-only Spark/JDK, loopback/import guards, failure instead of skip verified |
-| Refreshed exact-head full CI | BLOCKED at artifact time | Initial PR/owner/security/migration attempts are historical; root records the final published commit/run externally. Current local main collection of 406; do not infer a final full pass from targeted gates |
+| Refreshed exact-head full CI | BLOCKED at artifact time | Initial PR/owner/security/migration attempts are historical; root records the final published commit/run externally. Current local main collection of 416; do not infer a final full pass from targeted gates |
 | Owner scanner regression corrected without broad exclusions | PASS | RET-SEC-001: default rules restored, exactly four fingerprints only; before/control/after canaries and independent review |
 | Current main-push deployment flags and protected environment | BLOCKED | Specific observed owner run skipped apply; actual current flags/policy/live bindings cannot be inferred |
 | Live workload execution inferred from CI success | NOT APPLICABLE | Explicitly not inferred; historical deploy logs separated from runtime proof |
 | Free Edition source design compatibility | PASS | Current official limits and no paid/GPU introduction; empirical quota/runtime acceptance blocked |
 | Actual shared quota, plans, memory, performance and cost | NOT TESTED | No native measurements; no speculative optimization claim |
 | Corrected deployment/documentation instructions | PASS | Binding before deployment, optional App/Genie boundaries, accurate lineage/helpers and source-vs-runtime language |
-| Independent second-pass review | PASS | Current independent_remaining_review.json binds 25 source/test/project-doc blobs at b44075c: 33 executed cases, 33 subtests plus 11 direct probes; review scopes/native limits explicit. Earlier 118 executions/116 distinct cases/127 subtests remain historical evidence |
-| Seven requested reports and evidence ledger | PASS | Main ledger covers all 207 final tracked paths, including its own row; 109 baseline plus 98 added. Source review and all-record structured artifact review are explicit; final immutable hashes/commit are external to avoid self-reference |
+| Independent second-pass review | PASS | Historical independent_remaining_review.json binds 25 source/test/project-doc blobs at b44075c: 33 executed cases, 33 subtests plus 11 direct probes; review scopes/native limits explicit. Earlier 118 executions/116 distinct cases/127 subtests remain historical evidence |
+| Seven requested reports and evidence ledger | PASS | Main ledger covers every final tracked path, including its own row; original baseline and subsequently added paths are distinguished. Source review and all-record structured artifact review are explicit; final immutable hashes/commit are external to avoid self-reference |
 | Audit-agent live deployment, permissions, destructive changes and merge avoided | PASS | No such actions by the audit agent; owner independently merged PR194; observed owner push deploy job skipped |
 | Overall portfolio/deployment readiness | BLOCKED | Reviewable and locally validated source; remaining migrations/native evidence need explicit action |
 
@@ -77,4 +79,14 @@ PASS means the stated scope has evidence, not that a broader native criterion wa
 
 The reports' own final Git commit is intentionally supplied by the enclosing review branch/external final inventory; a file cannot embed its own final commit or digest without self-reference. No approval is requested solely to continue repository-only review work.
 
-Owner main was observed at `e22623c86a0c0313a4fd98fa52a8dcf91190dc43` after independent merges of PR194/195/196. This checkpoint preserves that history on `audit/2026-12-14-retail-ci-followup`; it does not force-update the merged/deleted review branch. The owner merge commit is dated 04:01:32 America/Chicago on December 14.
+Owner main was observed at `e22623c86a0c0313a4fd98fa52a8dcf91190dc43` after independent merges of PR194/195/196. This checkpoint preserves that history on `audit/2026-12-14-retail-contract-guards`; it does not force-update the merged/deleted review branch. The owner merge commit is dated 04:01:32 America/Chicago on December 14.
+
+## Continued acceptance scope
+
+The requested narrow pass corrected three more confirmed defects. RET-AUDIT-MONEY-001 now rejects implicit business-key/reader-type coercion and retains Decimal ratio comparisons. RET-APP-003 distinguishes unavailable pipeline evidence from a valid empty list; RET-APP-004 follows the configured catalog in table labels. Their local criteria are PASS at daa8d1c: 27 money cases, 9 App cases, 33 subtests, zero failures/skips. All 10 new cases failed before correction. The 416-case main inventory is collection only; final CI and fresh scan results are supplied by the external published-head record. Native processing, migration/cutover, live App behavior and actual browser acceptance remain BLOCKED. No checkpoint, active stream operator, notebook cell or resource setting changed in this continuation.
+
+Current independent continuation acceptance is PASS within its stated source/local scope: 7 changed implementation/test/runbook hashes match, 7 new Spark cases and 3 focused App cases pass, and the collector empty-success flaw found during that review is corrected. Prior broader review receipts remain tied to their original commits. The full published-head CI and current native state are external gates, not inferred from these reruns.
+
+## Owner merge and preserved source equivalence
+
+Current branch `audit/2026-12-14-retail-contract-guards` starts from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The owner push CI was still running at this observation, so its deployment outcome and current native state remain unverified. The audit agent preserved owner history and performed no default-branch merge or native action.
