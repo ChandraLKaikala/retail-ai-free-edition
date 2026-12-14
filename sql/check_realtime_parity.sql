@@ -1,6 +1,9 @@
 -- Read-only comparison for the existing Retail streams. Bind target_catalog,
 -- start_minute and end_minute in a UTC SQL warehouse session. End is exclusive.
 -- Use a window of at most one day after both consumers have processed it.
+-- This preserves the existing v1 sink contract. A MATCH is not v2 cancellation,
+-- exact-money or refund-adjusted batch acceptance. For the versioned historical
+-- candidate, use retail_stream_reconciliation.py and docs/RETAIL_REALTIME_PARITY.md.
 WITH requested AS (
   SELECT try_cast(:start_minute AS TIMESTAMP) AS first_minute,
          try_cast(:end_minute AS TIMESTAMP) AS last_minute

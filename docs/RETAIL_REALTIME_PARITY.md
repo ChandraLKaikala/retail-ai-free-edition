@@ -2,7 +2,7 @@
 
 Use [the read-only parity query](../sql/check_realtime_parity.sql) after the existing scheduled AvailableNow task and the existing on-demand Lakeflow pipeline have processed the same landing input. Compare a closed, nonempty period in a warehouse session reporting `UTC` or `Etc/UTC`, with minute-aligned `start_minute` and exclusive `end_minute` parameters no more than 24 hours apart. The query rejects an end later than its current execution timestamp. Supply the existing catalog as `target_catalog`.
 
-The two streaming paths currently include cancelled orders in their retained sales calculation; batch Gold excludes them. The standard event generator emits Completed orders. Matching streams therefore does not prove parity with refund-aware batch accounting. Changing cancellation or monetary storage semantics requires approved historical sink reconciliation with both checkpoints preserved; the December 14 audit records the concrete generated-data discrepancy.
+The two active v1 streaming paths include cancelled orders in their retained sales calculation; batch Gold excludes them. The standard event generator emits Completed orders. Matching active streams therefore does not prove parity with refund-aware batch accounting. The versioned v2 implementation below corrects cancellation accounting and exact-money calculations in isolated candidates. Existing serving tables and checkpoints remain on v1 until historical/native acceptance and explicit reader-cutover approval.
 
 The query finds orders with events in the selected window and compares all their retained source events, including revisions moved outside the window. It ignores identical redeliveries and flags conflicting event IDs. It compares all business columns in both minute/channel outputs and checks for duplicate serving keys. Pipeline ingestion timestamps can differ and are excluded.
 
@@ -19,3 +19,59 @@ per-invocation monitoring summary before acknowledging success in the execution 
 attempt tries to reconcile both records. A display error after finalization is
 reported separately. If an audit write cannot complete, preserve the checkpoint
 and compare the exact invocation across both tables before any repair.
+
+## Versioned status-aware, exact-money candidate
+
+`retail_realtime_sales.candidate_frames` is the single v2 business definition for both retained-Bronze adapters in `retail_stream_reconciliation.py`. It selects a latest state per order from all retained events, converts observed amounts using the [USD Decimal contract](MONETARY_MIGRATION.md), and builds complete historical minute/channel outputs. It does not read either legacy Silver `net_revenue` field. Active notebook 06/06B functions remain unchanged; their new Markdown identifies this migration boundary.
+
+| Candidate measure | Definition |
+| --- | --- |
+| `order_attempt_count` / `order_attempt_customer_count` | Latest orders / distinct customers of every accepted status, including Cancelled |
+| `recognized_order_count` / `recognized_customer_count` | Latest orders / distinct customers whose status is Processing, Shipped, Completed or Returned |
+| `cancelled_order_count` / `returned_order_count` | Separate latest-state status counts |
+| `gross_sales`, `discounts`, `taxes` | Exact sums for recognized orders only; cancelled orders contribute zero |
+| `pre_refund_revenue` | Recognized gross minus discounts, excluding taxes; cancelled orders contribute zero |
+| `avg_pre_refund_order_value` | Pre-refund revenue divided by recognized order count, rounded HALF_UP to cents; NULL for zero recognized orders |
+
+These recognition rules match the batch non-Cancelled filter; they are not proof of payment or accounting revenue recognition. Batch daily `unique_customers` counts attempts while batch store `unique_customers` counts recognized customers, so v2 exposes both names explicitly. A Returned status cannot establish the amount or approval of a refund. Stream payloads contain no refund/payment records: returned orders retain their **pre-refund** amount, whereas the batch monetary candidate subtracts approved refunds with its existing zero floor. Compare those measures only after accounting for that documented information difference. Shipping is absent and is not invented.
+
+The generated cancellation fixture is Completed30−3 plus Cancelled15−2: v1 produces40; v2 produces27, gross30, discounts3, one recognized order/customer and two attempts/customers. Other fixtures cover all five accepted statuses, all-cancelled AOV, exact fractional/large amounts, revisions, late events, duplicate deliveries and moved buckets. This is generated local Spark evidence, not a claim that the default Completed-only producer caused a live discrepancy.
+
+### Identity and historical/incremental reconciliation
+
+Exact duplicate events are idempotent. Conflicting payloads for one event ID fail before any candidate publication. Two different payloads at the same **latest** timestamp for one order also fail: lexical event ID does not establish business revision order. Identical payloads with different IDs at that timestamp are harmless; the ID provides a stable representative only after that ambiguity check. Unknown/null statuses, missing required IDs, invalid channels, missing timestamps, invalid/negative/nonfinite/overflow amounts and discounts above their observed total fail with counts, without logging event bodies.
+
+`incremental_candidate_frames(retained_history, changed_events, previous_state)` recomputes affected orders from retained history, preserves unaffected state, restores the declared column order and compares the entire result to a full historical rebuild. It rejects a missing change or an event absent from the pinned retained source. Late events cannot replace a newer state merely because they arrived later. A revision can move an order to another minute/channel; the old bucket disappears when no current order remains there. This migration check is intentionally a full reconciliation, not a new unbounded stateful streaming operator or a modification of an existing checkpoint.
+
+The v2 receipt uses closed, whole-UTC-minute `[start,end)` bounds no more than24hours apart. It selects orders with an event in that interval and compares **all retained revisions for those orders**, including revisions outside it. Full historical candidates additionally require the entire retained input sets and output states/metrics to agree; differences outside the requested window block global candidate preparation. An empty source interval is `NO_SOURCE_EVIDENCE`. An empty output interval can be valid only when shared source evidence proves that latest revisions moved all cohort orders outside it. Minute buckets use latest-state event time; batch cohorts use order date. Those time grains are not interchangeable.
+
+### Read-only native plan
+
+Native execution is currently unverified because authorized Databricks access is unavailable. Obtain approval for the exact isolated synthetic native workload first. Preserve the existing sources, checkpoints, schedule and publication readers. In an approved UTC Spark session, inspect only the two Retail raw-history tables to obtain their Delta UUIDs/versions, then call the following API with the actual recorded values:
+
+```python
+from retail_stream_reconciliation import source_pin, prepare_stream_candidate
+
+pins = {
+    "available_now": source_pin(catalog, "available_now", available_uuid, available_version),
+    "lakeflow": source_pin(catalog, "lakeflow", lakeflow_uuid, lakeflow_version),
+}
+review = prepare_stream_candidate(
+    spark, catalog, pins, start_utc, end_utc, fixed_as_of_utc,
+    exact_reviewed_git_sha, "retail_demo_candidate_review",
+)
+```
+
+Default behavior performs read-only reconciliation and returns a JSON-serializable receipt/plan: source table names/UUIDs/versions, observed heads, full schemas, input counts and conversion counts, output counts, module SHA-256 digests, exact Git revision, Spark version, UTC bounds and immutable candidate names. It performs **zero persistent DDL or writes**. The `fixed_as_of_utc` value checks that the comparison interval has closed; source data is defined by its explicit Delta versions, not by an inferred event-time snapshot. An advancing/replaced source during the run invalidates the receipt. Additive ingestion columns are inventoried in source schemas and are excluded from business payload comparison.
+
+### Approved preparation, strict verification and reader migration
+
+After review of that exact receipt and separate explicit native-write approval, call the same function with `expected_receipt=review["receipt"]`, `approval_reference=<actual approval record>` and `opt_in=True`. It rebuilds and compares the same pins before using the shared `retail_candidate_materialization` helper. The target must be an already authorized catalog named `retail_demo_candidate_<suffix>`; active `workspace`, `retail_demo_dev`, every source catalog, other project namespaces and custom checkpoint paths are rejected. The helper creates only a `retail_v2_candidates` schema and immutable plan-specific tables in that isolated catalog. No catalog is automatically created.
+
+The receipt binds every output's values/nulls/duplicate multiplicity and exact types using null-preserving Spark JSON row SHA-256 digests, sorted and streamed to a final SHA-256. Only row digests reach the driver. This full scan/sort costs compute; streamed memory can include the largest partition, and native quota/latency measurement remains required. A same-schema substituted value cannot reuse the original receipt. All receipt/candidate relations must identify as Delta tables.
+
+An immutable PREPARED receipt comes first, outputs are written with create-only `CREATE TABLE ... USING DELTA AS SELECT` (no replacement or `IF NOT EXISTS`), exact schema/data readback follows, and COMPLETE is written last. A partial failure leaves its evidence in place and has no complete marker. A retry reuses only the identical prepared plan and exact output contents. A lost acknowledgement may be reconciled by exact readback; corruption, unowned name collisions, duplicate marker rows or changed source heads fail without overwrite or cleanup. The code contains no drop, retention reduction, active-table replacement or view rebinding.
+
+Before considering a cutover, rerun `verify_materialized_candidate` with the original receipt, freshly rebuilt frames and original approval reference. It checks both markers, every output, current source UUIDs/heads and transformation digests. **A COMPLETE row alone does not make a reader eligible.** A source that has advanced requires a fresh plan and catch-up reconciliation; old immutable candidates remain historical evidence. These guards are covered by offline fake-storage fault tests, not native Delta concurrency proof.
+
+Native acceptance must additionally demonstrate Delta/catalog behavior, duplicate/concurrent preparation, interrupted writes and lost acknowledgements, retained-history/time-travel availability, both actual stream adapters, restart behavior and quota/runtime bounds. After acceptance, a separate exact reader-migration plan must enumerate dashboard/Genie/App/notebook bindings, map the explicit v2 fields, preserve historical/pinned consumers, and approve any serving-view or active stream changes. The existing dashboard `revenue` field cannot silently become `pre_refund_revenue`. Keep the v1 tables/versions/checkpoints and recorded reader definitions for rollback; stop using an unaccepted candidate without deleting it. Neither preparation helper changes any reader, scheduled task or checkpoint.

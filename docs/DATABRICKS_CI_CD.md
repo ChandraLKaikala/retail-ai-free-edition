@@ -247,3 +247,13 @@ from successful runs across all triggers, so a manual run cannot establish fresh
 scheduled output. If two periodic runs for the latest slot have the same start
 time, the report retains observed success and failure IDs and marks the slot's
 ordering as ambiguous. Dataset freshness is a separate check.
+
+### Required local Spark regression environment
+
+The validation job now installs test-only `pyspark==3.5.8`, uses the immutable [first-party setup-java commit](https://github.com/actions/setup-java/commit/b6effb05e454b25005698d916606bdc6ffcbf961) with Temurin 17, verifies the PySpark import and sets `SPARK_LOCAL_IP=127.0.0.1` for pytest. The two generated Spark regressions use ordinary required imports, so a missing dependency fails. This does not install PySpark in the Databricks workload or establish native Delta/Unity Catalog acceptance.
+
+The first audit PR run stopped during scanning on two file-digest false positives. `.gitleaksignore` contains only the four proved historical commit/file/rule/line fingerprints; current digest evidence separates paths and SHA-256 values. Full rule/path scanning remains active and a generated canary was detected. See [the retained failure and correction evidence](audit/2026-12-14/ci-followup-evidence.json).
+
+### Concurrent owner scanner correction
+
+A later owner commit introduced `.gitleaks.toml` with only a path allowlist. A generated credential pattern outside that path escaped detection because the custom configuration did not extend built-in rules. The corrected config explicitly sets `[extend] useDefault=true`; no path exemption remains. Only the four individually proved historical digest fingerprints are ignored. Both inside/outside canaries are detected, and a regression requires defaults and exact exceptions. Owner main run49261486048 reported326 passes/one skip and skipped its deployment job; its success does not certify the missing Spark coverage or previous secret rules. Current main-push deploy variables and environment policy must still be verified.

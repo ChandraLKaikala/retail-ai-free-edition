@@ -1,0 +1,57 @@
+{
+  "execution": "ACTUAL_DRIVER_ORACLE",
+  "status": "PASS",
+  "cases": [
+    {
+      "input": "0.00499999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "status": "PASS",
+      "result": "REJECTED"
+    },
+    {
+      "input": "0.005000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "status": "PASS",
+      "result": "REJECTED"
+    },
+    {
+      "input": "1000e-22",
+      "status": "PASS",
+      "result": "REJECTED"
+    },
+    {
+      "input": "0.00500000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "status": "PASS",
+      "result": "0.01"
+    },
+    {
+      "input": "0e-100",
+      "status": "PASS",
+      "result": "0.00"
+    },
+    {
+      "input": "1000e-20",
+      "status": "PASS",
+      "result": "0.00"
+    },
+    {
+      "input": "1000e-21",
+      "status": "PASS",
+      "result": "0.00"
+    },
+    {
+      "input": "9999999999.994",
+      "status": "PASS",
+      "result": "9999999999.99"
+    }
+  ],
+  "files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "sha256": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4"
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "17f61d24871b174ef4a1b0c0eb7d35a9f020c02228ab5d110ac8643a5f911b18"
+    }
+  ],
+  "native_sql_executed": false
+}

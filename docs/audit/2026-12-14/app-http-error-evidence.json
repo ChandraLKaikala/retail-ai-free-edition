@@ -1,0 +1,41 @@
+{
+  "before": {
+    "source_sha256": "418431f5fa51200051b8c12b98187d446d830ee9d50956cf2f6b2d96b69d72e0",
+    "scope": "Executed original frontend JavaScript with DOM and HTTP test doubles; not a browser test",
+    "command": [
+      "node",
+      "audit_evidence/retail_http_error_repro.js"
+    ],
+    "exit_code": 0,
+    "stdout": "{\"reply\":\"\",\"buttonEnabled\":true,\"requestCount\":1}\n",
+    "stderr": ""
+  },
+  "after": {
+    "source_sha256": "bdfa6b596d1b8bbebe7bfa3b8f52ed499a9604632c6278d639c907f6f2f5697e",
+    "scope": "Independent rerun of original HTTP503 reproduction with corrected source and same DOM/HTTP doubles; not browser/native",
+    "command": [
+      "node",
+      "audit_evidence/retail_http_error_after.js"
+    ],
+    "exit_code": 0,
+    "stdout": "{\"reply\":\"Retail AI is temporarily unavailable. Please try again.\",\"buttonEnabled\":true,\"requestCount\":1}\n",
+    "stderr": "",
+    "passed": true
+  },
+  "browser_blockers": {
+    "status": "BLOCKED_BROWSER_EXECUTION",
+    "playwright_installed": true,
+    "local_wrapper": "/usr/bin/chromium",
+    "wrapper_payload_missing": "/usr/lib/chromium/chromium",
+    "bundled_chromium_present": false,
+    "browser_checks_executed": 0,
+    "initial_setup_error": "Default /tmp unavailable; using task temp path fixed that prerequisite, then browser payload absent",
+    "fallback": "Attempt authorized Browser control skill with synthetic HTML only",
+    "source_sha256": "418431f5fa51200051b8c12b98187d446d830ee9d50956cf2f6b2d96b69d72e0",
+    "fixture_sha256": "9e793ce6abbdf88ede2ce018c285309f457241c3e5d3da4e7b41a64a2385be66",
+    "connected_browser": "Unavailable: no originating connected browser context",
+    "cloud_browser": "Synthetic data URL rejected by browser URL policy: only http/https allowed. No workaround attempted.",
+    "frontend_function_execution": "Original JavaScript executed separately with DOM/HTTP test doubles; HTTP503 blank reply reproduced, fix delegated",
+    "remaining": "Real browser/responsive layout acceptance requires permitted hosted fixture or authorized live App, plus browser availability; live App auth and sharing remain unverified."
+  }
+}

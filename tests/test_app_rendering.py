@@ -1,6 +1,7 @@
 """Regression checks for user- and data-controlled frontend content."""
 
 from pathlib import Path
+import ast
 import subprocess
 
 
@@ -261,8 +262,10 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
 
 def test_display_value_keeps_null_distinct_from_zero():
     source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
-    function = source.split("function displayValue(", 1)[1].split("\n}", 1)[0]
-    script = "function displayValue(" + function + "\n}\n" + """
+    html = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    functions = html.split("function displayMoney(", 1)[1].split("function card(", 1)[0]
+    script = "function displayMoney(" + functions + "\n" + """
       const assert = require('node:assert/strict');
       assert.equal(displayValue(null, '$', '%'), 'Unavailable');
       assert.equal(displayValue(undefined, '', ' orders'), 'Unavailable');
@@ -328,3 +331,68 @@ def test_warehouse_binding_is_validated_and_discovery_is_bounded(monkeypatch):
         resolve()
     scope["w"].warehouses.list = lambda: iter([SimpleNamespace(id="existing")])
     assert resolve() == "existing"
+
+
+def test_chat_http_payload_network_failure_and_repeated_submission(tmp_path):
+    """Execute shipped JavaScript with DOM/HTTP doubles; not a browser test."""
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    html = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    functions = "function appendMessage(" + html.split("function appendMessage(", 1)[1].split(
+        "document.getElementById('chat-form')", 1)[0]
+    script = """
+const assert = require('node:assert/strict');
+function element() { return {children: [], value: '', disabled: false, textContent: '',
+  append(...children) { this.children.push(...children); }}; }
+const nodes = {'chat-input': element(), 'chat-btn': element(), 'chat-messages': element()};
+const document = {getElementById: id => nodes[id], createElement: element};
+let calls = 0, parsed = 0, mode = 'success', unblock;
+const fetch = async () => {
+  calls++;
+  if (mode === 'network') throw new Error('untrusted internal diagnostic');
+  if (mode === 'pending') await new Promise(resolve => {unblock = resolve;});
+  return {ok: mode !== 'http503', json: async () => {
+    parsed++;
+    if (mode === 'malformed') throw new SyntaxError('untrusted response contents');
+    if (mode === 'missing') return {};
+    if (mode === 'numeric') return {response: 42};
+    if (mode === 'empty') return {response: '  '};
+    return {response: '<test>Exact answer $9,007,199,254,740,993.01</test>'};
+  }};
+};
+""" + functions + """
+(async () => {
+  const lastReply = () => nodes['chat-messages'].children.at(-1).children[1].textContent;
+  nodes['chat-input'].value = '   ';
+  await sendChat();
+  assert.equal(calls, 0);
+  assert.equal(nodes['chat-messages'].children.length, 0);
+  for (const scenario of ['success', 'http503', 'malformed', 'missing', 'numeric', 'empty', 'network']) {
+    mode = scenario;
+    nodes['chat-input'].value = 'show revenue';
+    const beforeParsed = parsed;
+    await sendChat();
+    assert.equal(nodes['chat-btn'].disabled, false);
+    assert.equal(nodes['chat-input'].value, '');
+    assert.equal(lastReply(), scenario === 'success'
+      ? '<test>Exact answer $9,007,199,254,740,993.01</test>'
+      : 'Retail AI is temporarily unavailable. Please try again.');
+    if (scenario === 'http503') assert.equal(parsed, beforeParsed);
+    assert.ok(!lastReply().includes('untrusted'));
+  }
+  mode = 'pending';
+  nodes['chat-input'].value = 'first';
+  const first = sendChat();
+  assert.equal(nodes['chat-btn'].disabled, true);
+  const beforeCalls = calls;
+  nodes['chat-input'].value = 'duplicate';
+  await sendChat();
+  assert.equal(calls, beforeCalls);
+  unblock();
+  await first;
+  assert.equal(nodes['chat-btn'].disabled, false);
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+    path = tmp_path / "chat-regression.js"
+    path.write_text(script)
+    subprocess.run(["node", str(path)], check=True)

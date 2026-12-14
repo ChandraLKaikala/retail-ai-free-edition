@@ -1,0 +1,244 @@
+{
+  "reviewer": "/root/careflow_audit",
+  "status": "PASS_OFFLINE_SOURCE_SECURITY_FOLLOWUP",
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "owner_regression_commit": "e22623c86a0c0313a4fd98fa52a8dcf91190dc43",
+  "review_branch": "audit/2026-12-14-retail-ci-followup",
+  "finding": "RET-SEC-001: owner configuration omitted extension of built-in Gitleaks rules and broadly allowed audit receipt path.",
+  "baseline_reproduction": "INDEPENDENT_RETAIL_OWNER_SECURITY_REPRO.json: actual owner config zero findings versus explicit defaults one finding on same generated outside-path canary.",
+  "correction": "Explicit [extend] useDefault=true; no path/rule/global allowlist; retain exactly four proven historical source-digest fingerprints.",
+  "final_canary": "INDEPENDENT_RETAIL_SECURITY_FIXED_CANARY.json: actual final config exit42 and two generic-api-key findings, both inside formerly excluded path and outside; all findings redacted.",
+  "focused_test": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_audit_ci_contract.py -q --basetemp=/workspace/scratch/643f3d67d927/retail-independent-security-contract --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_SECURITY_CONTRACT.xml",
+    "exit_code": 0,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 0.079,
+    "junit_sha256": "3bf63f301703a9e2c732320f7eea2eddd4cf024039ce25aa013a09b370b70da7",
+    "log_sha256": "db7f09414dbfd608dbdbc9dc30246e56e6598dc0e7fbf509c46c3bdd43c83e32"
+  },
+  "previous_review_file_comparison": [
+    {
+      "path": ".github/databricks_release_check.py",
+      "prior_sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3",
+      "current_sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "prior_sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3",
+      "current_sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+      "prior_sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de",
+      "current_sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "prior_sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5",
+      "current_sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "prior_sha256": "cd10748d6ca7320003b53d932ba0e126fd9b83ff9bf4410e1182fc4abff5c97e",
+      "current_sha256": "cd10748d6ca7320003b53d932ba0e126fd9b83ff9bf4410e1182fc4abff5c97e",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "prior_sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772",
+      "current_sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+      "prior_sha256": "f1a9e9023e61c9bd9b6ecf4e953cc81b94ad5f24bcab6e0d6632983ba9b98a2c",
+      "current_sha256": "f1a9e9023e61c9bd9b6ecf4e953cc81b94ad5f24bcab6e0d6632983ba9b98a2c",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "prior_sha256": "aa7885fc8406accf5a91ebbaeddaa47a67efcd91066717d52677347ddc2530b4",
+      "current_sha256": "aa7885fc8406accf5a91ebbaeddaa47a67efcd91066717d52677347ddc2530b4",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "prior_sha256": "213063b6cb0edccb6d07211650c15dcbff9501ed8cafeba336602cfe821437c5",
+      "current_sha256": "213063b6cb0edccb6d07211650c15dcbff9501ed8cafeba336602cfe821437c5",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "prior_sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97",
+      "current_sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+      "prior_sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8",
+      "current_sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "prior_sha256": "8b0ad88d8ca9a20ccad1959eea79e2e2d26947f8aa4b533a45fb9d2d518c8dc7",
+      "current_sha256": "8b0ad88d8ca9a20ccad1959eea79e2e2d26947f8aa4b533a45fb9d2d518c8dc7",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "prior_sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5",
+      "current_sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5",
+      "unchanged": true
+    },
+    {
+      "path": "extensions/app/app.py",
+      "prior_sha256": "ea8c35c10950633446d1e18cfe4321eac4fc87ebfc4156c3a754140e38db24dd",
+      "current_sha256": "ea8c35c10950633446d1e18cfe4321eac4fc87ebfc4156c3a754140e38db24dd",
+      "unchanged": true
+    },
+    {
+      "path": "sql/check_realtime_parity.sql",
+      "prior_sha256": "0a7fbceebe1588fb1ba34caeff8ef6374f20e78c36844fd1a22edace5a2fbaa7",
+      "current_sha256": "0a7fbceebe1588fb1ba34caeff8ef6374f20e78c36844fd1a22edace5a2fbaa7",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_audit_reader_publication.py",
+      "prior_sha256": "2902d1fb4cb288f7a4f7b27fe0e2c979f8cdcdf3203c3635b58ffd20a0d50a10",
+      "current_sha256": "2902d1fb4cb288f7a4f7b27fe0e2c979f8cdcdf3203c3635b58ffd20a0d50a10",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_audit_validation_guards.py",
+      "prior_sha256": "d448d9901b4f0705f2aec0c6a906bac7ea0573fe39e60a0ba9b7c8aee4b659aa",
+      "current_sha256": "d448d9901b4f0705f2aec0c6a906bac7ea0573fe39e60a0ba9b7c8aee4b659aa",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "prior_sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23",
+      "current_sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_contract.py",
+      "prior_sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351",
+      "current_sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_realtime_parity_query.py",
+      "prior_sha256": "b426f0a39521f04a99f11320218bee1838466f1250aba239da092aab82e81ad9",
+      "current_sha256": "b426f0a39521f04a99f11320218bee1838466f1250aba239da092aab82e81ad9",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_retail_agent_evidence.py",
+      "prior_sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef",
+      "current_sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_managed_realtime_state.py",
+      "prior_sha256": "eef579a5643f6e8467da2241def2c01ba8c466e303422023d933c4f26a91f918",
+      "current_sha256": "eef579a5643f6e8467da2241def2c01ba8c466e303422023d933c4f26a91f918",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_curation_publication_integrity_batch2.py",
+      "prior_sha256": "7521950751ea49a77f7a5ad532fde976ff0427cc24a130d3d0fd73f61f7a00f4",
+      "current_sha256": "7521950751ea49a77f7a5ad532fde976ff0427cc24a130d3d0fd73f61f7a00f4",
+      "unchanged": true
+    },
+    {
+      "path": "databricks.yml",
+      "prior_sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "current_sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "unchanged": true
+    },
+    {
+      "path": "resources/job.yml",
+      "prior_sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "current_sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "unchanged": true
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "prior_sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "current_sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "unchanged": true
+    },
+    {
+      "path": "docs/INTERACTIVE_READER_CONTRACTS.md",
+      "prior_sha256": "d5df3ae6f5bc15489f2459852a9b9cc28697aaf1545a725bd45d86c868602b18",
+      "current_sha256": "d5df3ae6f5bc15489f2459852a9b9cc28697aaf1545a725bd45d86c868602b18",
+      "unchanged": true
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "prior_sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81",
+      "current_sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81",
+      "unchanged": true
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "prior_sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+      "current_sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "prior_sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "current_sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "prior_sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "current_sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "unchanged": true
+    },
+    {
+      "path": ".gitleaksignore",
+      "prior_sha256": "f4355cf27ed6e074daef3f141b031bccb6fb341c03b05aea4909dc22321708ed",
+      "current_sha256": "f4355cf27ed6e074daef3f141b031bccb6fb341c03b05aea4909dc22321708ed",
+      "unchanged": true
+    },
+    {
+      "path": "tests/test_audit_ci_contract.py",
+      "prior_sha256": "aec9bfea1b5e19dbe6f12f4edbe53fd7ce0f9908b10c0304ed54a9eaa51b572c",
+      "current_sha256": "e956d1e843c735fa0e75342aa5c3a2560c15309917ecb8c53f0e75c80216486b",
+      "unchanged": false
+    },
+    {
+      "path": "docs/audit/2026-12-14/tested-source-digests.json",
+      "prior_sha256": "f8823e2f1268fbf61711b584b50d2be4c82668f58ad81a2608cf0177fd177aa9",
+      "current_sha256": "f8823e2f1268fbf61711b584b50d2be4c82668f58ad81a2608cf0177fd177aa9",
+      "unchanged": true
+    }
+  ],
+  "unchanged_prior_reviewed_files": 33,
+  "intentional_changed_test": "tests/test_audit_ci_contract.py",
+  "new_reviewed_config": {
+    "path": ".gitleaks.toml",
+    "sha256": "7a6d57e8804f6b9a6cd1623b18e5f25d8d4f2a3c9bd87d97dc94b36b5ec586ce"
+  },
+  "deployment_job_permissions_triggers_unchanged_from_owner_main": true,
+  "resource_and_checkpoint_source_diff_from_prior_followup": "empty",
+  "independent_cumulative_test_executions": 121,
+  "independent_cumulative_distinct_primary_cases": 117,
+  "independent_cumulative_subtests": 127,
+  "limitations": [
+    "Final commit binding pending author commit.",
+    "Refreshed GitHub CI must be observed separately.",
+    "No native Databricks access, mutations, deployment, merge or credential changes performed by reviewer."
+  ],
+  "secret_handling": "Only random generated credential-shaped strings without account access; no real secret printed, fixtures removed."
+}

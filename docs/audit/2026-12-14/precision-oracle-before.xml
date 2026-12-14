@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="11" time="0.232" timestamp="2026-12-14T05:09:23.950718-06:00" hostname="86a34098ac4e"><testcase classname="tests.test_monetary_contract.MonetaryContractTests" name="test_effective_scale_is_checked_before_context_rounding" time="0.064"><failure message="AssertionError: ValueError not raised">self = &lt;test_monetary_contract.MonetaryContractTests testMethod=test_effective_scale_is_checked_before_context_rounding&gt;
+
+    def test_effective_scale_is_checked_before_context_rounding(self):
+        for value in ("0.004" + "9" * 80, "0.005" + "0" * 80 + "1", "1000e-22"):
+            with self.subTest(value=value):
+&gt;               with self.assertRaisesRegex(ValueError, "exceeds 18 fractional digits"):
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: ValueError not raised
+
+tests/test_monetary_contract.py:50: AssertionError</failure><failure message="AssertionError: ValueError not raised">self = &lt;test_monetary_contract.MonetaryContractTests testMethod=test_effective_scale_is_checked_before_context_rounding&gt;
+
+    def test_effective_scale_is_checked_before_context_rounding(self):
+        for value in ("0.004" + "9" * 80, "0.005" + "0" * 80 + "1", "1000e-22"):
+            with self.subTest(value=value):
+&gt;               with self.assertRaisesRegex(ValueError, "exceeds 18 fractional digits"):
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: ValueError not raised
+
+tests/test_monetary_contract.py:50: AssertionError</failure></testcase><testcase classname="tests.test_monetary_contract.MonetaryContractTests" name="test_exact_scale_check_preserves_trailing_zeroes_and_zero" time="0.005" /></testsuite></testsuites>

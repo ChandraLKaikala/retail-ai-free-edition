@@ -42,8 +42,8 @@ SELECT
   CAST(active_customers AS INT) as active_customers,
   CAST(order_attempts AS INT) as order_attempts,
   CAST(total_orders AS INT) as recognized_orders,
-  ROUND(CAST(total_revenue AS DOUBLE),2) as total_revenue_usd,
-  ROUND(CAST(avg_order_value AS DOUBLE),2) as avg_order_value_usd,
+  ROUND(total_revenue,2) as total_revenue_usd,
+  ROUND(avg_order_value,2) as avg_order_value_usd,
   CAST(total_returns AS INT) as total_returns,
   CAST(active_products AS INT) as active_products,
   CAST(open_tickets AS INT) as open_support_tickets

@@ -1,0 +1,36 @@
+{
+  "reviewer": "/root/careflow_audit",
+  "execution": "OFFLINE_FAKE_STORAGE_AFTER_CTAS_CHANGE",
+  "status": "PASS",
+  "cases": [
+    {
+      "case": "preparation_and_verifier_reject_substituted_frame",
+      "status": "PASS",
+      "writes": 0
+    },
+    {
+      "case": "post_PREPARED_frame_drift_rejected",
+      "status": "PASS",
+      "complete_absent": true,
+      "partial_evidence_retained": true,
+      "approved_receipt_unchanged": true,
+      "owned_temp_views_removed": true
+    },
+    {
+      "case": "post_COMPLETE_persisted_corruption_rejected",
+      "status": "PASS",
+      "complete_alone_ineligible": true
+    }
+  ],
+  "files": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795"
+    },
+    {
+      "path": "tests/test_candidate_materialization.py",
+      "sha256": "4ebb8a17fc8f6daa60a721b5de797977a1d897c4fb8f6be4a76b64573aef0e11"
+    }
+  ],
+  "native_databricks": "NOT EXECUTED"
+}

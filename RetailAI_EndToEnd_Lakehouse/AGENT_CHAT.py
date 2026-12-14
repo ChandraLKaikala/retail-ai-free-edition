@@ -31,6 +31,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_knowledge_guides import render_guide, reviewed_guide
 from retail_publication import read_publication
+from retail_agent_contract import format_money
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
@@ -186,14 +187,16 @@ def get_executive_kpi():
     if len(rows) != 1:
         raise RuntimeError("Ambiguous executive KPI snapshot")
     r = rows[0]
+    recognized_orders = "unavailable" if r.total_orders is None else f"{r.total_orders:,}"
+    order_attempts = "unavailable" if r.order_attempts is None else f"{r.order_attempts:,}"
     return (f"**Platform Executive Summary**\n\n"
             f"| Metric | Value |\n|--------|-------|\n"
             f"| Total Customers | {int(r.total_customers):,} |\n"
             f"| Active Customers | {int(r.active_customers):,} |\n"
-            f"| Recognized Orders | {int(r.total_orders):,} |\n"
-            f"| Order Attempts | {int(r.order_attempts):,} |\n"
-            f"| Total Revenue | ${float(r.total_revenue):,.2f} |\n"
-            f"| Avg Order Value | ${float(r.avg_order_value):,.2f} |\n"
+            f"| Recognized Orders | {recognized_orders} |\n"
+            f"| Order Attempts | {order_attempts} |\n"
+            f"| Total Revenue | {format_money(r.total_revenue)} |\n"
+            f"| Avg Order Value | {format_money(r.avg_order_value)} |\n"
             f"| Total Returns | {int(r.total_returns):,} |\n"
             f"| Active Products | {int(r.active_products):,} |\n"
             f"| Open Tickets | {int(r.open_tickets):,} |")

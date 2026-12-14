@@ -1,0 +1,32 @@
+{
+  "classification": "AGENT_INTRODUCED_DEVELOPMENT_DEFECT_CORRECTED",
+  "scope": "Exact driver-oracle effective-scale validation; SQL and native resources unchanged",
+  "head_before_uncommitted_correction": "134f67be74e09d18eefdb1ba2081ef39d6221ad0",
+  "environment": {
+    "python": "3.12.16",
+    "native_databricks": false,
+    "spark_started": false
+  },
+  "source_sha256": {
+    "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4",
+    "tests/test_monetary_contract.py": "17f61d24871b174ef4a1b0c0eb7d35a9f020c02228ab5d110ac8643a5f911b18"
+  },
+  "regression": {
+    "before_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_monetary_contract.py -k \"effective_scale_is_checked or exact_scale_check\" --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-precision-oracle-before.xml",
+    "before_exit_code": 1,
+    "before_pytest_summary": "2 failed, 2 passed, 12 deselected, 7 subtests passed in 0.23s",
+    "before_failure_scope": "Two failing subtests reproduce the independently observed over-precision acceptance",
+    "after_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_monetary_contract.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-precision-oracle-after.xml",
+    "after_exit_code": 0,
+    "after_pytest_summary": "14 passed, 33 subtests passed in 0.56s",
+    "whitespace_command": "git diff --check -- RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py tests/test_monetary_contract.py",
+    "whitespace_exit_code": 0
+  },
+  "evidence": [
+    "INDEPENDENT_RETAIL_PRECISION_ORACLE_REPRO.json",
+    "retail-precision-oracle-before.xml",
+    "retail-precision-oracle-after.xml"
+  ],
+  "correction": "Use Decimal.as_tuple coefficient trailing zero count and exponent before context-limited quantization; zero remains accepted.",
+  "release": "Only two agreed files edited; no commit or native execution. Primary Retail agent owns integration and final suite."
+}

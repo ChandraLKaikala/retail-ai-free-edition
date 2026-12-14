@@ -1,0 +1,416 @@
+{
+  "reviewer": "/root/careflow_audit",
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "base_commit": "428f1987873147eaeb7316af1f2bd6c53cd34384",
+  "initial_review_commit": "134f67be74e09d18eefdb1ba2081ef39d6221ad0",
+  "reviewed_source_commit": "b44075cee316ce46f2ed4bfe667c015481310ef9",
+  "reviewed_source_tree": "33975cae1669e3b6775dde2ba0badf393573615b",
+  "status": "PASS_FOR_REVIEWED_SOURCE_SCOPE_NATIVE_BLOCKED",
+  "review_method": "Fresh independent reading of all 25 changed-file scopes; complete new modules/tests and compact documents in 18 files, affected diffs/callers in seven existing files. The 25th file is the notebook directory README; its helper inventory was reconciled to committed Git paths. Earlier complete repository audit reused, not repeated. No independent native execution claim.",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "d48d27a99649de04c151edc8693e5b64d31b253b6e4ae7882c8d33f2ac360044",
+      "lines": 31,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc",
+      "lines": 556,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "sha256": "d239a8c93970ad5b80c228686001015b5ab477238a1ac9c3010a5c6daac763b3",
+      "lines": 80,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "sha256": "51c52df7e845e263f5b2bad0e4bbbabcc6fd4702e2621c91cee1b8fe5923a11c",
+      "lines": 555,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "sha256": "2c34ec4ef9824193eaaa43bffd4d1ed04e775481fc0fc55a7f9839a2cbeecc79",
+      "lines": 495,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/README.md",
+      "sha256": "757a0edb5b4b45bfee528a3873ee6032a6cbdabe621c31a619b665b3a526e0e9",
+      "lines": 460,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "sha256": "de6d6278b24bfb281c76305aec3114ef0a3a80c3560dd30a089215a41402e1bc",
+      "lines": 314,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+      "sha256": "02a022e4e7b20794e79574cb9ce3967c30726f7d60ee9f2dc974a1a32f4c8035",
+      "lines": 286,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795",
+      "lines": 254,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "sha256": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4",
+      "lines": 127,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "sha256": "8c909364094942d49d8d77acdc72a59053480541925c2cc4c1e41f20e7ad797d",
+      "lines": 421,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "sha256": "41f3f3c44deca60a87ae8b3529b33598cfd6ca1dff5bdae3a4f9bad48bc9f5c7",
+      "lines": 220,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "sha256": "0eb8916db824ca1bcaf4f725847052a014a416c1ee839e351188fd1e5f6c7dd5",
+      "lines": 200,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "docs/DATA_DICTIONARY.md",
+      "sha256": "af1d749efb6328893c804fad2b487703987c97fa9d35ae35f4b34cba45f46872",
+      "lines": 62,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "docs/MONETARY_MIGRATION.md",
+      "sha256": "cad325cd31e25095785e19bfad3be92dbfeba7f040265167ff24c0be13919766",
+      "lines": 108,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "docs/RETAIL_REALTIME_PARITY.md",
+      "sha256": "80adcb54f8fce6498fcf5a71771c8b2bb3045fc9330134afac64b7ab29ce61d0",
+      "lines": 77,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "061df612b382ab6cd84068030401abf9176fd9189953cbb8e69bb76201740808",
+      "lines": 50,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "bdfa6b596d1b8bbebe7bfa3b8f52ed499a9604632c6278d639c907f6f2f5697e",
+      "lines": 740,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "sql/check_realtime_parity.sql",
+      "sha256": "8d7bd2037a73d808bcc334c2c8ef08a2dbf7f60127ea3f875b0384a2b2caaa4e",
+      "lines": 104,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "sha256": "a5a196ccbddffb307fbf7d372685470aba7483f83e5bc2699c200c7a6ef06bc5",
+      "lines": 398,
+      "method": "CHANGED_HUNKS_AND_AFFECTED_CONTEXT_WITH_PRIOR_BASELINE_REVIEW_REUSED",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_candidate_materialization.py",
+      "sha256": "4ebb8a17fc8f6daa60a721b5de797977a1d897c4fb8f6be4a76b64573aef0e11",
+      "lines": 326,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "17f61d24871b174ef4a1b0c0eb7d35a9f020c02228ab5d110ac8643a5f911b18",
+      "lines": 209,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_money_migration_spark.py",
+      "sha256": "81ca8259e3503586dadfb908977c9a99fc892b6982145759ca9dff8cf7bb6f1f",
+      "lines": 171,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_stream_candidate_contract.py",
+      "sha256": "d36ddb4a8ee95051eac7c62972aefb5bf3cedc4424984b4f3d28e6d3db67a1dc",
+      "lines": 204,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    },
+    {
+      "path": "tests/test_stream_reconciliation_safety.py",
+      "sha256": "94bc9bb46228c7dcbb467687da1e91a5dc3613aa6637136b7229436f824b2134",
+      "lines": 137,
+      "method": "FULL_CHANGED_FILE_CONTENT_REVIEW",
+      "status": "REVIEWED_WITH_STATED_SCOPE"
+    }
+  ],
+  "post_checkpoint_source_changes": [
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/README.md",
+      "sha256": "757a0edb5b4b45bfee528a3873ee6032a6cbdabe621c31a619b665b3a526e0e9",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "sha256": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "docs/RETAIL_REALTIME_PARITY.md",
+      "sha256": "80adcb54f8fce6498fcf5a71771c8b2bb3045fc9330134afac64b7ab29ce61d0",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "061df612b382ab6cd84068030401abf9176fd9189953cbb8e69bb76201740808",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "tests/test_candidate_materialization.py",
+      "sha256": "4ebb8a17fc8f6daa60a721b5de797977a1d897c4fb8f6be4a76b64573aef0e11",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "17f61d24871b174ef4a1b0c0eb7d35a9f020c02228ab5d110ac8643a5f911b18",
+      "review": "All seven post-checkpoint deltas reviewed: four implementation/test files and three documentation files; CTAS and exact-scale probes rerun."
+    }
+  ],
+  "protected_source": [
+    {
+      "path": ".github/audit_test_dependencies.sh",
+      "sha256": "dac016af3f4496593c4e6d7453f5c22df1d9b81f4f7f7929f721fa3595b187ce",
+      "unchanged": true
+    },
+    {
+      "path": ".github/copilot-instructions.md",
+      "sha256": "d67696191497d01b20e80a5d5d965952f3224fa37574161ec462a5038eaa0792",
+      "unchanged": true
+    },
+    {
+      "path": ".github/databricks_release_check.py",
+      "sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3",
+      "unchanged": true
+    },
+    {
+      "path": ".github/databricks_schedule_status.py",
+      "sha256": "d1891b7042332ae7b3a6c0adc6fbcbff140660dace9d7d8722338475320c1ba2",
+      "unchanged": true
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.in",
+      "sha256": "28fcf9c8b10842e96717e015ba18f87423d59ff346e844ec19f4c31610a8aa82",
+      "unchanged": true
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.txt",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "unchanged": true
+    },
+    {
+      "path": ".github/install_databricks_cli.sh",
+      "sha256": "9ccd8c2b3d74d3dad975c6536f3ec8028d5d44f426c947f46cd539eb96adb1b5",
+      "unchanged": true
+    },
+    {
+      "path": ".github/pull_request_template.md",
+      "sha256": "80618e2f59e8cd99d5c57493df69920ea2854247931127dbe545eda646010b8b",
+      "unchanged": true
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_cli_installer.py",
+      "sha256": "3553344a41fa39c7efc07fffdefdb879098a8fb80ca5c8c0d0ae7709e951e706",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_databricks_schedule_status.py",
+      "sha256": "cedcc0d904d67f343d0fc1105202bebf0969425811732745fb86bc30a29899df",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_delta_release_acceptance.py",
+      "sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58",
+      "unchanged": true
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161",
+      "unchanged": true
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81",
+      "unchanged": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e",
+      "unchanged": true
+    },
+    {
+      "path": "databricks.yml",
+      "sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "unchanged": true
+    },
+    {
+      "path": "resources/job.yml",
+      "sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "unchanged": true
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "unchanged": true
+    }
+  ],
+  "v1_stream_functions_preserved": [
+    "managed_minute_query",
+    "minute_sales_fields",
+    "order_net_revenue",
+    "order_state_rank"
+  ],
+  "active_stream_notebook_ast_unchanged": true,
+  "test_results": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_candidate_materialization.py tests/test_monetary_contract.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_FINAL_GUARDS.xml",
+      "scope": "OFFLINE_FAKE_STORAGE_AND_ACTUAL_PYTHON_NODE_READERS",
+      "exit_code": 0,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "tests": 31,
+      "junit_tests_attribute_including_subtests": 64,
+      "subtests_passed": 33,
+      "log": "INDEPENDENT_RETAIL_FINAL_GUARDS.log"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_stream_candidate_contract.py -k \"actual_content_evidence or content_evidence_rejects\" --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_CONTENT_SPARK.xml",
+      "scope": "ACTUAL_LOCAL_SPARK_NOT_NATIVE",
+      "exit_code": 0,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "tests": 2,
+      "junit_tests_attribute_including_subtests": 2,
+      "deselected": 28,
+      "log": "INDEPENDENT_RETAIL_CONTENT_SPARK.log",
+      "provenance": "Executed before CTAS change; exact frame_content_evidence AST and selected test bodies are unchanged at final source."
+    }
+  ],
+  "direct_independent_probes": {
+    "publication_guards": {
+      "passed": 3,
+      "receipt": "INDEPENDENT_RETAIL_CTAS_FINAL_PROBES.json"
+    },
+    "exact_decimal_scale": {
+      "passed": 8,
+      "receipt": "INDEPENDENT_RETAIL_PRECISION_ORACLE_FIXED.json"
+    }
+  },
+  "development_findings": [
+    {
+      "id": "IR-CANDIDATE-01",
+      "scope": "Agent-introduced candidate helper during implementation",
+      "problem": "Same-schema substituted frames27->999 were accepted under the original receipt/plan.",
+      "before": "INDEPENDENT_RETAIL_CANDIDATE_FRAME_BINDING.json",
+      "correction": "Receipt binds exact content/types/nulls/multiplicity; plans and verifier recompute evidence.",
+      "status": "FIXED_AND_RETESTED"
+    },
+    {
+      "id": "IR-CANDIDATE-02",
+      "scope": "Agent-introduced candidate helper during implementation",
+      "problem": "A supplied frame changing after PREPARED could still write COMPLETE.",
+      "before": "INDEPENDENT_RETAIL_CANDIDATE_FRAME_BINDING_AFTER.json",
+      "correction": "Persisted Delta output content is verified directly against the immutable receipt before COMPLETE and in the strict reader.",
+      "status": "FIXED_AND_RETESTED"
+    },
+    {
+      "id": "IR-MONEY-01",
+      "scope": "Agent-introduced driver oracle, not a native SQL failure",
+      "problem": "Decimal.normalize under precision60 allowed83/84-fractional-digit inputs through an18-place guard.",
+      "before": "INDEPENDENT_RETAIL_PRECISION_ORACLE_REPRO.json",
+      "correction": "Check exact coefficient/exponent/trailing zeroes before quantization; preserve valid zero/trailing-zero examples.",
+      "status": "FIXED_AND_RETESTED"
+    },
+    {
+      "id": "IR-WRITER-POLICY",
+      "scope": "Primary integrated test source-policy failure, not observed native capability failure",
+      "problem": "Repository static serverless policy rejected new errorifexists DataFrame writer.",
+      "correction": "Keep policy/assertions; use create-only Delta CTAS against validated isolated names with owned temporary views retained through the action.",
+      "status": "SOURCE_DELTA_REVIEWED_AND_TARGETED_GUARDS_PASS"
+    }
+  ],
+  "conclusions": [
+    "No remaining reproducible defect found within this independent change scope.",
+    "USD exact conversion is versioned and does not recover original precision lost in DOUBLE.",
+    "Batch approved-refund policy and streaming pre-refund information boundary are explicit; attempts and recognized customers remain distinct.",
+    "Money build_candidate retains owned temporary views during all lazy actions; this is source/local lifecycle proof, not native Spark Connect proof.",
+    "Existing v1 streaming functions/operator/checkpoint definitions, job/pipeline resource definitions, CI/dependency sources and model source are unchanged relative to the specified security checkpoint.",
+    "Native candidate creation, materialization, migration, consumer cutover, permissions, deployed-source equality, Delta concurrency/retention and quota remain blocked pending access/approval and concrete native evidence."
+  ],
+  "not_retested": [
+    "Complete integrated suite: primary agent owns final result; no independent whole-suite rerun.",
+    "Native Databricks/Connect/Lakeflow/Delta and live browser/API behavior."
+  ],
+  "documentation_followup": "Final report/evidence tree after the source checkpoint requires separate immutable binding. Scope here identifies all 25 implementation/test/project-document blobs committed at b44075c, including the seven post-134f67 deltas. Final root audit reports, coverage CSV and new evidence files are excluded from this source receipt until separately reviewed/bound; no uncommitted report is silently certified."
+}

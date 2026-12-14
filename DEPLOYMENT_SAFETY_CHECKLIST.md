@@ -6,7 +6,7 @@
 
 | Asset / constraint | Recorded value | Evidence level |
 | --- | --- | --- |
-| Default/review branches | `main` / `audit/2026-12-14-retail-ai` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
+| Default/review branches | `main` / `audit/2026-12-14-retail-ci-followup` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
 | Active target | `free`; catalog `workspace`; UNPAUSED | Current repository; historical free-target deploy log |
 | Isolated default target | `dev`; catalog `retail_demo_dev`; PAUSED | Current YAML and local guards; actual resources unknown |
 | Existing job | `811838708955398`; `retail_ai_e2e_job` | Repository/documented history; current API readback BLOCKED |
@@ -24,9 +24,12 @@ Historical CI run [49036308406](https://github.com/ChandraLKaikala/retail-ai-fre
 ## Required before approving any deployment
 
 - [x] Isolated review branch and exact tested implementation identified; full baseline coverage recorded.
-- [x] Twelve safe corrections and regression evidence are reviewable; two historical migrations are explicitly withheld.
-- [x] Existing resource files and checkpoint identities unchanged; no merge/deploy or permission action performed.
+- [x] Fifteen direct corrections and two versioned candidate implementations are reviewable; native preparation and consumer migrations remain explicitly approval-gated.
+- [x] Existing resource files and checkpoint identities unchanged; no audit-agent merge/deploy or permission action performed. Owner independently merged PR194.
 - [x] Composed offline bundle schema and local release/schedule guards pass.
+- [x] Independent source/workflow review and required local Spark regressions pass; the initial failed secret scan is retained and narrowly resolved.
+- [ ] Refreshed remote PR CI must pass on this new branch from owner main; prior success included a skipped Spark module and defective scanner config.
+- [ ] Read current main-push deployment variables and protected-environment policy. The observed owner run49261486048 explicitly skipped deploy; that does not establish the current settings or future push behavior.
 - [ ] Read current job, pipeline, schedule, task dependencies and bound deployment state with authorized credentials.
 - [ ] Reconcile actual deployed notebook/module digests to a Git tree. Inspect live status and historical table/checkpoint versions without reading or printing unnecessary customer-level content.
 - [ ] Validate `free` with actual Databricks auth; save the exact native plan. Reject deletes, replacement IDs, unapproved creates, a ninth task, schedule/timezone drift or principal/root-path changes.
@@ -40,10 +43,18 @@ Historical CI run [49036308406](https://github.com/ChandraLKaikala/retail-ai-fre
 
 ## Migration and operational risks
 
-`RET-MONEY-001` and `RET-STREAM-002` require separate design approval. Do not change only future monetary types or cancellation calculations and leave historical tables mixed. Select precision/rounding/overflow behavior from observed bounds, reconcile retained history in staged projections, compare both stream paths and batch business metrics, verify all readers, and preserve original versions. Existing checkpoints must remain intact.
+`RET-MONEY-001` and `RET-STREAM-002` now have executable versioned contracts, source-bound dry-runs and isolated candidate preparation tooling. They remain **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**, not completed live migrations. Read [money](docs/MONETARY_MIGRATION.md) and [stream](docs/RETAIL_REALTIME_PARITY.md) procedures. The active batch default is `money_migration_mode=off`; active streaming functions/sinks/checkpoints remain v1. Stream candidates explicitly expose pre-refund measures and separate attempts/recognized counts, so existing dashboard fields must not be silently rebound.
 
-The supplier fix affects explicitly expanded synthetic batches. An already CURATED isolated expanded batch may need an authorized same-batch reconciliation because normal replay correctly skips completed receipts. It must not trigger an unreviewed full rewrite of live tables. Invalid quality-rule severity now fails closed; review metadata rather than weakening the gate.
+Before approving candidate execution, choose an already authorized `retail_demo_candidate_<suffix>` catalog distinct from every source catalog, record the exact code/module digests and source UUIDs/Delta versions, verify the current UTC session, and review the immutable plan and all expected output schemas/content hashes. Default planning has zero persistent DDL/writes. Preparation requires a separate approval reference plus `opt_in=True`. Its full historical scans/sorts, comparison queries and digest iteration must fit measured native quotas; no daily-job cost claim is inferred from local tests.
+
+Before any reader migration, demonstrate native timestamp/Decimal behavior, both stream adapters over equivalent retained inputs, historical/incremental parity, source/published generation consistency, Delta-only output readback, retry/lost-acknowledgement/partial-failure/concurrency behavior and strict candidate verification. Keep all original tables/versions/checkpoints and preserve historical/pinned dashboard consumers. A COMPLETE marker alone is insufficient; the strict verifier checks all contents against the approved receipt. A changed source head requires a fresh reviewed plan. No helper changes consumers, resources or retention automatically.
+
+The supplier fix affects explicitly expanded synthetic batches. For a previously CURATED expanded fixture, obtain separate native execution approval, then run notebook 01 with the original isolated `catalog=retail_demo_<name>`, original `business_date`, `scenario_profile=expanded_v1`, original recorded `scenario_revision`, `catch_up=false`, and `reconcile_batch=true`; run 02 then 03 with the same catalog. This reopens the existing receipt and replays the same deterministic payload before supplier refresh and quality publication. Verify resulting supplier/product reconciliation. This audit performed no live repair. It must not trigger an unreviewed full rewrite of live tables. Invalid quality-rule severity now fails closed; review metadata rather than weakening the gate.
 
 The reader guard uses the existing cooperative publication marker and bounded materialization. It does not provide an atomic multitable snapshot against unrestricted manual writers. Native concurrency checks must confirm the deployed operation model. Results notebook diagnostics now return bounded latest logs, and product App responses rename a misleading display alias to `net_revenue`; review any external client assuming the old key.
 
 Keep VACUUM opt-in and at the existing 168h retention or a longer approved value. Do not invoke maintenance during audit acceptance. Table compaction, retention, history cleanup, full refresh, checkpoint repair, model promotion and sharing changes require the appropriate independent authorization. No such work occurred here.
+
+## Concurrent main update
+
+Owner merge commit `3c4558e2e5ca2a344165790acd441824ec3a1bc6` is dated December 14 at 04:01:32 America/Chicago. This review follows main `e22623c86a0c0313a4fd98fa52a8dcf91190dc43` on a fresh isolated branch. Default branch and remote refs were not modified by the audit agent. All owner changes are retained; the added scanner file is corrected in place. Verify current flags/bindings and actual deployed source before approving any new deployment.

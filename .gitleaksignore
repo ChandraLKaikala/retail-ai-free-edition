@@ -1,0 +1,8 @@
+# Exact historical false positives only: audited source-file SHA-256 values.
+# Local and published report commits have identical trees. No rule/path exemption.
+# Proof and redacted reproduction: docs/audit/2026-12-14/ci-followup-evidence.json.
+# Current evidence uses separate path and sha256 fields; live credentials are never allowed.
+6809b23d38b67a36ea604572456f69d408a93632:docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:14
+6809b23d38b67a36ea604572456f69d408a93632:docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:66
+f2db67ce1b29c8365ed8ed6f827a9d2dd5d0f0d1:docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:14
+f2db67ce1b29c8365ed8ed6f827a9d2dd5d0f0d1:docs/audit/2026-12-14/tested-source-digests.json:generic-api-key:66

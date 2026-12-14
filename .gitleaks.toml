@@ -1,5 +1,4 @@
-[[allowlists]]
-description = "Audit receipts are cryptographic digests, not credentials."
-paths = [
-  '''^docs/audit/2026-12-14/tested-source-digests\.json$''',
-]
+# Keep every built-in detector active. Verified historical source-digest
+# alerts are limited to the exact fingerprints documented in .gitleaksignore.
+[extend]
+useDefault = true

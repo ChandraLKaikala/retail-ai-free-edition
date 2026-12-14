@@ -17,8 +17,15 @@ operating and verification steps.
 | [Demo walkthrough](docs/DEMO_WALKTHROUGH.md) | Core outputs, dashboard, Genie, and optional App entry points |
 | [Data dictionary](docs/DATA_DICTIONARY.md) | Dataset grains, keys, refresh, and model lineage |
 | [Streaming parity](docs/RETAIL_REALTIME_PARITY.md) | Compare AvailableNow and Lakeflow on the same closed interval |
+| [Monetary migration](docs/MONETARY_MIGRATION.md) | USD Decimal v2 inventory, read-only historical comparison, isolated preparation and approved reader migration |
 | [Release bundle](databricks.yml) | Target settings and the existing resource definitions |
 
 The availability of new runs, the App, and SQL validation depends on the
 workspace’s Free Edition allowance. Use the CI/CD guide and the workflow’s
 `status` operation to check the schedule and recent verified results.
+
+The optional Decimal and status-aware streaming candidates are implemented for
+isolated validation. Existing tables, checkpoints and consumer bindings retain
+their current contracts. Native historical reconciliation and separate approval
+are required before candidate preparation or a live reader cutover; local tests
+do not establish that either migration has occurred.

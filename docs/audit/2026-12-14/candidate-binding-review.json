@@ -1,0 +1,65 @@
+{
+  "initial_failure": {
+    "execution": "OFFLINE_FAKE_STORAGE_PUBLIC_HELPER_API",
+    "same_plan_id_after_content_substitution": true,
+    "same_original_receipt": true,
+    "original_value": "27.00",
+    "substituted_value": "999.00",
+    "materialize_status": "ISOLATED_CANDIDATE_COMPLETE",
+    "verify_status": "VERIFIED_REQUIRES_CONSUMER_CUTOVER_APPROVAL",
+    "source_heads_changed": false,
+    "writes": 4,
+    "limitation": "High-level stream preparation wrapper reconstructs frames; this proof concerns direct public shared writer/verifier accepting caller-provided frames with matching schemas only."
+  },
+  "intermediate_failure": {
+    "execution": "OFFLINE_FAKE_STORAGE",
+    "before_prepared_substitution": {
+      "rejected": true,
+      "writes": 0,
+      "reason": "Candidate output content differs from the validated receipt"
+    },
+    "after_prepared_substitution": {
+      "status": "ISOLATED_CANDIDATE_COMPLETE",
+      "complete_exists": true,
+      "receipt_content_changed": true
+    },
+    "limitation": "Actual pinned-source wrapper creates deterministic immutable Spark frames. This is direct public helper content drift after PREPARED, with unchanged pinned source metadata."
+  },
+  "final_verification": {
+    "reviewer": "/root/careflow_audit",
+    "execution": "OFFLINE_FAKE_STORAGE_TARGETED_FAULT_INJECTION",
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "same_schema_content_substituted_before_prepare",
+        "status": "PASS",
+        "writer_and_reader_reject": true,
+        "persistent_writes": 0
+      },
+      {
+        "case": "same_schema_content_substituted_after_prepared",
+        "status": "PASS",
+        "complete_marker_absent": true,
+        "partial_evidence_retained": true,
+        "approved_receipt_unchanged": true
+      },
+      {
+        "case": "persisted_null_and_duplicate_corruption_after_complete",
+        "status": "PASS",
+        "strict_reader_rejects": true,
+        "complete_marker_alone_not_eligible": true
+      }
+    ],
+    "files": [
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+        "sha256": "8d5d038cfa4b1ccf6e8eda268fbe7cd7290d8b7fd0f84d8cef0dee85352c479d"
+      },
+      {
+        "path": "tests/test_candidate_materialization.py",
+        "sha256": "e179135237c761b5846562a9345e0b46adeee0773deb9b81a394b6c56bc94132"
+      }
+    ],
+    "native_delta_evidence": "NOT EXECUTED; fake storage proof only. Actual Spark hashing tests reviewed separately."
+  }
+}

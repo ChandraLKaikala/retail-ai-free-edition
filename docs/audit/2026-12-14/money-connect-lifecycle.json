@@ -1,0 +1,40 @@
+{
+  "classification": "AGENT_INTRODUCED_DEVELOPMENT_REGRESSION_CORRECTED",
+  "baseline_finding": false,
+  "issue": "Initial candidate builder returned lazy SQL frames after dropping all referenced temporary views. Classic Spark analyzed those names early; Spark Connect can resolve them again at execution.",
+  "evidence": [
+    "Installed pyspark3.5.8 connect/session.py lines548-554 returns a SQL logical plan for SELECT without sql_command_result",
+    "Installed connect/dataframe.py lines1814-1818 creates a view without replacing the original SQL frame; lines1668-1673 sends original plan for schema analysis",
+    "Official SparkSession.sql Notes and Databricks serverless limitations document deferred Connect SQL view resolution"
+  ],
+  "official_sources": [
+    "https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.sql.html",
+    "https://docs.databricks.com/aws/en/compute/serverless/limitations"
+  ],
+  "correction": "Context-managed builder retains unique session views throughout all lazy schema/actions/content hashes/plan/writes/fences; drops only owned views on context exit. No global views, cache, RDDs or native resource creation introduced.",
+  "installed_source_sha256": {
+    "session.py": "e5e81e3e4fe80bd71df4187ef01a2c194f356871b465873b0967a69fced96242",
+    "dataframe.py": "717dc189f3a41a33034f1feb3ee8325dbdcebabbef7840923b1595341c18fe8a",
+    "plan.py": "5af628b5617c48fda2192db229952902cebfcb615dedec3e63a98b99e2550a50"
+  },
+  "corrected_source_sha256": {
+    "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py": "8c909364094942d49d8d77acdc72a59053480541925c2cc4c1e41f20e7ad797d",
+    "tests/test_monetary_contract.py": "6bb5786d03b4f4da6bcbb24999b54bd9c35b1d27e47533225c083a66048822fa",
+    "tests/test_money_migration_spark.py": "81ca8259e3503586dadfb908977c9a99fc892b6982145759ca9dff8cf7bb6f1f",
+    "docs/MONETARY_MIGRATION.md": "cad325cd31e25095785e19bfad3be92dbfeba7f040265167ff24c0be13919766"
+  },
+  "validation": {
+    "command": "python -m pytest -q tests/test_monetary_contract.py --junitxml=docs/audit/2026-12-14/money-connect-lifecycle-unit.xml",
+    "exit_code": 0,
+    "evidence": [
+      "money-connect-lifecycle-unit.xml",
+      "money-connect-lifecycle-unit.log"
+    ],
+    "scope": "Executed deferred-resolution lifecycle simulation, success/error cleanup and pure money/receipt/display tests. Updated actual Spark fixtures use context scope; final full Retail suite follows.",
+    "passed": 12,
+    "subtests_passed": 24,
+    "failed": 0,
+    "seconds": 0.3
+  },
+  "native_connect_execution": "NOT EXECUTED; official/source compatibility evidence and simulation are not native acceptance"
+}

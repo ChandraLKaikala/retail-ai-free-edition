@@ -1,0 +1,397 @@
+{
+  "source_commit": "134f67be74e09d18eefdb1ba2081ef39d6221ad0",
+  "source_tree": "58d8bf5df380f97347f9fa3693ed5246d0eb4c0f",
+  "command": [
+    "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--basetemp=/workspace/scratch/643f3d67d927/retail-integrated-final-pytest",
+    "--junitxml=docs/audit/2026-12-14/migration-final-pytest.xml"
+  ],
+  "environment_overrides": {
+    "SPARK_LOCAL_IP": "127.0.0.1"
+  },
+  "python": "3.12.16",
+  "elapsed_seconds": 141.246,
+  "exit_code": 1,
+  "source_digests": [
+    {
+      "path": ".github/audit_test_dependencies.sh",
+      "sha256": "dac016af3f4496593c4e6d7453f5c22df1d9b81f4f7f7929f721fa3595b187ce"
+    },
+    {
+      "path": ".github/copilot-instructions.md",
+      "sha256": "d67696191497d01b20e80a5d5d965952f3224fa37574161ec462a5038eaa0792"
+    },
+    {
+      "path": ".github/databricks_release_check.py",
+      "sha256": "e3f2f5ec75f229713965df41b6eaa2cfcd00212573a1a48eaa9d7b436de90ce3"
+    },
+    {
+      "path": ".github/databricks_schedule_status.py",
+      "sha256": "d1891b7042332ae7b3a6c0adc6fbcbff140660dace9d7d8722338475320c1ba2"
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.in",
+      "sha256": "28fcf9c8b10842e96717e015ba18f87423d59ff346e844ec19f4c31610a8aa82"
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.txt",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35"
+    },
+    {
+      "path": ".github/install_databricks_cli.sh",
+      "sha256": "9ccd8c2b3d74d3dad975c6536f3ec8028d5d44f426c947f46cd539eb96adb1b5"
+    },
+    {
+      "path": ".github/pull_request_template.md",
+      "sha256": "80618e2f59e8cd99d5c57493df69920ea2854247931127dbe545eda646010b8b"
+    },
+    {
+      "path": ".github/scan_secrets.sh",
+      "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2"
+    },
+    {
+      "path": ".github/test_databricks_cli_installer.py",
+      "sha256": "3553344a41fa39c7efc07fffdefdb879098a8fb80ca5c8c0d0ae7709e951e706"
+    },
+    {
+      "path": ".github/test_databricks_release_check.py",
+      "sha256": "74159ae5792181733c31eae134f408ec7eeca9f9f125bf5459ef71b5680375b3"
+    },
+    {
+      "path": ".github/test_databricks_release_summary.py",
+      "sha256": "02b1e8a60e4c5413bb333076cd3df141d6170d3f843f5b0c2193348dd8b1455d"
+    },
+    {
+      "path": ".github/test_databricks_schedule_status.py",
+      "sha256": "cedcc0d904d67f343d0fc1105202bebf0969425811732745fb86bc30a29899df"
+    },
+    {
+      "path": ".github/test_delta_release_acceptance.py",
+      "sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58"
+    },
+    {
+      "path": ".github/test_workflow_access.py",
+      "sha256": "a7dfc219a487780717d0811270ee9e22ba3e711a68ade5718803cd1d20694161"
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+      "sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+      "sha256": "ede6e2a7069e009ed2275634c2bca6105249a5cee377a4b08255d61190a1dda5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+      "sha256": "b73fa9260f49b672b08d7e155e69001702bd95eda7ab577106ab8c5574462772"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+      "sha256": "58d2af8fb36f95f88c89d503874351014c0762b993f4b26aeef95a41e8eb2ce5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "sha256": "d239a8c93970ad5b80c228686001015b5ab477238a1ac9c3010a5c6daac763b3"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "sha256": "51c52df7e845e263f5b2bad0e4bbbabcc6fd4702e2621c91cee1b8fe5923a11c"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+      "sha256": "f1a9e9023e61c9bd9b6ecf4e953cc81b94ad5f24bcab6e0d6632983ba9b98a2c"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/08_DAB_DEPLOYMENT_GUIDE.py",
+      "sha256": "43cba8470382980062f7c26703e3096d37891ad93a657dba78e7c06216c29a1e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+      "sha256": "9d898d35905d6b12aef6b0eb44329ac0c11d8bf7d991e0b4e07a4ebc8d4526f1"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/AGENT_CHAT.py",
+      "sha256": "2c34ec4ef9824193eaaa43bffd4d1ed04e775481fc0fc55a7f9839a2cbeecc79"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/RESULTS_DASHBOARD.py",
+      "sha256": "de6d6278b24bfb281c76305aec3114ef0a3a80c3560dd30a089215a41402e1bc"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+      "sha256": "02a022e4e7b20794e79574cb9ce3967c30726f7d60ee9f2dc974a1a32f4c8035"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8d5d038cfa4b1ccf6e8eda268fbe7cd7290d8b7fd0f84d8cef0dee85352c479d"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py",
+      "sha256": "f21be635fddb112884c461159f0cc4176346daec7e8f7b35f1e988f23e6a5320"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+      "sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_knowledge_guides.py",
+      "sha256": "56123e8aed677c8e7dc567ce9c3eaf2fec330c36d2d7daf5a06b8ccbe0f000e9"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "sha256": "bf418e86f15594e31c0b9b443ea11416b39236662f4a71ffa8c3b1659f669d5e"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "sha256": "8c909364094942d49d8d77acdc72a59053480541925c2cc4c1e41f20e7ad797d"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+      "sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+      "sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+      "sha256": "41f3f3c44deca60a87ae8b3529b33598cfd6ca1dff5bdae3a4f9bad48bc9f5c7"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py",
+      "sha256": "9572f10cf3d429f1a5576132d43af2986cd6ea459308b34067b142686c0434d5"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+      "sha256": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50"
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "sha256": "0eb8916db824ca1bcaf4f725847052a014a416c1ee839e351188fd1e5f6c7dd5"
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "bdfa6b596d1b8bbebe7bfa3b8f52ed499a9604632c6278d639c907f6f2f5697e"
+    },
+    {
+      "path": "scripts/audit_churn_signal.py",
+      "sha256": "2ad9118f3550454750d757c939b3aba491680d5694ce7d907fa9d865e0e9b577"
+    },
+    {
+      "path": "scripts/prepare_score_readers.py",
+      "sha256": "72cb05a244957e51b1d2931b53e209f5c94040509e5117fd3e8203cf78cfb682"
+    },
+    {
+      "path": "scripts/review_app_grants.py",
+      "sha256": "f4030e60f01fed33442a7c5fda3aed20a10d26c2cf782d9e2ac9eecf4a4614c1"
+    },
+    {
+      "path": "scripts/review_ml_retention.py",
+      "sha256": "da989222fe272ce9763ffde31bc75076897ea23c5f3b47de24f05f3638ffdba0"
+    },
+    {
+      "path": "scripts/review_table_growth.py",
+      "sha256": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a"
+    },
+    {
+      "path": "scripts/smoke_score_publication.py",
+      "sha256": "803a1d0ecea11de8de9a2b84777d1a1ba6cef7e25c6ac2443d532e32b8452bb6"
+    },
+    {
+      "path": "tests/retail_temporal_smoke.py",
+      "sha256": "9c3a692ac07aa042ce0b422523de9369461d4012e185693305d615b71df83a53"
+    },
+    {
+      "path": "tests/test_agent_quality_safety.py",
+      "sha256": "0e0e2d1a14631659d6341bcae63703f0a889de6bb035d2dd82634cc4d0742a4a"
+    },
+    {
+      "path": "tests/test_app_rendering.py",
+      "sha256": "a5a196ccbddffb307fbf7d372685470aba7483f83e5bc2699c200c7a6ef06bc5"
+    },
+    {
+      "path": "tests/test_audit_ci_contract.py",
+      "sha256": "e956d1e843c735fa0e75342aa5c3a2560c15309917ecb8c53f0e75c80216486b"
+    },
+    {
+      "path": "tests/test_audit_reader_publication.py",
+      "sha256": "2902d1fb4cb288f7a4f7b27fe0e2c979f8cdcdf3203c3635b58ffd20a0d50a10"
+    },
+    {
+      "path": "tests/test_audit_spark_transformations.py",
+      "sha256": "382071ce80564b0d641ae708b65ecec06e09584bee47b324a26e30fee838ad23"
+    },
+    {
+      "path": "tests/test_audit_validation_guards.py",
+      "sha256": "d448d9901b4f0705f2aec0c6a906bac7ea0573fe39e60a0ba9b7c8aee4b659aa"
+    },
+    {
+      "path": "tests/test_bounded_curation_batch.py",
+      "sha256": "0d36dd417d0bf79c4b21b4cb7894e98c031cb11b8bf988b2460ddd283c3b5b64"
+    },
+    {
+      "path": "tests/test_candidate_materialization.py",
+      "sha256": "e179135237c761b5846562a9345e0b46adeee0773deb9b81a394b6c56bc94132"
+    },
+    {
+      "path": "tests/test_checkpoint_receipt_safety.py",
+      "sha256": "a43bc297b035e294105134639d224d6659be3e2775e1f041c89fbfa479175cbc"
+    },
+    {
+      "path": "tests/test_churn_signal.py",
+      "sha256": "c40590418e1ec1891552a53b7015e00d6066d610affd6df697dc14ee899d1955"
+    },
+    {
+      "path": "tests/test_contract.py",
+      "sha256": "81ebf61341287e8f1f2122e48456b9f855deea7da3f6d624757843f83e419351"
+    },
+    {
+      "path": "tests/test_curation_publication_integrity_batch2.py",
+      "sha256": "7521950751ea49a77f7a5ad532fde976ff0427cc24a130d3d0fd73f61f7a00f4"
+    },
+    {
+      "path": "tests/test_daily_business_key_reconciliation.py",
+      "sha256": "59151ab6bc63f2a2e0a9190c8bceef6e85df9808426ee45630b7924719c79de6"
+    },
+    {
+      "path": "tests/test_daily_receipt_integrity.py",
+      "sha256": "c32fb6f3776be4deb452a952db3b98de64d8e9f8c43d22fae9bf0668cb05d1e6"
+    },
+    {
+      "path": "tests/test_dashboard_forecast_and_cohorts.py",
+      "sha256": "0d1bf42fdd9420951a41408bc77cfa5823009217343515fea10a48f989e906d9"
+    },
+    {
+      "path": "tests/test_dashboard_publication_gate.py",
+      "sha256": "eec3ea9ddcbc5e92afd205bc68f417238890217833440c722bc5aa898404a180"
+    },
+    {
+      "path": "tests/test_interactive_reader_contracts.py",
+      "sha256": "fb1ae92581f98142a716791ae8a303a7f9206924c6fa28b2cfde41140e1420ff"
+    },
+    {
+      "path": "tests/test_knowledge_guides.py",
+      "sha256": "c7f01c3dab22d30710f3312b9e134caf2f80bc8363af0121c6411b928c7c8f0e"
+    },
+    {
+      "path": "tests/test_knowledge_retrieval_challenge.py",
+      "sha256": "889ae3620a3c3668cbee733651ff925f53fbe32fa95a45927e6b3557302fe312"
+    },
+    {
+      "path": "tests/test_loaded_model_identity.py",
+      "sha256": "11d8a90f2b51bd7f45839285f9367bd26aa7daa2dbfacea146c70692dd240aff"
+    },
+    {
+      "path": "tests/test_maintenance_retention_gate.py",
+      "sha256": "aaf9aecdc36a029d9d2db5447ba66f95580c0c487f91bb83d59f134b6af49117"
+    },
+    {
+      "path": "tests/test_managed_realtime_state.py",
+      "sha256": "eef579a5643f6e8467da2241def2c01ba8c466e303422023d933c4f26a91f918"
+    },
+    {
+      "path": "tests/test_ml_curation_marker.py",
+      "sha256": "2e975a7c6fc88809f47377b0cb994ea1eac739f8b47cd694c196ae44fcdea97c"
+    },
+    {
+      "path": "tests/test_ml_retention_inventory_safety.py",
+      "sha256": "e5f2772aebaf0c7aa25395df4586f1f985507b0e20eeabf6b3f10e894d4a5cb9"
+    },
+    {
+      "path": "tests/test_monetary_contract.py",
+      "sha256": "6bb5786d03b4f4da6bcbb24999b54bd9c35b1d27e47533225c083a66048822fa"
+    },
+    {
+      "path": "tests/test_money_migration_spark.py",
+      "sha256": "81ca8259e3503586dadfb908977c9a99fc892b6982145759ca9dff8cf7bb6f1f"
+    },
+    {
+      "path": "tests/test_quality_diagnostic_privacy.py",
+      "sha256": "75fa5d206f7ee83c64abc890d48f3cdc89aa65376c2cfccd83b4b7ac97160dec"
+    },
+    {
+      "path": "tests/test_realtime_parity_query.py",
+      "sha256": "b426f0a39521f04a99f11320218bee1838466f1250aba239da092aab82e81ad9"
+    },
+    {
+      "path": "tests/test_rejected_training_evidence.py",
+      "sha256": "c9153cbd9a97dc86a046f870cd53d9376d776cfd8db1579dd1a301505e63a665"
+    },
+    {
+      "path": "tests/test_retail_agent_evidence.py",
+      "sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef"
+    },
+    {
+      "path": "tests/test_retail_demand_forecast.py",
+      "sha256": "f2a910b243bb12614c1a99e57e4545f8341761ffa2335af80cb8abac984a8b2c"
+    },
+    {
+      "path": "tests/test_retail_training_recovery_identity.py",
+      "sha256": "75fedd4f6362a30b7ff394b8027f4f1bda6854ead8138ae446f988d55d92d0be"
+    },
+    {
+      "path": "tests/test_review_app_grants.py",
+      "sha256": "eec9f5bcf1cd740da6080e00e0ae14011d6118ed500c2a0a3d1503e8070cb549"
+    },
+    {
+      "path": "tests/test_runtime_business_dates.py",
+      "sha256": "a361101420613bcd0c2ae4b343439faebadd1ca65c5e0ce04ed098193e89a565"
+    },
+    {
+      "path": "tests/test_runtime_validation_error_privacy.py",
+      "sha256": "bd7b1e6a72fe2ba3a0258136463e63967def869ae52ff45e9d17938616eb9e1c"
+    },
+    {
+      "path": "tests/test_score_smoke_safety.py",
+      "sha256": "f9c432cf0842ac3a61658cbb7a00948e09bd6c9668454a65fc3e267c67f8be07"
+    },
+    {
+      "path": "tests/test_scoring_input_receipt.py",
+      "sha256": "7072f710790d197a8558297fa1f42cc26d5a572d569446f15faf47d7f985e281"
+    },
+    {
+      "path": "tests/test_screenshot_runtime_bounds.py",
+      "sha256": "5f3cbac9f1fe07e8c08a723ceff57d0f80addf9b980c82fa80be9a9ecf78a992"
+    },
+    {
+      "path": "tests/test_serverless_compatibility.py",
+      "sha256": "96e8d97d81378b5cb7609e2d2c0f4e4adcb45d0ad5f676138d72cf8387188026"
+    },
+    {
+      "path": "tests/test_stream_candidate_contract.py",
+      "sha256": "d36ddb4a8ee95051eac7c62972aefb5bf3cedc4424984b4f3d28e6d3db67a1dc"
+    },
+    {
+      "path": "tests/test_stream_finalization.py",
+      "sha256": "19af0af7c8039e0377e2371db03274a24c8cf2611ff675e42a7a65f7fc01cd9d"
+    },
+    {
+      "path": "tests/test_stream_reconciliation_safety.py",
+      "sha256": "94bc9bb46228c7dcbb467687da1e91a5dc3613aa6637136b7229436f824b2134"
+    },
+    {
+      "path": "tests/test_table_growth_review.py",
+      "sha256": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec"
+    },
+    {
+      "path": "tests/test_weekly_selection_recovery.py",
+      "sha256": "689dfc24101141641bd4bf8604f89693e3a359338c1120e57ced4566da5a2df6"
+    }
+  ],
+  "source_changed_during_tests": []
+}

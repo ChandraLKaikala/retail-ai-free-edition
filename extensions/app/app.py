@@ -630,8 +630,34 @@ async function loadMetrics() {
   }
 }
 
+function displayMoney(value) {
+  // Statement Execution returns DECIMAL as strings. Integer cents stay BigInt;
+  // converting authoritative money through Number would discard large cents.
+  if (value == null || typeof value === 'boolean') return 'Unavailable';
+  if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > 90071992547409)) return 'Unavailable';
+  const text = String(value).trim();
+  if (text.length > 100) return 'Unavailable';
+  const match = text.match(/^([+-]?)([0-9]+)(?:[.]([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/);
+  if (!match) return 'Unavailable';
+  const exponent = Number(match[4] || '0'); // exponent is a bounded integer
+  if (!Number.isInteger(exponent) || Math.abs(exponent) > 100) return 'Unavailable';
+  const fraction = match[3] || '';
+  const digits = match[2] + fraction;
+  const end = digits.length - fraction.length + exponent + 2;
+  let cents = end <= 0 ? 0n : BigInt(digits.slice(0, end).padEnd(end, '0'));
+  if (end >= 0 && end < digits.length && digits[end] >= '5') cents += 1n;
+  if (cents > 9999999999999999999999n) return 'Unavailable';
+  const whole = (cents / 100n).toString().replace(/[0-9](?=(?:[0-9]{3})+$)/g, '$&,');
+  const remainder = (cents % 100n).toString().padStart(2, '0').replace(/0+$/, '');
+  return '$' + (match[1] === '-' && cents !== 0n ? '-' : '') + whole + (remainder ? '.' + remainder : '');
+}
+
 function displayValue(value, prefix = '', suffix = '') {
   if (value == null || (typeof value === 'string' && !value.trim())) return 'Unavailable';
+  if (prefix === '$') {
+    const money = displayMoney(value);
+    return money === 'Unavailable' ? money : money + suffix;
+  }
   const number = Number(value);
   if (!Number.isFinite(number)) return 'Unavailable';
   return prefix + number.toLocaleString('en-US', {maximumFractionDigits: 2}) + suffix;
@@ -678,10 +704,14 @@ async function sendChat() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({message: msg})
     });
+    if (!resp.ok) throw new Error('Chat request failed');
     const data = await resp.json();
+    if (!data || typeof data.response !== 'string' || !data.response.trim()) {
+      throw new Error('Invalid chat response');
+    }
     appendMessage(messages, 'Retail AI Agent', data.response, 'bot');
   } catch(e) {
-    appendMessage(messages, 'Retail AI Agent', 'Error: ' + e.message, 'bot');
+    appendMessage(messages, 'Retail AI Agent', 'Retail AI is temporarily unavailable. Please try again.', 'bot');
   }
   finally {
     messages.scrollTop = messages.scrollHeight;
