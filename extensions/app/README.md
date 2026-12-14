@@ -50,3 +50,17 @@ The app validates the configured SQL warehouse ID before submitting any statemen
 ### Review effective data grants
 
 Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. The command uses read-only requests and exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
+# Optional exact-decimal candidate reader
+
+The original reader remains the default. An approved deployment can opt into
+`RETAIL_MONEY_CANDIDATE_CATALOG=retail_demo_candidate_<approved_suffix>` using the
+review package produced by `scripts/prepare_candidate_consumers.py`. The App
+then reads version-pinned monetary outputs, verifies release/table identities
+before and after queries, labels the financial release, and fails closed if it
+cannot resolve that release. Operational/model metrics retain separate source
+identities. This mode does not cache responses across release changes.
+
+See [candidate consumer preparation, acceptance and rollback](../../docs/CANDIDATE_CONSUMERS.md).
+The generated App package includes the exact shared helper modules; deploying
+only `app.py` is insufficient for the opt-in mode. Enabling it or changing any
+live resource/permission still requires separate approval and native acceptance.

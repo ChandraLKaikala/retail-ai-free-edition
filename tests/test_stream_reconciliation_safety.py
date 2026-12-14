@@ -135,3 +135,11 @@ def test_default_preparation_only_returns_plan_and_changed_receipt_blocks_apply(
                                              "retail_demo_candidate_review", expected_receipt={"verified": False},
                                              approval_reference="operator-approved-plan", opt_in=True)
     assert not spark.queries
+
+
+def test_invalid_refresh_window_policy_is_rejected_before_source_reads():
+    spark = NativeMetadataFake()
+    with pytest.raises(ValueError, match="explicit boolean"):
+        reconcile.run_stream_dry_run(spark, "workspace", spark.pins, START, END, AS_OF, REVISION,
+                                    allow_empty_window="true")
+    assert not spark.queries and not spark.reads

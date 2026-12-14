@@ -59,7 +59,7 @@ def _different(left, right):
     return left.exceptAll(right).limit(1).count() or right.exceptAll(left).limit(1).count()
 
 
-def compare_candidate_histories(available, lakeflow, start, end, as_of):
+def compare_candidate_histories(available, lakeflow, start, end, as_of, *, allow_empty_window=False):
     """Actual Spark entry point shared by native dry-run and generated tests.
 
     Source ingestion metadata and exact duplicate file deliveries are excluded
@@ -68,6 +68,8 @@ def compare_candidate_histories(available, lakeflow, start, end, as_of):
     """
     from pyspark.sql import functions as F
     closed_window(start, end, as_of)
+    if type(allow_empty_window) is not bool:
+        raise ValueError("allow_empty_window must be an explicit boolean")
     available_frames, available_profile = candidate_frames(available)
     lakeflow_frames, lakeflow_profile = candidate_frames(lakeflow)
     bounds = (start.replace(tzinfo=None), end.replace(tzinfo=None))
@@ -75,8 +77,11 @@ def compare_candidate_histories(available, lakeflow, start, end, as_of):
         return (F.col(name) >= F.lit(bounds[0])) & (F.col(name) < F.lit(bounds[1]))
     cohort = (available.where(in_window("event_time")).select("order_id")
               .unionByName(lakeflow.where(in_window("event_time")).select("order_id")).distinct())
-    if not cohort.limit(1).count():
+    has_window_evidence = bool(cohort.limit(1).count())
+    if not has_window_evidence and not allow_empty_window:
         raise ValueError("NO_SOURCE_EVIDENCE: the closed interval has no source orders")
+    if not has_window_evidence and not available.limit(1).count():
+        raise ValueError("NO_SOURCE_EVIDENCE: an empty retained history cannot establish refresh parity")
     # String rendering compares the observed raw representation, before cents
     # conversion. Additive ingestion metadata cannot alter business equality.
     def payloads(frame):
@@ -117,11 +122,14 @@ def compare_candidate_histories(available, lakeflow, start, end, as_of):
     window_metrics = outputs["minute_metrics"].where(in_window("event_minute"))
     comparisons["window"] = {"source_orders": cohort.count(), "metric_rows": window_metrics.count(),
                              "empty_output_reason": "Latest revisions may move an order outside the selected event-minute interval"}
+    if not has_window_evidence:
+        comparisons["window"]["interval_status"] = "NO_SOURCE_EVIDENCE"
+        comparisons["window"]["empty_output_reason"] = "No event-time rows in this interval; nonempty full retained history was reconciled"
     return outputs, {"input_profiles": {"available_now": available_profile, "lakeflow": lakeflow_profile},
                      "comparisons": comparisons}
 
 
-def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision):
+def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision, *, allow_empty_window=False):
     """No persistent writes; caller supplies exact source UUIDs/versions and code SHA.
 
     A successful receipt certifies only the compared pinned source versions.
@@ -129,6 +137,8 @@ def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision)
     Native authorization and a later approved reader cutover remain separate.
     """
     closed_window(start, end, as_of)
+    if type(allow_empty_window) is not bool:
+        raise ValueError("allow_empty_window must be an explicit boolean")
     if spark.conf.get("spark.sql.session.timeZone") != "UTC":
         raise ValueError("Native reconciliation requires an explicit UTC Spark session")
     if as_of > datetime.now(timezone.utc):
@@ -147,8 +157,9 @@ def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision)
                 for name, pin in reviewed.items()}
     initial_heads = heads()
     source_frames = {name: _read_pinned(spark, pin) for name, pin in reviewed.items()}
+    compare_options = {"allow_empty_window": True} if allow_empty_window is True else {}
     outputs, evidence = compare_candidate_histories(
-        source_frames["available_now"], source_frames["lakeflow"], start, end, as_of,
+        source_frames["available_now"], source_frames["lakeflow"], start, end, as_of, **compare_options,
     )
     from retail_candidate_materialization import output_content_evidence
     content = output_content_evidence(outputs)
@@ -171,6 +182,7 @@ def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision)
         "candidate_outputs": {name: frame.schema.jsonValue() for name, frame in outputs.items()},
         "candidate_content": content,
         "persistent_mutations": False, "historical_precision_recovered": False,
+        **({"refresh_window_policy": "FULL_HISTORY_REQUIRED_WINDOW_MAY_BE_EMPTY"} if allow_empty_window else {}),
         "status": "CANDIDATE_PARITY_VERIFIED_REQUIRES_NATIVE_MIGRATION_APPROVAL", **evidence,
     }
     receipt["receipt_sha256"] = hashlib.sha256(json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

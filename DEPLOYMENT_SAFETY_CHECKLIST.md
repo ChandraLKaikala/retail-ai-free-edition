@@ -1,12 +1,14 @@
 # Retail AI deployment safety checklist — December 14, 2026
 
+**Current lifecycle source:** `6417f06690a96fc033fb5f35f587ec8fb051ffd2` on `audit/2026-12-14-retail-financial-lifecycle`. Tested local `2eadd89d830da0edecafc6e25c0738004f1681fb` has the identical source tree; owner main `ec5885853c8448c8d289a0f36bf7d65d154305ea` preserves the previous audit tree. [Exact source, test and review receipts](docs/audit/2026-12-14/lifecycle-validation.json) bind this phase. The final complete review-head CI result is supplied by the publication record, not asserted from older results.
+
 **Deployment is BLOCKED pending live verification and explicit approval.** This audit authorized branch corrections and offline tests, not deployment. Initial correction commit: `5c10768f5b9c170ffa8e179d011611b39c2a79c7`; current implementation: `827cc85582066f3ac8d8b5eb03d3727265f777ec`. No resource YAML, existing IDs, schedules, checkpoint path, active data schema or live permission was changed.
 
 ## Preserve this source/historical contract
 
 | Asset / constraint | Recorded value | Evidence level |
 | --- | --- | --- |
-| Default/review branches | `main` / `audit/2026-12-14-retail-contract-guards` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
+| Default/review branches | `main` / `audit/2026-12-14-retail-financial-lifecycle` | Git verified; baseline `81aa33572209a1119f5e50853b2259682cdba29a` |
 | Active target | `free`; catalog `workspace`; UNPAUSED | Current repository; historical free-target deploy log |
 | Isolated default target | `dev`; catalog `retail_demo_dev`; PAUSED | Current YAML and local guards; actual resources unknown |
 | Existing job | `811838708955398`; `retail_ai_e2e_job` | Repository/documented history; current API readback BLOCKED |
@@ -65,4 +67,12 @@ The schema/coercion correction changes only optional monetary validation. Regene
 
 ## Owner merge and preserved source equivalence
 
-Current branch `audit/2026-12-14-retail-contract-guards` starts from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The owner push CI was still running at this observation, so its deployment outcome and current native state remain unverified. The audit agent preserved owner history and performed no default-branch merge or native action.
+The preceding branch `audit/2026-12-14-retail-contract-guards` started from the owner’s PR197 merge `0c734221742f695b26ae57ed154b6c8db95c640f`. Its replayed implementation `827cc85582066f3ac8d8b5eb03d3727265f777ec` has exactly the same Git tree as tested `daa8d1cd583aedf1628b1089b536a5fe733a4bb1`; [the commit/tree mapping](docs/audit/2026-12-14/continuation-branch-equivalence.json) preserves the original execution evidence. No source test was repeated for this metadata-only relocation. The owner push CI was still running at this observation, so its deployment outcome and current native state remain unverified. The audit agent preserved owner history and performed no default-branch merge or native action.
+
+## Candidate lifecycle prerequisites and unchanged deployment defaults
+
+The repository lifecycle is now executable; see [exact procedures](docs/CANDIDATE_RELEASE_LIFECYCLE.md). Before enabling it, verify the already authorized isolated catalog, native source IDs/versions, completed legacy publication, both aligned raw stream histories, reviewed comparison differences, exact code/runtime, source/target permissions, retained Delta history and measured cost. No candidate catalog, resource or job is automatically created. The optional runner is not added to the eight-task bundle.
+
+A release publishes only after PREPARED/COMPLETE and every persisted output pass approved-content checks. One conditional Delta head update selects the complete immutable generation. Normal release source versions cannot regress; historical rollback requires an earlier recorded head version and keeps the maximum accepted frontier. Native acceptance must test actual concurrent writers, interrupted CTAS, lost acknowledgements, source advancement/replacement and historical reads before approving an operating cadence.
+
+The proposed App package/configuration and dashboard/Genie files are local review artifacts. They do not deploy, rebind a resource, publish a dashboard, alter sharing or change credentials. Candidate App mode defaults off and has no legacy financial fallback. Real warehouse Decimal rendering, App authentication, metadata-query cost and Genie benchmark answers remain approval/runtime gates. Capture original consumer definitions and the exact successful head receipt before a later approved cutover.

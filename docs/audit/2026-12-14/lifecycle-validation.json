@@ -1,0 +1,418 @@
+{
+  "phase": "Original RET-MONEY-001 / RET-STREAM-002 lifecycle completion; no new finding count",
+  "review_branch": "audit/2026-12-14-retail-financial-lifecycle",
+  "original_audit_baseline": "81aa33572209a1119f5e50853b2259682cdba29a",
+  "previous_local_artifact_commit": "43ddcc3f8e5b3807b6279ca2115015f4b359ad39",
+  "owner_merged_main": "ec5885853c8448c8d289a0f36bf7d65d154305ea",
+  "tested_local_source_commit": "2eadd89d830da0edecafc6e25c0738004f1681fb",
+  "canonical_github_source_commit": "6417f06690a96fc033fb5f35f587ec8fb051ffd2",
+  "source_tree": "898b1b78df938e412c94aa0e5f767a5438c4fe2b",
+  "source_equivalence": "Root created canonical GitHub source with the identical tree and parent owner main. No branch or CI was claimed until final artifact publication.",
+  "scope": [
+    "Repeated full retained-history refresh reuses existing materializer",
+    "Immutable release manifest and conditional singleton-head publication",
+    "No-change and lost-acknowledgement recovery with source version frontier",
+    "Version-pinned optional consumer adapters/rendered review assets",
+    "Recorded-head historical rollback preserving data and high-water source frontier"
+  ],
+  "repository_gap_evidence": [
+    {
+      "path": "docs/MONETARY_MIGRATION.md",
+      "commit": "ec5885853c8448c8d289a0f36bf7d65d154305ea",
+      "line": 100,
+      "evidence": "Previous procedure explicitly deferred a future publisher/reader release"
+    },
+    {
+      "path": "docs/RETAIL_REALTIME_PARITY.md",
+      "commit": "ec5885853c8448c8d289a0f36bf7d65d154305ea",
+      "line": 77,
+      "evidence": "Previous procedure deferred the exact reader-migration plan"
+    }
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "pytest": "9.0.3",
+    "pyspark": "3.5.8",
+    "spark_session_timezone": "UTC",
+    "spark_local_ip": "127.0.0.1",
+    "native_databricks_executions": 0,
+    "browser_executions": 0,
+    "java": "OpenJDK21.0.13.1+2-1-deb13u1-Debian"
+  },
+  "commands": [
+    {
+      "scope": "primary generated release/refresh/metadata/runner protocol",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_candidate_release.py tests/test_candidate_refresh.py tests/test_stream_reconciliation_safety.py -q --basetemp=/workspace/scratch/643f3d67d927/retail-release-tests7 --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-lifecycle-protocol-final.xml",
+      "exit_code": 0,
+      "evidence": "lifecycle-protocol.xml",
+      "main_cases": 35,
+      "passed": 35,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "case_ids": [
+        "tests.test_candidate_release::test_publication_and_reader_are_version_pinned_after_raw_source_advance",
+        "tests.test_candidate_release::test_refresh_publishes_next_complete_generation_and_preserves_previous_then_rolls_back",
+        "tests.test_candidate_release::test_stale_writer_cannot_replace_newer_release",
+        "tests.test_candidate_release::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[after_head_create]",
+        "tests.test_candidate_release::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[after_manifest]",
+        "tests.test_candidate_release::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[before_update]",
+        "tests.test_candidate_release::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[lost_ack]",
+        "tests.test_candidate_release::test_source_advance_and_post_preparation_corruption_block_publication",
+        "tests.test_candidate_release::test_duplicate_head_modified_output_or_manifest_fail_reader_and_rollback",
+        "tests.test_candidate_release::test_rollback_rejects_forged_or_expired_historical_head_receipt",
+        "tests.test_candidate_release::test_release_namespace_rejects_active_or_unrelated_catalogs[workspace]",
+        "tests.test_candidate_release::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_dev]",
+        "tests.test_candidate_release::test_release_namespace_rejects_active_or_unrelated_catalogs[careflow]",
+        "tests.test_candidate_release::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_candidate_x;DROP]",
+        "tests.test_candidate_release::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_candidate_]",
+        "tests.test_candidate_release::test_create_only_release_sql_has_no_replace_drop_append_or_checkpoint_change",
+        "tests.test_candidate_release::test_competing_conditional_update_cannot_reuse_the_observed_head",
+        "tests.test_candidate_release::test_archived_release_validation_does_not_require_current_transform_source",
+        "tests.test_candidate_release::test_public_head_parser_rejects_untyped_or_noncanonical_metadata_pins",
+        "tests.test_candidate_release::test_low_level_empty_window_policy_cannot_publish_the_initial_release",
+        "tests.test_candidate_refresh::test_default_refresh_planning_and_apply_are_read_only_until_explicit_approval",
+        "tests.test_candidate_refresh::test_two_source_intervals_refresh_then_no_change_and_retry_create_no_extra_epoch",
+        "tests.test_candidate_refresh::test_stream_refresh_partial_candidate_and_publication_fault_resume_same_plan",
+        "tests.test_candidate_refresh::test_source_or_head_changes_reject_review_and_preserve_selected_generation",
+        "tests.test_candidate_refresh::test_money_refresh_reuses_existing_dry_run_preparation_and_publish_contract",
+        "tests.test_candidate_refresh::test_refresh_requires_boolean_opt_in_and_unchanged_source_code",
+        "tests.test_candidate_refresh::test_optional_notebook_defaults_to_read_only_review_and_is_not_a_workflow_task",
+        "tests.test_stream_reconciliation_safety::test_native_entry_point_reads_exact_versions_and_emits_no_mutation",
+        "tests.test_stream_reconciliation_safety::test_native_receipt_cannot_certify_mid_run_source_change[identity_changed]",
+        "tests.test_stream_reconciliation_safety::test_native_receipt_cannot_certify_mid_run_source_change[head_changed]",
+        "tests.test_stream_reconciliation_safety::test_unapproved_apply_and_unreviewed_source_table_fail_before_spark_access",
+        "tests.test_stream_reconciliation_safety::test_both_paths_must_be_distinct_delta_sources",
+        "tests.test_stream_reconciliation_safety::test_native_timezone_and_future_window_fail_before_source_access",
+        "tests.test_stream_reconciliation_safety::test_default_preparation_only_returns_plan_and_changed_receipt_blocks_apply",
+        "tests.test_stream_reconciliation_safety::test_invalid_refresh_window_policy_is_rejected_before_source_reads"
+      ]
+    },
+    {
+      "scope": "primary generated actual local Spark",
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_stream_candidate_contract.py -q -k 'late_revision_refresh or empty_window_refresh or revised_status_late_events_and_retries or available_now_and_lakeflow_adapters' --basetemp=/workspace/scratch/643f3d67d927/retail-release-spark --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/retail-lifecycle-spark.xml",
+      "exit_code": 0,
+      "deselected": 28,
+      "duration_seconds": 70.2,
+      "evidence": "lifecycle-spark.xml",
+      "main_cases": 4,
+      "passed": 4,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "case_ids": [
+        "tests.test_stream_candidate_contract::test_revised_status_late_events_and_retries_equal_full_history",
+        "tests.test_stream_candidate_contract::test_available_now_and_lakeflow_adapters_share_history_contract",
+        "tests.test_stream_candidate_contract::test_late_revision_refresh_can_reconcile_nonempty_history_with_empty_event_time_window",
+        "tests.test_stream_candidate_contract::test_empty_window_refresh_still_rejects_empty_or_divergent_retained_histories"
+      ]
+    },
+    {
+      "scope": "independent root-authored consumer and existing App review execution",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_candidate_consumers.py tests/test_app_rendering.py -q --basetemp=/workspace/scratch/643f3d67d927/retail-consumers-independent-final --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_RETAIL_CONSUMER_FINAL.xml",
+      "exit_code": 0,
+      "duration_seconds": 1.34,
+      "evidence": "lifecycle-consumer.xml",
+      "main_cases": 27,
+      "passed": 27,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "case_ids": [
+        "tests.test_candidate_consumers::test_sql_sdk_resolver_matches_spark_resolution_and_allows_later_raw_ingestion",
+        "tests.test_candidate_consumers::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[duplicate_head]",
+        "tests.test_candidate_consumers::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[output_version]",
+        "tests.test_candidate_consumers::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[output_identity]",
+        "tests.test_candidate_consumers::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[missing_history]",
+        "tests.test_candidate_consumers::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[manifest_version]",
+        "tests.test_candidate_consumers::test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queries[head]",
+        "tests.test_candidate_consumers::test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queries[output]",
+        "tests.test_candidate_consumers::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows0]",
+        "tests.test_candidate_consumers::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows1]",
+        "tests.test_candidate_consumers::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows2]",
+        "tests.test_candidate_consumers::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows3]",
+        "tests.test_candidate_consumers::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows4]",
+        "tests.test_candidate_consumers::test_money_queries_use_pinned_relations_and_keep_binary_floats_out_of_sql",
+        "tests.test_candidate_consumers::test_dashboard_and_genie_review_assets_preserve_nonfinancial_sources_and_label_stream_basis",
+        "tests.test_candidate_consumers::test_offline_export_is_create_only_and_packages_exact_optional_app_sources",
+        "tests.test_candidate_consumers::test_optional_app_reads_candidate_money_without_legacy_financial_fallback",
+        "tests.test_candidate_consumers::test_optional_app_drops_all_candidate_financial_values_if_head_changes",
+        "tests.test_app_rendering::test_frontend_renders_untrusted_values_as_text",
+        "tests.test_app_rendering::test_metrics_partial_errors_and_invalid_chat_requests",
+        "tests.test_app_rendering::test_display_value_keeps_null_distinct_from_zero",
+        "tests.test_app_rendering::test_score_freshness_is_explicit_and_deterministic",
+        "tests.test_app_rendering::test_warehouse_binding_is_validated_and_discovery_is_bounded",
+        "tests.test_app_rendering::test_chat_http_payload_network_failure_and_repeated_submission",
+        "tests.test_app_rendering::test_metrics_renderer_distinguishes_failed_pipeline_reads_from_empty_results",
+        "tests.test_app_rendering::test_available_table_labels_follow_the_configured_catalog",
+        "tests.test_app_rendering::test_metrics_endpoint_preserves_empty_history_through_actual_renderer"
+      ]
+    }
+  ],
+  "collection": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests --collect-only -q",
+    "exit_code": 0,
+    "main_cases": 464,
+    "previous_main_cases": 416,
+    "preserved_case_ids": 416,
+    "new_case_ids": [
+      "tests/test_candidate_consumers.py::test_dashboard_and_genie_review_assets_preserve_nonfinancial_sources_and_label_stream_basis",
+      "tests/test_candidate_consumers.py::test_money_queries_use_pinned_relations_and_keep_binary_floats_out_of_sql",
+      "tests/test_candidate_consumers.py::test_offline_export_is_create_only_and_packages_exact_optional_app_sources",
+      "tests/test_candidate_consumers.py::test_optional_app_drops_all_candidate_financial_values_if_head_changes",
+      "tests/test_candidate_consumers.py::test_optional_app_reads_candidate_money_without_legacy_financial_fallback",
+      "tests/test_candidate_consumers.py::test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queries[head]",
+      "tests/test_candidate_consumers.py::test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queries[output]",
+      "tests/test_candidate_consumers.py::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[duplicate_head]",
+      "tests/test_candidate_consumers.py::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[manifest_version]",
+      "tests/test_candidate_consumers.py::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[missing_history]",
+      "tests/test_candidate_consumers.py::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[output_identity]",
+      "tests/test_candidate_consumers.py::test_sql_reader_rejects_incomplete_corrupt_or_recreated_release[output_version]",
+      "tests/test_candidate_consumers.py::test_sql_sdk_resolver_matches_spark_resolution_and_allows_later_raw_ingestion",
+      "tests/test_candidate_consumers.py::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows0]",
+      "tests/test_candidate_consumers.py::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows1]",
+      "tests/test_candidate_consumers.py::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows2]",
+      "tests/test_candidate_consumers.py::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows3]",
+      "tests/test_candidate_consumers.py::test_transport_errors_and_ambiguous_integer_shapes_are_rejected[rows4]",
+      "tests/test_candidate_refresh.py::test_default_refresh_planning_and_apply_are_read_only_until_explicit_approval",
+      "tests/test_candidate_refresh.py::test_money_refresh_reuses_existing_dry_run_preparation_and_publish_contract",
+      "tests/test_candidate_refresh.py::test_optional_notebook_defaults_to_read_only_review_and_is_not_a_workflow_task",
+      "tests/test_candidate_refresh.py::test_refresh_requires_boolean_opt_in_and_unchanged_source_code",
+      "tests/test_candidate_refresh.py::test_source_or_head_changes_reject_review_and_preserve_selected_generation",
+      "tests/test_candidate_refresh.py::test_stream_refresh_partial_candidate_and_publication_fault_resume_same_plan",
+      "tests/test_candidate_refresh.py::test_two_source_intervals_refresh_then_no_change_and_retry_create_no_extra_epoch",
+      "tests/test_candidate_release.py::test_archived_release_validation_does_not_require_current_transform_source",
+      "tests/test_candidate_release.py::test_competing_conditional_update_cannot_reuse_the_observed_head",
+      "tests/test_candidate_release.py::test_create_only_release_sql_has_no_replace_drop_append_or_checkpoint_change",
+      "tests/test_candidate_release.py::test_duplicate_head_modified_output_or_manifest_fail_reader_and_rollback",
+      "tests/test_candidate_release.py::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[after_head_create]",
+      "tests/test_candidate_release.py::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[after_manifest]",
+      "tests/test_candidate_release.py::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[before_update]",
+      "tests/test_candidate_release.py::test_interruption_and_lost_ack_retry_do_not_publish_partial_or_duplicate_generations[lost_ack]",
+      "tests/test_candidate_release.py::test_low_level_empty_window_policy_cannot_publish_the_initial_release",
+      "tests/test_candidate_release.py::test_public_head_parser_rejects_untyped_or_noncanonical_metadata_pins",
+      "tests/test_candidate_release.py::test_publication_and_reader_are_version_pinned_after_raw_source_advance",
+      "tests/test_candidate_release.py::test_refresh_publishes_next_complete_generation_and_preserves_previous_then_rolls_back",
+      "tests/test_candidate_release.py::test_release_namespace_rejects_active_or_unrelated_catalogs[careflow]",
+      "tests/test_candidate_release.py::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_candidate_]",
+      "tests/test_candidate_release.py::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_candidate_x;DROP]",
+      "tests/test_candidate_release.py::test_release_namespace_rejects_active_or_unrelated_catalogs[retail_demo_dev]",
+      "tests/test_candidate_release.py::test_release_namespace_rejects_active_or_unrelated_catalogs[workspace]",
+      "tests/test_candidate_release.py::test_rollback_rejects_forged_or_expired_historical_head_receipt",
+      "tests/test_candidate_release.py::test_source_advance_and_post_preparation_corruption_block_publication",
+      "tests/test_candidate_release.py::test_stale_writer_cannot_replace_newer_release",
+      "tests/test_stream_candidate_contract.py::test_empty_window_refresh_still_rejects_empty_or_divergent_retained_histories",
+      "tests/test_stream_candidate_contract.py::test_late_revision_refresh_can_reconcile_nonempty_history_with_empty_event_time_window",
+      "tests/test_stream_reconciliation_safety.py::test_invalid_refresh_window_policy_is_rejected_before_source_reads"
+    ],
+    "execution_claim": false,
+    "unchanged_standalone_helper_cases": 60,
+    "unchanged_deltars_cases": 4
+  },
+  "counting_rule": "Affected local scopes and independent reruns are reported separately. They are not summed into a claim that the complete collected suite executed. The final review-head CI result is recorded externally.",
+  "source_files": [
+    {
+      "path": "README.md",
+      "sha256": "fede6e0d43588e1ea95e7b923f0fc916b1fdc297dd124d56d09f2e9eb94e82ce",
+      "physical_lines": 38
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/CANDIDATE_RELEASE_RUNNER.py",
+      "sha256": "3194f9b580b03242429a200f00683277a9b061f876d0a3fb71e97155919f0ada",
+      "physical_lines": 70
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py",
+      "sha256": "47f96508bd041c9032247f9b6c197cd2a001636139ad2ae67d70a584dfc49c92",
+      "physical_lines": 256
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_refresh.py",
+      "sha256": "f32ec44ec7f25e595f5bc115e18de4435c34ba69756108d2b9777ff01261495d",
+      "physical_lines": 192
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+      "sha256": "60089b705aae122394c7759f37d039a5eb0b1fe94e0349752a0b31251e193b99",
+      "physical_lines": 493
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "sha256": "1808a14bdd18db42bbe855c2f26dfc26c4a5494bdfdc0acdcc2c44668a8b8eb3",
+      "physical_lines": 212
+    },
+    {
+      "path": "docs/CANDIDATE_CONSUMERS.md",
+      "sha256": "9992ce711aac5a3296258f3967f88b2694c88ae30a72cbefa9e293e4add73faf",
+      "physical_lines": 120
+    },
+    {
+      "path": "docs/CANDIDATE_RELEASE_LIFECYCLE.md",
+      "sha256": "794b287b2f6bc6b93591cf3a6b1593e334356a86a8cb88ae213aec5cc5f49ca7",
+      "physical_lines": 119
+    },
+    {
+      "path": "docs/MONETARY_MIGRATION.md",
+      "sha256": "603d390109468b18533c6b219a601413f15002e5311bf954e6aa7017298c2bdc",
+      "physical_lines": 114
+    },
+    {
+      "path": "docs/RETAIL_REALTIME_PARITY.md",
+      "sha256": "793bd4ee60322121236458430875609007da802f0eb2c2d11121213bfdb8ee08",
+      "physical_lines": 81
+    },
+    {
+      "path": "extensions/app/README.md",
+      "sha256": "f6db1a6d73a029ce5cddfa135538bb9a74a8101bf3c310a2108534a0d6574cfe",
+      "physical_lines": 66
+    },
+    {
+      "path": "extensions/app/app.py",
+      "sha256": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1",
+      "physical_lines": 829
+    },
+    {
+      "path": "scripts/prepare_candidate_consumers.py",
+      "sha256": "c4f9ad2821b9da60c400c8a1ae4fb7ac44080720698d86ee53d5b03295f13447",
+      "physical_lines": 79
+    },
+    {
+      "path": "tests/test_candidate_consumers.py",
+      "sha256": "d4a15acb462ea7c663dbe5704a0ec430c49d734f32a5c4d42343299054d706cd",
+      "physical_lines": 276
+    },
+    {
+      "path": "tests/test_candidate_refresh.py",
+      "sha256": "7b646b5229ac1a3ac834ef83882eb30b8d88cb1f6ed8e61394fbc02e9b4130d8",
+      "physical_lines": 184
+    },
+    {
+      "path": "tests/test_candidate_release.py",
+      "sha256": "c3a97222b5729932b1b6972566932ca28fe53e79c90e242998a6d6a9a00238f7",
+      "physical_lines": 374
+    },
+    {
+      "path": "tests/test_stream_candidate_contract.py",
+      "sha256": "da331973170e2f4082a0df0098ad4b6acf4f85dd3d6d14e13550c6956759bed1",
+      "physical_lines": 232
+    },
+    {
+      "path": "tests/test_stream_reconciliation_safety.py",
+      "sha256": "2bd197fe661a34c8f330b3ae19a1476ff04e975eed4acde981014ccbe701784f",
+      "physical_lines": 145
+    }
+  ],
+  "protected_blobs": [
+    {
+      "path": "databricks.yml",
+      "sha256": "5c40395c3da3e8b3ca05fdc1005aad615f96f9aec5d1ebebea145bbb91f47146",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "resources/job.yml",
+      "sha256": "297982d474b7321fb0426d852dae413ee6f0ac920a4b2416da53396eb3ce03a4",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "resources/pipeline.yml",
+      "sha256": "dcc978c94d12eceb107dfa4e8c2a92da1ba22a5d7abdb8a662fc2d480067d049",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": ".github/workflows/static-checks.yml",
+      "sha256": "906b6a805407466a9cdfe8518078d1f88961c0a92a82b8c9bb6a6f54f042aa81",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+      "sha256": "51c52df7e845e263f5b2bad0e4bbbabcc6fd4702e2621c91cee1b8fe5923a11c",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/06B_lakeflow_pipeline_source.py",
+      "sha256": "d239a8c93970ad5b80c228686001015b5ab477238a1ac9c3010a5c6daac763b3",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py",
+      "sha256": "4fa0db03a218ba0484f254032e1806771264ea8ceb9fef1337c3576eb0f558d4",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "sha256": "c9a1b3761d96034d4b0aa6b66ba0407bccc21d0513e874395aa99b77cd45cb32",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "sha256": "8c75d14155194e15daead96eeee581b741d0f91668de6bec6291ba0d42d4f795",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "dashboards/retail_gold_explorer.lvdash.json",
+      "sha256": "e59788fa059232a0a8825148ceee12588e0db431bdfac2844d9be2e7d99e82d9",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "extensions/genie/retail_ai_space.json",
+      "sha256": "ea52cdadaeafb080ec53704671e8e789c6250438f4160256d7c96747bb6ac2eb",
+      "unchanged_from_owner_main": true
+    },
+    {
+      "path": "extensions/app/app.yaml",
+      "sha256": "27c9b877876c7498d493de25afd0a4b7dcc0665abe8acfa55969001c6aa77a88",
+      "unchanged_from_owner_main": true
+    }
+  ],
+  "notebook_cell_changes": {
+    "path": "RetailAI_EndToEnd_Lakehouse/CANDIDATE_RELEASE_RUNNER.py",
+    "new_cells": 4,
+    "modified_existing_notebook_cells": 0,
+    "cells": [
+      {
+        "cell": 1,
+        "start_line": 1,
+        "end_line": 10,
+        "sha256": "9925af942e18ed80c75c14c21268e77cf51186426927c958c308ae4a0df832ff",
+        "change": "ADDED_OPTIONAL_NOTEBOOK_CELL",
+        "review": "source/context read; default dispatcher executed with generated service/widget values; native execution not performed"
+      },
+      {
+        "cell": 2,
+        "start_line": 12,
+        "end_line": 32,
+        "sha256": "32a0b4bd280247fcf470e137f9ef4d99e8b42914d48f77bcd5a25ce91b4e8480",
+        "change": "ADDED_OPTIONAL_NOTEBOOK_CELL",
+        "review": "source/context read; default dispatcher executed with generated service/widget values; native execution not performed"
+      },
+      {
+        "cell": 3,
+        "start_line": 34,
+        "end_line": 66,
+        "sha256": "a3978b89ab939164f25cbabfda11baba09578147dd751ae0d36d59097e585e4b",
+        "change": "ADDED_OPTIONAL_NOTEBOOK_CELL",
+        "review": "source/context read; default dispatcher executed with generated service/widget values; native execution not performed"
+      },
+      {
+        "cell": 4,
+        "start_line": 68,
+        "end_line": 70,
+        "sha256": "cd228406dfba150856a9b3b42421ec9a5228b96fdd95243610d53975616f92ef",
+        "change": "ADDED_OPTIONAL_NOTEBOOK_CELL",
+        "review": "source/context read; default dispatcher executed with generated service/widget values; native execution not performed"
+      }
+    ]
+  },
+  "independent_receipts": [
+    "independent_lifecycle_release.json",
+    "independent_lifecycle_consumers.json"
+  ],
+  "limits": [
+    "Databricks directory remains DISABLED_BY_ADMIN; no native lifecycle or consumer switch ran",
+    "Actual Delta conditional update concurrency, catalog permissions and metadata/compute cost require native acceptance",
+    "Genie instructions request recorded versions but do not enforce arbitrary generated SQL",
+    "Published dashboard/Genie/App resources, sharing and schedules were not changed",
+    "No new failing-baseline regression run is claimed for newly implemented lifecycle functions; missing functionality is evidenced by the preceding source/runbooks"
+  ],
+  "final_full_ci_status": "PENDING_PUBLICATION_EXACT_REVIEW_HEAD"
+}
