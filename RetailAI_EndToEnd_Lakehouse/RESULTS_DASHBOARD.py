@@ -22,7 +22,12 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
+from retail_publication import published_frame
 score_snapshot_version = pin_score_views(spark,CAT)
+
+def dashboard_query(statement):
+    return published_frame(spark, f"{CAT}.retail_monitoring.curation_publication", statement)
+
 print(f"Dashboard context ready: {CAT}")
 
 # COMMAND ----------
@@ -31,7 +36,7 @@ print(f"Dashboard context ready: {CAT}")
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT
   CAST(total_customers AS INT) as total_customers,
   CAST(active_customers AS INT) as active_customers,
@@ -51,11 +56,11 @@ FROM {CAT}.retail_gold.executive_kpi
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT order_date, channel,
   total_orders, ROUND(total_revenue,2) as revenue, ROUND(avg_order_value,2) as aov
 FROM {CAT}.retail_gold.daily_sales_summary
-WHERE try_cast(order_date AS DATE) >= date_sub(current_date(), 30)
+WHERE try_cast(order_date AS DATE) BETWEEN date_sub(current_date(), 29) AND current_date()
 ORDER BY order_date DESC, revenue DESC
 """))
 
@@ -65,7 +70,7 @@ ORDER BY order_date DESC, revenue DESC
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT customer_id, full_name, customer_segment, country,
   total_orders, ROUND(total_revenue,2) as lifetime_revenue,
   days_since_last_order, recency_risk, clv_tier,
@@ -81,7 +86,7 @@ LIMIT 20
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT
   CASE WHEN churn_probability >= 0.7 THEN 'High (>=70%)'
        WHEN churn_probability >= 0.4 THEN 'Medium (40-70%)'
@@ -98,7 +103,7 @@ GROUP BY 1 ORDER BY avg_churn_pct DESC
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT s.segment_label,
   COUNT(*) as customers,
   ROUND(AVG(c.total_revenue),2) as avg_revenue,
@@ -116,7 +121,7 @@ ORDER BY avg_revenue DESC
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT a.entity_id as customer_id, c.customer_segment, c.country,
   ROUND(a.anomaly_score,4) as anomaly_score,
   ROUND(a.churn_probability,4) as churn_probability,
@@ -133,7 +138,7 @@ LIMIT 20
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT d.product_id, p.product_name, p.category_name, p.price,
   d.predicted_units, d.backtest_mae, d.backtest_days,
   ROUND(d.predicted_units * p.price, 2) as baseline_revenue_estimate
@@ -149,7 +154,7 @@ LIMIT 20
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT stock_status, COUNT(*) as product_warehouse_combos,
   SUM(current_stock) as total_units,
   SUM(CASE WHEN reorder_flag THEN 1 ELSE 0 END) as reorder_needed
@@ -166,7 +171,7 @@ ORDER BY CASE stock_status
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT r.rule_id, r.rule_type, r.dataset, r.field, r.severity,
        r.description,
        q.total_records, q.failed_records,
@@ -186,13 +191,13 @@ ORDER BY CASE q.severity
 # DBTITLE 1,Data Quality Summary
 print(f"Loading RetailHub results dashboard from catalog={CAT}...")
 try:
-    display(spark.sql(f"""
+    display(dashboard_query(f"""
     SELECT severity, rule_count, passed, failed, errors, pass_rate_pct
     FROM {CAT}.retail_quality.quality_summary
     ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'error' THEN 2 WHEN 'warning' THEN 3 ELSE 4 END
     """))
 except Exception as e:
-    print(f"Quality summary is not ready yet: {str(e)[:160]}")
+    print(f"Quality summary unavailable ({type(e).__name__}). Check publication and approved permissions.")
 
 # COMMAND ----------
 
@@ -200,7 +205,7 @@ except Exception as e:
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT question_type, COUNT(*) as questions,
   SUM(CASE WHEN tool_correct THEN 1 ELSE 0 END) as correctly_routed,
   SUM(CASE WHEN response_supported THEN 1 ELSE 0 END) as supported_responses,
@@ -213,16 +218,16 @@ ORDER BY question_type
 
 # COMMAND ----------
 
-# MAGIC %md ## Agent Interactions Log
+# MAGIC %md ## Agent Interactions Log — Latest 1,000 Records
 
 # COMMAND ----------
 
-display(spark.sql(f"""
+display(dashboard_query(f"""
 SELECT interaction_id, session_id, query, agent_name, tool_used, status,
        ROUND(latency_ms,1) as latency_ms,
        SUBSTRING(response_summary,1,180) as response_preview, created_at
 FROM {CAT}.retail_genai.agent_interactions
-ORDER BY created_at DESC
+ORDER BY created_at DESC LIMIT 1000
 """))
 
 # COMMAND ----------
@@ -232,7 +237,7 @@ ORDER BY created_at DESC
 # COMMAND ----------
 
 try:
-    display(spark.sql(f"""
+    display(dashboard_query(f"""
     SELECT event_minute, channel, order_count, unique_customers,
            ROUND(gross_sales,2) as gross_sales,
            ROUND(discounts,2) as discounts,
@@ -244,7 +249,7 @@ try:
     LIMIT 50
     """))
 except Exception:
-    print("Run 06_realtime_streaming once to initialize AvailableNow live sales tables.")
+    print("Live sales unavailable. Check published curation, stream initialization, and approved permissions.")
 
 # COMMAND ----------
 
@@ -253,7 +258,7 @@ except Exception:
 # COMMAND ----------
 
 try:
-    display(spark.sql(f"""
+    display(dashboard_query(f"""
     SELECT stream_name, microbatch_id, input_rows, bronze_rows, silver_rows,
            processing_ms, event_lag_seconds, status, batch_finished_at,
            ROUND(input_rows / GREATEST(processing_ms/1000.0,0.001),2) as processing_rows_per_sec
@@ -262,7 +267,7 @@ try:
     LIMIT 50
     """))
 except Exception:
-    print("No streaming metrics yet. Run 06_realtime_streaming once.")
+    print("Streaming metrics unavailable. Check published curation, stream initialization, and approved permissions.")
 
 # COMMAND ----------
 
@@ -280,14 +285,14 @@ except Exception:
 # MAGIC ## Optimized Runtime Architecture
 # MAGIC
 # MAGIC **Implemented in this archive:**
-# MAGIC - Current-date synthetic baseline so recent-period dashboards are populated.
+# MAGIC - Fixed historical synthetic snapshot (2026-09-21) plus deterministic daily increments.
 # MAGIC - Relationally consistent orders/items/shipments/returns and signed inventory events.
 # MAGIC - Correct product KPI aggregation without review-driven revenue multiplication.
 # MAGIC - Reproducible ML preprocessing/model logging and deterministic demand baseline.
 # MAGIC - Schema-aligned, read-only GenAI tools with measurable evaluation results.
 # MAGIC - Structured Streaming demo with a Unity Catalog volume checkpoint, idempotent Delta MERGE, live minute KPIs, and micro-batch monitoring.
 # MAGIC
-# MAGIC **Production adapters still needed:** replace the Unity Catalog landing files source with the real event bus, define service-level objectives/alerts, configure secrets/permissions, and deploy notebooks as Databricks Jobs/Declarative Automation Bundles.
+# MAGIC **Verification boundary:** this is a synthetic demonstration. The existing job and optional pipeline are defined in the repository; current workspace state and native run outcomes require separate verification. Every displayed result is bounded to 1,000 rows and materialized between matching publication checks. Writers must follow the publication protocol.
 
 # COMMAND ----------
 
@@ -299,11 +304,11 @@ except Exception:
 # COMMAND ----------
 
 try:
-    display(spark.sql(f"""
+    display(dashboard_query(f"""
     SELECT event_minute, channel, order_count, unique_customers, revenue, avg_order_value, last_updated
     FROM {CAT}.retail_realtime.live_sales_minute_pipeline
     ORDER BY event_minute DESC, revenue DESC
     LIMIT 50
     """))
 except Exception:
-    print("Managed Lakeflow output not present yet. Deploy/run the companion DAB pipeline or use the AvailableNow dashboard above.")
+    print("Managed Lakeflow output unavailable. Check publication, the existing pipeline's update history, and approved permissions.")

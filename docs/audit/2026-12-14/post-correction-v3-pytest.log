@@ -1,0 +1,68 @@
+..................F..................................................... [ 21%]
+........................................................................ [ 43%]
+........................................................................ [ 65%]
+........................................................................ [ 87%]
+................................... [ 98%]
+.....                                                                    [100%]
+=================================== FAILURES ===================================
+_____ test_actual_daily_gold_sql_excludes_cancellations_and_keeps_refunds ______
+
+spark = <pyspark.sql.session.SparkSession object at 0x7fa7f8af17f0>
+
+    def test_actual_daily_gold_sql_excludes_cancellations_and_keeps_refunds(spark):
+        tree = ast.parse((NOTEBOOKS / "02_silver_gold_pipeline.py").read_text())
+        call = next(node.value for node in tree.body if isinstance(node, ast.Expr)
+                    and isinstance(node.value, ast.Call)
+                    and getattr(node.value.func, "id", None) == "publish"
+                    and isinstance(node.value.args[0], ast.Constant)
+                    and node.value.args[0].value == "retail_gold.daily_sales_summary")
+        sql = eval(compile(ast.Expression(call.args[2]), "<daily-gold-sql>", "eval"),
+                   {"CAT": "fixture", "affected": lambda _: "true"})
+        sql = sql.replace("fixture.retail_silver.fact_orders", "audit_orders")
+        spark.createDataFrame([
+            ("completed", "2026-12-14", "web", "Completed", 10.0, 1.0, 9.0),
+            ("cancelled", "2026-12-14", "web", "Cancelled", 7.0, 0.0, 0.0),
+            ("returned", "2026-12-14", "web", "Returned", 9.0, 1.0, 5.0),
+        ], "order_id string, order_date string, channel string, order_status string, "
+           "order_total double, discount_amount double, net_revenue double").createOrReplaceTempView("audit_orders")
+>       row = spark.sql(sql).first().asDict()
+              ^^^^^^^^^^^^^^
+
+tests/test_audit_spark_transformations.py:43:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+../audit-venv/lib/python3.12/site-packages/pyspark/sql/session.py:1631: in sql
+    return DataFrame(self._jsparkSession.sql(sqlQuery, litArgs), self)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../audit-venv/lib/python3.12/site-packages/py4j/java_gateway.py:1362: in __call__
+    return_value = get_return_value(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+a = ('xro51', <py4j.clientserver.JavaClient object at 0x7fa7f8af3dd0>, 'o33', 'sql')
+kw = {}, converted = AnalysisException()
+
+    def deco(*a: Any, **kw: Any) -> Any:
+        try:
+            return f(*a, **kw)
+        except Py4JJavaError as e:
+            converted = convert_exception(e.java_exception)
+            if not isinstance(converted, UnknownException):
+                # Hide where the exception came from that shows a non-Pythonic
+                # JVM exception message.
+>               raise converted from None
+E               pyspark.errors.exceptions.captured.AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name `customer_id` cannot be resolved. Did you mean one of the following? [`order_id`, `channel`, `net_revenue`, `order_date`, `order_total`].; line 5 pos 22;
+E               'Aggregate [order_date#1, channel#2], [order_date#1, channel#2, count(distinct order_id#0) AS order_attempts#14L, count(distinct CASE WHEN NOT (order_status#3 = Cancelled) THEN order_id#0 END) AS total_orders#15L, 'COUNT(distinct 'customer_id) AS unique_customers#16, round(sum(net_revenue#6), 2) AS total_revenue#17, round(avg(CASE WHEN NOT (order_status#3 = Cancelled) THEN net_revenue#6 END), 2) AS avg_order_value#18, round(sum(CASE WHEN NOT (order_status#3 = Cancelled) THEN discount_amount#5 ELSE cast(0 as double) END), 2) AS total_discounts#19, count(CASE WHEN (order_status#3 = Cancelled) THEN 1 END) AS cancelled_orders#20L]
+E               +- Filter true
+E                  +- SubqueryAlias f
+E                     +- SubqueryAlias audit_orders
+E                        +- View (`audit_orders`, [order_id#0,order_date#1,channel#2,order_status#3,order_total#4,discount_amount#5,net_revenue#6])
+E                           +- LogicalRDD [order_id#0, order_date#1, channel#2, order_status#3, order_total#4, discount_amount#5, net_revenue#6], false
+
+../audit-venv/lib/python3.12/site-packages/pyspark/errors/exceptions/captured.py:185: AnalysisException
+---------------------------- Captured stderr setup -----------------------------
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/14 03:23:11 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/14 03:23:12 WARN MacAddressUtil: Failed to find a usable hardware address from the network interfaces; using random bytes: e2:10:59:99:45:eb:ef:83
+=========================== short test summary info ============================
+FAILED tests/test_audit_spark_transformations.py::test_actual_daily_gold_sql_excludes_cancellations_and_keeps_refunds
+1 failed, 327 passed, 37 subtests passed in 13.42s

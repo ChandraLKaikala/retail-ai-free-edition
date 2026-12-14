@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--basetemp=/workspace/scratch/643f3d67d927/retail-test-temp",
+    "--junitxml=docs/audit/2026-12-14/final-pytest.xml"
+  ],
+  "exit_code": 1,
+  "elapsed_seconds": 13.953,
+  "environment": "local Python3.12.16 shared audit-venv; Spark3.5.8; SPARK_LOCAL_IP=127.0.0.1; no Databricks runtime"
+}

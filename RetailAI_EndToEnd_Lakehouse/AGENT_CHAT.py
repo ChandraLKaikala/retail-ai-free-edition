@@ -30,6 +30,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_knowledge_guides import render_guide, reviewed_guide
+from retail_publication import read_publication
 
 # ── TOOLS ──────────────────────────────────────────────────────────────────
 def search_knowledge(query, limit=5):
@@ -198,10 +199,18 @@ def get_executive_kpi():
             f"| Open Tickets | {int(r.open_tickets):,} |")
 
 def get_release_model_labels():
-    """Derive algorithm labels from the weekly release receipt, not assumptions."""
+    """Match labels to the pinned scored release, including an older fallback."""
     try:
-        rows = spark.sql(f"""SELECT payload FROM {CAT}.retail_ml.verified_releases
-            ORDER BY release_week DESC LIMIT 1""").collect()
+        rows = spark.sql(f"""WITH scored AS (
+            SELECT model_version, model_run_id, segmentation_version
+            FROM pinned_churn_predictions GROUP BY ALL
+        )
+        SELECT r.payload FROM {CAT}.retail_ml.verified_releases r
+        JOIN scored s ON get_json_object(r.payload, '$.churn_model.version') = s.model_version
+            AND get_json_object(r.payload, '$.churn_model.run_id') = s.model_run_id
+            AND get_json_object(r.payload, '$.segmentation_model.version') = s.segmentation_version
+        WHERE (SELECT COUNT(*) FROM scored) = 1
+        ORDER BY r.release_week DESC LIMIT 2""").collect()
     except Exception:
         return None
     if len(rows) != 1 or not isinstance(rows[0].payload, str) or not rows[0].payload.strip():
@@ -363,7 +372,17 @@ def ask_agent(query):
             days, channel = sales_request(query)
         except ValueError as error:
             return {"tool": tool, "answer": str(error), "status": "REJECTED"}
+    if tool == "customer":
+        ids = set(re.findall(r"\bC[0-9]{7}\b", query.upper()))
+        if len(ids) != 1:
+            return {"tool": tool, "answer": "Provide one customer ID in the form C0000042.", "status": "CLARIFICATION"}
+        customer_id = ids.pop()
     try:
+        publication = None
+        if tool in {"sales", "kpi", "inventory", "churn", "anomaly", "ml", "customer"}:
+            publication = read_publication(spark, f"{CAT}.retail_monitoring.curation_publication")
+            if publication is None or publication.status != "PUBLISHED":
+                return {"tool": tool, "answer": "Retail curation is not published. Retry after its quality checks finish.", "status": "UNAVAILABLE"}
         if tool in {"churn", "anomaly", "ml"}:
             pin_score_views(spark, CAT)
         if tool == "knowledge":
@@ -397,12 +416,12 @@ def ask_agent(query):
                 return {"tool": tool, "answer": "Live sales offers only the latest combined view.", "status": "UNSUPPORTED"}
             answer = get_realtime_status()
         elif tool == "customer":
-            ids = set(re.findall(r"\bC[0-9]{7}\b", query.upper()))
-            if len(ids) != 1:
-                return {"tool": tool, "answer": "Provide one customer ID in the form C0000042.", "status": "CLARIFICATION"}
-            answer = get_customer_360(ids.pop())
+            answer = get_customer_360(customer_id)
         else:
             return {"tool": tool, "answer": "This question has no reviewed Retail operation.", "status": "UNSUPPORTED"}
+        if publication is not None and read_publication(
+                spark, f"{CAT}.retail_monitoring.curation_publication") != publication:
+            return {"tool": tool, "answer": "Retail curation changed during this request. Retry after publication.", "status": "UNAVAILABLE"}
         if answer is None:
             return {"tool": tool, "answer": "No Retail records matched this request.", "status": "NO_DATA"}
         return {"tool": tool, "answer": answer, "status": "OK"}

@@ -1,0 +1,5 @@
+[[allowlists]]
+description = "Audit receipts are cryptographic digests, not credentials."
+paths = [
+  '''^docs/audit/2026-12-14/tested-source-digests\.json$''',
+]

@@ -7,51 +7,47 @@ An end-to-end retail lakehouse project built for **Databricks Free Edition**, de
 
 This project follows a practical retail data lifecycle:
 
-```text
-Synthetic Retail Data
-        |
-        v
-   Bronze Layer
-        |
-        v
-   Silver Layer
-        |
-        v
-    Gold Layer
-        |
-        +-------------------+-------------------+
-        |                   |                   |
-        v                   v                   v
- Data Quality          ML / MLflow         GenAI Agent
-        |                                       |
-        +-------------------+-------------------+
-                            |
-                            v
-                 Realtime / Lakeflow
-                            |
-                            v
-                  Runtime Validation
+```mermaid
+flowchart TD
+    Seed["Synthetic retail generator"] --> Bronze["Bronze source rows and receipts"]
+    Bronze --> Curate["Silver facts and Gold marts"]
+    Curate --> Quality["Quality gate and publication marker"]
+    Quality --> ML["Weekly model release and daily scoring"]
+    Quality --> Landing["Finite order-event landing files"]
+    Landing --> Stream["AvailableNow or on-demand Lakeflow"]
+    ML --> Read["Dashboards, notebook tools, Flask app and Genie"]
+    Quality --> Read
+    Stream --> Read
+    ML --> Validate["Runtime acceptance checks"]
+    Stream --> Validate
 ```
+
+The source implements a synthetic portfolio demonstration. The December 14,
+2026 audit reviewed every tracked file and ran offline checks; current native
+Databricks execution, sharing and deployed source identity remain blocked by
+workspace access. See [the acceptance report](../FINAL_ACCEPTANCE_REPORT.md).
+Historical December 10 run results below are preserved as prior recorded
+observations and were not independently reverified during this audit.
 
 The implementation uses Unity Catalog objects, Delta tables, PySpark, MLflow, Structured Streaming with `Trigger.AvailableNow()`, and a triggered Lakeflow pipeline.
 
 ## Repository Contents
 
-This folder contains 13 Databricks Python notebook source files plus this README.
+This folder contains 13 Databricks Python source notebooks, nine imported helper modules, and this README. The helpers define publication, quality, score, streaming policy and metrics, forecast, agent, knowledge and isolated-scenario contracts.
 
 | Order | File | Purpose |
 |---|---|---|
 | 1 | `00_setup.py` | Creates governed schemas, metadata-driven quality rules, monitoring objects, and the Unity Catalog volume |
 | 2 | `01_bronze_ingestion.py` | Initializes or adopts the historical snapshot and loads 30 orders, 30 items, and 30 payments per UTC business date |
-| 3 | `02_silver_gold_pipeline.py` | Merges changed Silver facts and affected Gold keys, then commits the ingestion manifest |
-| 4 | `03_data_quality_checks.py` | Executes the metadata-driven data-quality framework and records results/history |
+| 3 | `02_silver_gold_pipeline.py` | Merges changed Silver facts and affected Gold keys, then marks the candidate ready for quality verification |
+| 4 | `03_data_quality_checks.py` | Executes reviewed quality rules, records results/history, and publishes the reconciled candidate only after blocking checks pass |
 | 5 | `04_ml_training.py` | Trains retail ML workloads and tracks model experiments with MLflow |
 | On demand | `05_genai_agent.py` | Implements a grounded retail assistant with tool routing, knowledge retrieval, SQL guardrails, safety controls, and evaluation |
 | 6 | `06_realtime_streaming.py` | Simulates incremental order events and processes them with Structured Streaming `AvailableNow` |
 | On-demand Lakeflow | `06B_lakeflow_pipeline_source.py` | Defines the independently triggered Lakeflow alternative |
 | 7 | `07_runtime_validation.py` | Performs end-to-end checks across data, quality, ML, GenAI, streaming, and Unity Catalog resources |
 | 8 | `09_maintenance.py` | Checks the weekly maintenance window and maintains 11 owned Delta tables |
-| Reference | `08_DAB_DEPLOYMENT_GUIDE.py` | Explains deployment through a companion Databricks Declarative Automation Bundle (DAB) |
+| Reference | `08_DAB_DEPLOYMENT_GUIDE.py` | Explains binding, reviewing and approving the repository-root Declarative Automation Bundle (DAB) |
 | Interactive | `AGENT_CHAT.py` | Notebook-based interactive interface for querying the grounded retail agent |
 | Dashboard | `RESULTS_DASHBOARD.py` | Results dashboard covering executive KPIs, sales, Customer 360, ML outputs, inventory, data quality, agent evaluation, and realtime/streaming metrics |
 
@@ -67,7 +63,7 @@ A fresh catalog initializes deterministic history through September 21, 2026. Th
 
 Discounts and taxes round half up; quality checks compare discounts in decimal cents with one cent of historical rounding tolerance. For repair, supply an existing explicit `business_date` and `reconcile_batch=true`, then rerun Silver/Gold and data quality. AvailableNow reuses the stable landing files and its checkpoint, and creates up to seven missing quality-approved daily files on each scheduled run. Earlier dates receive an event timestamp on their business date. The reader uses a 100-file microbatch limit and retains eligibility of previously landed files beyond the default one-week lookback. AvailableNow records attempts by invocation and checkpoint generation. Metrics distinguish raw attempts, valid distinct events, inserts, rows recovered from a failed microbatch, previously committed events, and rejects. Malformed or invalid records leave counts by file and reason in the quarantine table. Run monitoring reports committed Bronze inserts, including zero on a drained replay.
 
-The seeded quality catalog has 40 reviewed checks. Setup adds missing rules and migrates legacy financial check SQL only when it matches the previous shipped definition. Operator settings for severity, thresholds and enabled rules are retained. Changes to executable rule SQL require repository review. Empty datasets and invalid rule definitions block publication; reviewed diagnostic queries record bounded match counts for supported checks. Each new diagnostic row preserves its rule, dataset, field and run so an authorized operator can investigate the source. Counts are capped at 10 and stored in the existing `quality_failure_samples` table. Historical rows can still contain sample values.
+The seeded quality catalog has 40 reviewed checks. Setup adds missing rules and migrates legacy financial check SQL only when it matches the previous shipped definition. Operator settings for severity, thresholds and enabled rules are retained. Stored severity must be exactly `critical`, `error`, `warning`, or `informational`; missing or unrecognized values fail the gate. Changes to executable rule SQL require repository review. Empty datasets and invalid rule definitions block publication; reviewed diagnostic queries record bounded match counts for supported checks. Each new diagnostic row preserves its rule, dataset, field and run so an authorized operator can investigate the source. Counts are capped at 10 and stored in the existing `quality_failure_samples` table. Historical rows can still contain sample values.
 
 For capacity review, ingestion and publication manifests are recovery records, prediction history is required for temporal outcomes, and streaming attempts are needed to distinguish unresolved failures. The maintenance job compacts owned serving tables and preserves those histories. Review their sizes and label-maturity windows before any separate history retention operation. The daily demo uses one line and one payment per new order. The scheduled profile keeps its original retail order shape and temporal labels. The optional expanded profile uses separate batch IDs and per-table reconciliation. AvailableNow and Lakeflow remain separate because their update semantics differ.
 
@@ -77,7 +73,7 @@ Expanded fixture generation requires a complete `retail_demo_*` catalog identifi
 
 Use a writable Unity Catalog whose name begins with `retail_demo_`. Run setup, then run Bronze with `scenario_profile=expanded_v1`, an explicit UTC `business_date` after September 22, 2026, and `catch_up=false`. Revision 1 adds three orders, five line items, three payments, one approved late return, and one synthetic record each for customer and product. The cancelled order has a refunded payment and the returned order belongs to the previous order date. This profile leaves the scheduled `workspace` scope and its temporal coverage untouched.
 
-To exercise an incremental customer and product correction, rerun that exact isolated batch with `reconcile_batch=true` and `scenario_revision=2`, then rerun Silver/Gold and data quality. The profile keeps business keys and historical order prices stable while revising the synthetic customer and product attributes. Replays use the same record IDs and expected counts. A stored revision cannot be replaced without explicit reconciliation.
+To exercise an incremental customer and product correction, rerun that exact isolated batch with `reconcile_batch=true` and `scenario_revision=2`, then rerun Silver/Gold and data quality. The profile keeps business keys and historical order prices stable while revising the synthetic customer and product attributes. Replays use the same record IDs and expected counts. A stored revision cannot be replaced without explicit reconciliation. Expanded product batches also refresh supplier product counts. To repair an already-curated isolated batch affected by the earlier skipped supplier refresh, explicitly reconcile that same batch and rerun curation and quality; the normal daily profile does not create products.
 
 ## Recommended Manual Run Order
 
@@ -156,6 +152,8 @@ Product demand compares an eight-week weekday mean, an unseasonal eight-week mea
 
 ### GenAI / Agent Layer
 
+The implemented assistant uses deterministic routing, reviewed SQL tools, lexical retrieval and authored guide responses. It does not call a generative language model or provide a complete retrieval-augmented generation system.
+
 The manual agent validates active document IDs and source content before replacing its normalized knowledge tables. It supports unfiltered net revenue, recognized-order AOV and counts, cancellations, active customers, and predicted high churn risk. It asks for clarification on multiple supported intents and declines unsupported lists, groupings, trends, observed churn, and gross revenue or profit. Quality, score, and operations answers require bounded and recent evidence from the Retail tables. An unavailable query or empty evidence cannot count as a successful answer.
 
 The manual agent answers covered procedure questions with cited [synthetic demo guides](retail_knowledge_guides.py) for returns, shipment delays, inventory and support. The guides describe existing tables and metrics and do not authorize business actions. Other knowledge searches return related chunks as excerpts and mark the response unsupported. The fixed evaluation checks expected routes and terminal statuses, exact guide citations and text, and analytical values reconciled to independent source queries. This fixture measures the authored cases. Each invocation runs the evaluation and persists a terminal receipt before raising a failed task. The interaction log contains repository-authored evaluation prompts only.
@@ -176,7 +174,7 @@ This approach provides a repeatable streaming demonstration without requiring an
 
 ### Lakeflow Pipeline
 
-The managed pipeline preserves its existing Bronze and Silver event-history tables. Its existing Gold view selects one current event per order, using the same timestamp and event-ID ordering and sales calculation as AvailableNow. Replayed identical events do not increase sales, and an order that changes channel or minute contributes only to its current group. Conflicting payloads for an event ID fail the managed query. Both paths retain the existing cancellation accounting. Use the [read-only parity query](../docs/RETAIL_REALTIME_PARITY.md) after both have processed the same inputs.
+The managed pipeline preserves its existing Bronze and Silver event-history tables. Its existing Gold view selects one current event per order, using the same timestamp and event-ID ordering and sales calculation as AvailableNow. Replayed identical events do not increase sales, and an order that changes channel or minute contributes only to its current group. Conflicting payloads for an event ID fail the managed query. Both paths retain the existing cancellation accounting: cancelled order states still contribute to streaming sales, unlike batch Gold. The standard landing generator emits Completed orders. See the blocked historical migration in the December 14 audit before using these metrics for cancellation-aware accounting. Use the [read-only parity query](../docs/RETAIL_REALTIME_PARITY.md) after both have processed the same inputs.
 
 Lakeflow applies the same event-field validity rules as the scheduled AvailableNow stream. It drops blank event or order IDs, unsupported channels, nonfinite amounts, negative tax, and records with missing status or source.
 
@@ -188,13 +186,13 @@ Lakeflow applies the same event-field validity rules as the scheduled AvailableN
 - streaming Silver transformations
 - a Gold minute-level materialized view
 
-The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress. A December 10, 2026 read-only comparison found zero field differences across 7,500 shared order IDs with one Lakeflow event each. Revision and duplicate-event semantics remain specific to each path.
+The scheduled job runs `06_realtime_streaming.py` before runtime validation. The optional Lakeflow update processes available data on demand and maintains its own minute-level materialized view in `retail_realtime`. Scheduled AvailableNow owns `retail_gold.live_sales_minute`. Both paths read the same landing folder and keep separate progress. A December 10, 2026 read-only comparison found zero field differences across 7,500 shared order IDs with one Lakeflow event each. The current source shares canonical latest-order and identical-event replay semantics; native acceptance of that source revision is separate from the historical comparison.
 
 ### Results Dashboard
 
-The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3f5de841caaa89e51a2e31acf82) is a Workspace draft that matches the dashboard definition in GitHub. Bundle sync excludes that definition to avoid creating a duplicate. The [Retail Databricks App](../extensions/app/README.md) presents live metrics and recent notebook history separately.
+The [Retail Gold Explorer](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3f5de841caaa89e51a2e31acf82) is documented as a separately managed Workspace draft. Its current state and match to GitHub require live verification. Bundle sync excludes that definition to avoid creating a duplicate. The [Retail Databricks App](../extensions/app/README.md) presents live metrics and recent notebook history separately.
 
-`RESULTS_DASHBOARD.py` provides a consolidated notebook dashboard over the project outputs. It includes executive KPIs, recent revenue by channel, Customer 360, churn-risk distribution, customer segments, anomaly results, demand baseline, inventory health, data-quality results, agent evaluation/interactions, live sales, and streaming health. Run the numbered pipeline notebooks first; run `06_realtime_streaming.py` before expecting live streaming views.
+`RESULTS_DASHBOARD.py` provides a consolidated notebook dashboard over the project outputs. It includes executive KPIs, recent revenue by channel, Customer 360, churn-risk distribution, customer segments, anomaly results, demand baseline, inventory health, data-quality results, agent evaluation/interactions, live sales, and streaming health. Run the numbered pipeline notebooks first; run `06_realtime_streaming.py` before expecting stream results. Each notebook dashboard query checks the same completed curation marker before and after materializing at most 1,000 rows. Different cells may show different completed generations. Curated notebook-chat answers use the same before/after guard; model labels follow the pinned scoring release, including fallback. These checks assume cooperative writers and do not create a cross-table transaction.
 
 ### Runtime Validation
 
@@ -220,7 +218,7 @@ The project intentionally uses patterns suitable for the Free Edition implementa
 - finite `AvailableNow` streaming runs
 - no external API requirement for the generated dataset and local grounded-agent workflow
 
-Free Edition limits respected by the bundle and the notebooks:
+Free Edition design constraints checked in source (shared workspace occupancy and quotas require live verification; [official limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)):
 
 - **Serverless only** — no custom clusters, no GPU, no job clusters in the DAB job or pipeline.
 - **Max 5 concurrent job tasks per account** — the DAB job runs its eight tasks strictly sequentially (`depends_on` chaining), with `max_concurrent_runs: 1`.
@@ -228,9 +226,9 @@ Free Edition limits respected by the bundle and the notebooks:
 - **1 SQL warehouse, 2X-Small** — the standalone `sql/maintenance.sql` can be run manually on that warehouse (see below); the DAB job runs maintenance itself as its weekly final task, so nothing in the bundle provisions another warehouse.
 - **No R / Scala, no provisioned model serving** — Python/PySpark only; ML models are logged and registered with MLflow, not served from a provisioned endpoint.
 
-## Deploying with Databricks Asset Bundles (DAB)
+## Deploying with Declarative Automation Bundles (DAB)
 
-The repo root contains a Databricks Asset Bundle — `databricks.yml` plus `resources/job.yml` and `resources/pipeline.yml` — so the notebooks can be deployed and run as a job instead of executed manually one by one. `08_DAB_DEPLOYMENT_GUIDE.py` explains the same deployment in notebook form; the bundle files at the repo root are the deployable source of truth.
+The repo root contains a Declarative Automation Bundle — `databricks.yml` plus `resources/job.yml` and `resources/pipeline.yml` — so the notebooks can be deployed and run as a job instead of executed manually one by one. `08_DAB_DEPLOYMENT_GUIDE.py` explains the same deployment in notebook form; the bundle files at the repo root are the deployable source of truth.
 
 The bundle deploys outside the Git folder, under `/Workspace/Users/<user>/.bundle/retail_ai_free_edition/<target>`, following the pattern used in `ChandraLKaikala/JohnSnowDatabricks`. The Git checkout itself stays clean.
 
@@ -241,7 +239,7 @@ The bundle deploys outside the Git folder, under `/Workspace/Users/<user>/.bundl
 
 ### Deploy and run (Free Edition target)
 
-For an existing Workspace deployment, verify the resource mappings and review the plan before applying it. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md).
+For an existing Workspace deployment, verify resource ownership and bindings before deployment, then review and approve the exact saved plan. Resource deployment and on-demand job execution require separate authorization. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md).
 
 ```bash
 # From the repo root. Validate the bundle first — this catches YAML
@@ -258,20 +256,20 @@ databricks bundle deploy -t free --plan retail-bundle-plan.json
 databricks bundle run -t free retail_ai_e2e_job
 ```
 
-What those commands create:
+Resources the approved, bound deployment updates:
 
 | Resource | Name | Behaviour |
 |---|---|---|
 | Job | `retail_ai_e2e_job` | Sequential serverless job: `00_setup` → `01_bronze_ingestion` → `02_silver_gold_pipeline` → `03_data_quality_checks` → `04_ml_training` → `06_realtime_streaming` → `07_runtime_validation` → `09_maintenance`. `max_concurrent_runs: 1`; retries 1 (0 for the validation and maintenance tasks). The `free` target runs daily at 10 p.m. Central. The job has a one-hour deadline and each notebook has a task-specific deadline. |
 | Lakeflow pipeline | `retail_ai_realtime_pipeline` | Serverless, **triggered-only** (`continuous: false`), from `06B_lakeflow_pipeline_source.py`, into catalog `${var.target_catalog}`, schema `retail_realtime`. |
 
-`06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, then `databricks bundle deploy -t free` and run `databricks bundle run -t free retail_ai_realtime_pipeline`.
+`06B_lakeflow_pipeline_source.py` is not a task in `retail_ai_e2e_job` — it cannot run as a normal notebook. To iterate on the pipeline, edit the `06B` source, validate and review the saved plan, obtain deployment approval, and apply it to the existing bound pipeline. Obtain authorization and check shared pipeline capacity before an on-demand update.
 
 Use `-t dev` instead of `-t free` for a development deployment; both targets use `mode: development` and the same `.bundle/` root path pattern.
 
 ## Continuous Integration (CI)
 
-The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs notebook syntax and bundle contract tests for pull requests and pushes to `main`. The deployment job uses the live `free` target to run authenticated bundle validation, apply the reviewed plan, and deploy a snapshot to the existing Retail App. Dispatch the workflow on `main` for an explicit deployment. For automatic deployments on pushes to `main`, set `DATABRICKS_DEPLOY_ENABLED` to `true`. Both paths require passing tests and the two `databricks-free` environment secrets.
+The [GitHub Actions workflow](../.github/workflows/static-checks.yml) runs notebook syntax and bundle contract tests for pull requests and pushes to `main`. The deployment job uses the `free` target to run authenticated bundle validation and apply the reviewed plan. Starting or deploying the existing Retail App additionally requires a manual dispatch with `deploy_app=true`. Dispatch the workflow on `main` for an explicit deployment. For automatic deployments on pushes to `main`, set `DATABRICKS_DEPLOY_ENABLED` to `true`. Both paths require passing tests and the two `databricks-free` environment secrets.
 
 The [verified workflow run for commit `6be485b`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48465845730) passed validation and skipped deployment. See the [deployment runbook](../docs/DATABRICKS_CI_CD.md) for the GitHub environment setup, live resource IDs, and manual verification steps.
 
@@ -286,11 +284,11 @@ The final job task performs maintenance after validation on Sundays in America/C
 - Gold: `retail_gold.customer_360`, `product_kpis`, `data_quality_kpi`, `live_sales_minute`
 - ML: `retail_ml.churn_predictions`
 
-`sql/maintenance.sql` covers the ten nonstreaming tables as a standalone reference: run it manually on the 2X-Small SQL warehouse (replacing the `workspace.` catalog prefix with your target catalog) only if you need to maintain the tables outside a job run — e.g. after a large ingestion / realtime run without re-running the whole job. Do not run it while the DAB job is running: `VACUUM` must not race a writer.
+`sql/maintenance.sql` inspects ten nonstreaming tables using the `target_catalog` parameter on the existing SQL warehouse. It contains no executable OPTIMIZE or VACUUM statement. Use the maintenance notebook for a separately authorized mutation after reviewing writer, checkpoint, reader and retention evidence.
 
 Use `maintenance_mode=inspect` for file and checkpoint diagnostics without table writes. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 
-**Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The file deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
+**Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The maintenance notebook deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
 ## Getting Started
 
@@ -385,7 +383,7 @@ Pinned score readers validate the catalog identifier and require a nonnegative i
 
 The ML task materializes bounded prediction batches in `retail_ml.score_staging`. It checks unique customer keys, exact eligible population, probabilities, segment labels and model lineage. A single Delta overwrite of the existing `retail_ml.churn_predictions` is the publish operation. The table retains its UC identifier and grants. Segment, anomaly and summary projections read this table and expose the same `scoring_run_id`. The app groups churn, segments and anomalies in one statement. Notebook reports pin a Delta version before executing multiple queries.
 
-For an existing workspace, run `scripts/prepare_score_readers.py --warehouse-id <id>` with the Databricks SDK before deploying new consumers. The script reconciles the legacy segment labels, adds generation metadata to the existing score rows, prepares five `active_*` views and mirrors only the corresponding direct SELECT permissions. Keep existing physical derived tables as historical snapshots. Switch external readers of those legacy tables to the active views. Apply the tracked Genie configuration to the existing space after view preparation. A failed stage may be retried; until the validated Delta commit succeeds, readers continue to see the previous scores. The staging table keeps a single candidate. A Delta table version can be read during the configured time-travel retention window.
+For an existing workspace, review whether reader preparation has already been completed. If migration is necessary, obtain approval before running `scripts/prepare_score_readers.py --warehouse-id <id>` with the Databricks SDK; it changes table metadata, views and SELECT grants. The script reconciles the legacy segment labels, adds generation metadata to the existing score rows, prepares five `active_*` views and mirrors only the corresponding direct SELECT permissions. Keep existing physical derived tables as historical snapshots. Switch external readers of those legacy tables to the active views. Apply the tracked Genie configuration to the existing space after view preparation. A failed stage may be retried; until the validated Delta commit succeeds, readers continue to see the previous scores. The staging table keeps a single candidate. A Delta table version can be read during the configured time-travel retention window.
 
 `retail_ml.scoring_feature_profiles` stores p10, p50 and p90 for each input feature alongside release age, source age and fallback reason. Raw monitoring samples remain eligible for correction for one year after their 30-day label horizon closes. Keep the curated cohort metrics for longitudinal comparisons. Review samples past that window before deleting them. Keep any MLflow run or registered version referenced by a verified release, the active scores or monitored history. Review unreferenced failed registration attempts after 90 days and retain artifacts awaiting repair. The read-only inventory preserves model runs referenced by feature profiles and fails closed if either registry model exceeds its 500-version inventory budget. No automatic model version or raw sample deletion is enabled.
 
