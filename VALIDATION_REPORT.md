@@ -1,5 +1,31 @@
 # Retail AI validation report — December 14, 2026
 
+## Latest focused validation: nonfinite evidence rejection
+
+Runtime baseline: `02f0c6bd8947ec8e283f8402f377eb8cced9d668`. The new source/test hashes, actual interpreter and commands are in the existing receipt's [`nonfinite_evidence_scope`](docs/audit/2026-12-14/issue-reconciliation-validation.json). One confirmed defect covers the demonstrated related boundaries.
+
+| Scope | Executed result | Preserved evidence |
+| --- | --- | --- |
+| Finalized new regression fixtures against unchanged baseline runtime | 32 cases: 30 failed, 2 passed, 0 skipped | [Before JUnit](docs/audit/2026-12-14/completion-nonfinite-before.xml) |
+| Corrected finite-evidence cases plus affected lifecycle, consumer, registry, weekly-recovery and checkpoint suites | 125 distinct cases passed, 0 failed, 0 skipped; 32 new and 93 existing | [After JUnit](docs/audit/2026-12-14/completion-nonfinite-after.xml) |
+| Root independent code review and new-case rerun | No blocker; 32 passed, 0 failed, 0 skipped | Separate consolidated parent evidence; repeat executions are not extra unique cases |
+| Native migration, checkpoint, model registry or deployment acceptance | Not executed; BLOCKED — ACCESS | Fresh source-bound historical evidence and applicable approval still required |
+
+The tests include NaN, signed infinity and signed exponent overflow, zero-query/zero-write rejection, model registry/artifact fences, eligible prior-release fallback, and identical finite canonical bytes/digests. They use local Python 3.12 and pytest 9.0.3 with generated JSON and API/storage doubles. Full required CI must run once on the complete final changed feature head. Earlier phases below keep their own source and execution scope.
+
+## Final focused completion validation
+
+Base main: `757b866e65df9e64299f9f97f65af82d45228bba`. The existing receipt's [`completion_scope`](docs/audit/2026-12-14/issue-reconciliation-validation.json) binds the optional GenAI inventory source, test and runbook digests. The initial default Python attempt stopped before collection because pytest was absent and executed zero tests. The subsequent commands used Python 3.12 and pytest 9.0.3 in an isolated local environment.
+
+| Scope | Actual result | Evidence |
+| --- | --- | --- |
+| Existing growth source plus two added opt-in capability cases | 2 passed, 2 failed, 0 skipped | [Before JUnit](docs/audit/2026-12-14/completion-genai-growth-before.xml); missing opt-in API, not two newly confirmed defects |
+| Extended growth inventory and retained ML/transport safety suite | 16 distinct cases passed, 0 failed, 0 skipped | [After JUnit](docs/audit/2026-12-14/completion-genai-growth-after.xml); generated SQLite aggregate queries and API doubles |
+| Independent source review and affected-suite rerun | No blocker found; 16 repeat passes | Root review of all three changed files, writer schemas and existing transport bounds; repeat cases are not added to the distinct count |
+| Native GenAI table/history/consumer inventory | BLOCKED — ACCESS | No native query, resource creation, workload or retention operation executed |
+
+The final feature-branch CI must certify the complete committed revision separately. Earlier main/feature workflows below remain tied to their actual source. Actual full-history monetary and streaming dry-run receipts cannot be regenerated without native metadata and retained records; these local tests are not substitutes.
+
 **Current issue-reconciliation source:** `0b98050a86de137522fd426c0621cd384c5082c7` on `audit/2026-12-14-retail-evidence-reconciliation`, based on verified main `b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef`. Tested local source `624e630d2bbb2ecf64b26dd54ad25eece42080da` has the identical complete Git tree. [Exact commands, source digests and preserved failures](docs/audit/2026-12-14/issue-reconciliation-validation.json) bind the current correction phases. [All 60 current Retail requirements](docs/audit/2026-12-14/issue-requirements.json), [all 153 overlapping historical annex identifiers](docs/audit/2026-12-14/issue-historical-annex.json) and [9 extra standalone legacy requirements](docs/audit/2026-12-14/issue-legacy-requirements.json) are individually accounted for. These inventories are separate namespaces and are not additive defect counts. Databricks access remains `DISABLED_BY_ADMIN / NOT_AVAILABLE`; no live Databricks resource was accessed or changed. Older lifecycle and continuation sections retain their historical evidence scope.
 
 **Evidence-format follow-up:** [PR201](https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/201) failed before tests because the credential scanner matched a verified source-file digest in an audit mapping. The replacement evidence uses separate path and digest fields, preserving every digest and requirement; no credential was exposed, no scanner rule or ignore entry changed, and the failed branch history remains intact. [The preserved failure and proof](docs/audit/2026-12-14/issue-reconciliation-validation.json) are separate from the required exact replacement-head CI result.

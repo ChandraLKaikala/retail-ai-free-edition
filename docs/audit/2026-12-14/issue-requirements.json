@@ -43,9 +43,9 @@
       "unchanged_from_verified_main_tree": false
     },
     "RetailAI_EndToEnd_Lakehouse/04_ml_training.py": {
-      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e",
-      "total_lines": 734,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "d5a152556c23399ea89826c65a7643d3a63ca3fbe0876e66db3055929414994c",
+      "total_lines": 739,
+      "unchanged_from_verified_main_tree": false
     },
     "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py": {
       "sha256": "4ccf636d536ed3a3d3c8be2912c611e5bbb51a544acc6224798f915844918a4b",
@@ -73,9 +73,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py": {
-      "sha256": "60089b705aae122394c7759f37d039a5eb0b1fe94e0349752a0b31251e193b99",
+      "sha256": "6695a3ca18d1874a25ba868db5b5e372f17400119e5433996527e7bb9da3924b",
       "total_lines": 493,
-      "unchanged_from_verified_main_tree": true
+      "unchanged_from_verified_main_tree": false
     },
     "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py": {
       "sha256": "f21be635fddb112884c461159f0cc4176346daec7e8f7b35f1e988f23e6a5320",
@@ -113,9 +113,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py": {
-      "sha256": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50",
-      "total_lines": 168,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "7adbad2cc48532e6712bc642ee42d3e5e94a2bca830a58d64dd2de9adae64dba",
+      "total_lines": 171,
+      "unchanged_from_verified_main_tree": false
     },
     "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py": {
       "sha256": "3d07797cc275b144c153e8997c85075eff9008a140159889a441b9e89934a1f4",
@@ -143,9 +143,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "scripts/review_table_growth.py": {
-      "sha256": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a",
-      "total_lines": 96,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "df02452d6dc2baea34219b763117c87f2bc0b09b20278aba4c34ff34d6cf68eb",
+      "total_lines": 107,
+      "unchanged_from_verified_main_tree": false
     },
     "tests/test_agent_metric_sql.py": {
       "sha256": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
@@ -258,9 +258,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "tests/test_table_growth_review.py": {
-      "sha256": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec",
-      "total_lines": 59,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "ad45c68f4b07049393419ae8d3c0288f6fc14872abd74cd178de178a08c650ea",
+      "total_lines": 109,
+      "unchanged_from_verified_main_tree": false
     },
     "tests/test_utc_spark_boundaries.py": {
       "sha256": "1671bda5e32926946966b8ae1728f9c5e83ae3eb18ba1df30e58d1a189acebac",
@@ -326,8 +326,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            389,
-            413
+            392,
+            416
           ]
         }
       ],
@@ -469,8 +469,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            696,
-            719
+            701,
+            724
           ]
         }
       ],
@@ -617,11 +617,19 @@
             1112,
             1122
           ]
+        },
+        {
+          "path": "tests/test_nonfinite_evidence.py",
+          "lines": [
+            1,
+            122
+          ]
         }
       ],
       "related_actual_findings": [
         "RET-MONEY-001",
-        "RET-STREAM-002"
+        "RET-STREAM-002",
+        "RET-EVIDENCE-001"
       ],
       "current_native_verification": "BLOCKED",
       "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
@@ -730,15 +738,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            477,
-            493
+            482,
+            498
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
             146,
-            163
+            165
           ]
         }
       ],
@@ -756,9 +764,18 @@
             18,
             21
           ]
+        },
+        {
+          "path": "tests/test_nonfinite_evidence.py",
+          "lines": [
+            1,
+            122
+          ]
         }
       ],
-      "related_actual_findings": [],
+      "related_actual_findings": [
+        "RET-EVIDENCE-001"
+      ],
       "current_native_verification": "BLOCKED",
       "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
       "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
@@ -780,15 +797,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            291,
-            311
+            293,
+            313
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            696,
-            726
+            701,
+            731
           ]
         }
       ],
@@ -830,15 +847,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            667,
-            688
+            672,
+            693
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            711,
-            719
+            716,
+            724
           ]
         }
       ],
@@ -880,8 +897,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            277,
-            304
+            279,
+            306
           ]
         }
       ],
@@ -916,15 +933,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            188,
-            253
+            190,
+            255
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
             146,
-            163
+            165
           ]
         }
       ],
@@ -942,9 +959,18 @@
             1225,
             1248
           ]
+        },
+        {
+          "path": "tests/test_nonfinite_evidence.py",
+          "lines": [
+            1,
+            122
+          ]
         }
       ],
-      "related_actual_findings": [],
+      "related_actual_findings": [
+        "RET-EVIDENCE-001"
+      ],
       "current_native_verification": "BLOCKED",
       "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
       "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
@@ -973,8 +999,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            495,
-            499
+            500,
+            504
           ]
         }
       ],
@@ -1009,8 +1035,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            188,
-            253
+            190,
+            255
           ]
         }
       ],
@@ -1045,8 +1071,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            720,
-            734
+            725,
+            739
           ]
         }
       ],
@@ -1124,8 +1150,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            307,
-            328
+            309,
+            330
           ]
         }
       ],
@@ -1196,15 +1222,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            457,
-            475
+            462,
+            480
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            720,
-            734
+            725,
+            739
           ]
         }
       ],
@@ -1325,8 +1351,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            78,
-            98
+            81,
+            101
           ]
         }
       ],
@@ -2571,15 +2597,15 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            541,
-            564
+            546,
+            569
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            566,
-            578
+            571,
+            583
           ]
         },
         {
@@ -2678,8 +2704,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            602,
-            653
+            607,
+            658
           ]
         },
         {
@@ -2735,8 +2761,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            50,
-            68
+            53,
+            71
           ]
         }
       ],
@@ -2747,9 +2773,18 @@
             78,
             92
           ]
+        },
+        {
+          "path": "tests/test_nonfinite_evidence.py",
+          "lines": [
+            1,
+            122
+          ]
         }
       ],
-      "related_actual_findings": [],
+      "related_actual_findings": [
+        "RET-EVIDENCE-001"
+      ],
       "current_native_verification": "BLOCKED",
       "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
       "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
@@ -2778,8 +2813,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            78,
-            98
+            81,
+            101
           ]
         }
       ],
@@ -2821,8 +2856,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            255,
-            320
+            257,
+            322
           ]
         }
       ],
@@ -2946,5 +2981,16 @@
         "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
       }
     }
-  ]
+  ],
+  "completion_delta": {
+    "base_main_commit": "757b866e65df9e64299f9f97f65af82d45228bba",
+    "scope": "Refresh only changed growth inventory/test file identities; all sixty requirement assessments retain their original native acceptance scope. The default ten-table inventory is unchanged.",
+    "receipt": "issue-reconciliation-validation.json#completion_scope"
+  },
+  "nonfinite_evidence_delta": {
+    "base_feature_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+    "finding": "RET-EVIDENCE-001",
+    "scope": "Affected path digests/line coordinates refreshed; existing requirement/native classifications retained. The finite-evidence correction does not establish native migrations, model freshness or effective grants.",
+    "receipt": "issue-reconciliation-validation.json#nonfinite_evidence_scope"
+  }
 }

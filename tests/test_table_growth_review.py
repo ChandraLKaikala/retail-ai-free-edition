@@ -57,3 +57,53 @@ def test_growth_evidence_validates_count_types_clock_and_dates():
             summarize(changed)
     empty = [[asset, 0, 0, 0, 0, 0, None, None, "2025-12-10"] for asset in TABLES]
     assert all(row["rows"] == 0 for row in summarize(empty).values())
+
+
+def test_optional_genai_growth_inventory_uses_authored_history_dates_without_payloads():
+    """Exercise both optional table schemas while leaving core review independent."""
+    conn = sqlite3.connect(":memory:")
+    today = date(2026, 12, 14)
+    conn.create_function("fixture_date", 0, today.isoformat)
+    conn.create_function("date_sub", 2, lambda stamp, days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
+    conn.create_function("cast_fixture", 1, lambda stamp: stamp)
+    query = growth_query("fixture", include_genai=True).replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
+    query = re.sub(r"TRY_CAST\(([^()]+) AS DATE\)", r"cast_fixture(\1)", query)
+    for name, (stamp, _) in TABLES.items():
+        table = name.replace(".", "_")
+        query = query.replace("fixture."+name, table)
+        conn.execute(f"CREATE TABLE {table} ({stamp} TEXT)")
+        conn.execute(f"INSERT INTO {table} VALUES (?)", (today.isoformat(),))
+    optional = {
+        "retail_genai.agent_interactions": ("created_at", (None, -366, -29, 1)),
+        "retail_genai.evaluation_results": ("evaluated_at", (-365, -30, 0)),
+    }
+    for name, (stamp, offsets) in optional.items():
+        table = name.replace(".", "_")
+        query = query.replace("fixture."+name, table)
+        conn.execute(f"CREATE TABLE {table} ({stamp} TEXT, query TEXT, response_summary TEXT)")
+        conn.executemany(f"INSERT INTO {table} VALUES (?, ?, ?)", [
+            (None if offset is None else (today+timedelta(days=offset)).isoformat(),
+             "PRIVATE_PROMPT_SENTINEL", "PRIVATE_RESPONSE_SENTINEL") for offset in offsets])
+    rows = list(conn.execute(query))
+    result = summarize(rows, include_genai=True)
+    assert set(result) == set(TABLES) | set(optional)
+    interactions = result["retail_genai.agent_interactions"]
+    assert [interactions[k] for k in ("rows", "undated", "older_than_365d", "recent_30d", "future")] == [4, 1, 1, 1, 1]
+    evaluations = result["retail_genai.evaluation_results"]
+    assert [evaluations[k] for k in ("rows", "days_30_to_365", "recent_30d", "older_than_365d")] == [3, 2, 1, 0]
+    assert "PRIVATE_" not in repr(rows) + repr(result)
+    assert "retail_genai" not in growth_query("fixture")
+    assert set(summarize(rows[:len(TABLES)])) == set(TABLES)
+
+
+def test_optional_genai_growth_inventory_requires_complete_evidence():
+    core = [[asset, 0, 0, 0, 0, 0, None, None, "2026-12-14"] for asset in TABLES]
+    interactions = ["retail_genai.agent_interactions", 0, 0, 0, 0, 0, None, None, "2026-12-14"]
+    evaluations = ["retail_genai.evaluation_results", 0, 0, 0, 0, 0, None, None, "2026-12-14"]
+    with pytest.raises(ValueError, match="Incomplete"):
+        summarize(core + [interactions], include_genai=True)
+    with pytest.raises(ValueError, match="duplicate"):
+        summarize(core + [interactions, evaluations, evaluations], include_genai=True)
+    with pytest.raises(ValueError, match="Unexpected"):
+        summarize(core + [interactions, evaluations])
+    assert all(row["rows"] == 0 for row in summarize(core + [interactions, evaluations], include_genai=True).values())

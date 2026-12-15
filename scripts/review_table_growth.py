@@ -1,4 +1,4 @@
-"""Report the age distribution of Retail recovery, scoring and monitoring tables."""
+"""Report aggregate ages of Retail recovery, scoring and optional GenAI evidence."""
 from datetime import date, timedelta
 import argparse
 import json
@@ -20,12 +20,20 @@ TABLES = {
     "retail_monitoring.validation_results_history": ("evaluated_at", "review historical validation trends"),
 }
 
+# Optional evaluation tables may not exist when the GenAI component has not run.
+# These dates are the authored interaction/evaluation dates, not deletion cutoffs.
+GENAI_TABLES = {
+    "retail_genai.agent_interactions": ("created_at", "protect authored evaluation interactions and retained run references"),
+    "retail_genai.evaluation_results": ("evaluated_at", "protect latest evaluation, retained Delta versions and pinned consumers"),
+}
 
-def growth_query(catalog):
+
+def growth_query(catalog, *, include_genai=False):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Expected a catalog identifier")
     selects = []
-    for table, (stamp, _) in TABLES.items():
+    tables = {**TABLES, **GENAI_TABLES} if include_genai else TABLES
+    for table, (stamp, _) in tables.items():
         selects.append(f"""SELECT '{table}' AS asset, count(*) AS total,
             count_if(TRY_CAST({stamp} AS DATE) IS NULL) AS missing_date,
             count_if(TRY_CAST({stamp} AS DATE) > current_date()) AS future_date,
@@ -47,11 +55,12 @@ def contains(bounds, value):
     return (low is None or low <= value) and (high is None or value <= high)
 
 
-def summarize(rows):
+def summarize(rows, *, include_genai=False):
+    tables = {**TABLES, **GENAI_TABLES} if include_genai else TABLES
     result = {}
     report_dates = set()
     for row in rows:
-        if len(row) != 9 or row[0] not in TABLES or row[0] in result:
+        if len(row) != 9 or row[0] not in tables or row[0] in result:
             raise ValueError("Unexpected or duplicate growth inventory row")
         asset, *values = row
         if any(type(x) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]*", str(x)) for x in values[:5]):
@@ -76,10 +85,10 @@ def summarize(rows):
                 raise ValueError("Growth inventory date bounds contradict age counts")
         result[asset] = dict(measured_on=measured.isoformat(), days_30_to_365=middle, rows=total, undated=missing, future=future, recent_30d=recent,
                              older_than_365d=older, earliest=values[5], latest=values[6],
-                             review=TABLES[asset][1])
+                             review=tables[asset][1])
     if len(report_dates) > 1:
         raise ValueError("Growth inventory dates differ across tables")
-    if result.keys() != TABLES.keys():
+    if result.keys() != tables.keys():
         raise ValueError("Incomplete growth inventory")
     return result
 
@@ -90,7 +99,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--warehouse-id", required=True)
     parser.add_argument("--catalog", default="workspace")
+    parser.add_argument("--include-genai", action="store_true",
+                        help="Also inventory both existing optional GenAI evidence tables; fail if either is unavailable")
     args = parser.parse_args()
-    query = growth_query(args.catalog)
+    query = growth_query(args.catalog, include_genai=args.include_genai)
     rows = read_inventory(WorkspaceClient().statement_execution, args.warehouse_id, query)
-    print(json.dumps(summarize(rows), indent=2, sort_keys=True))
+    print(json.dumps(summarize(rows, include_genai=args.include_genai), indent=2, sort_keys=True))

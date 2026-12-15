@@ -24,7 +24,7 @@ MAX_EPOCH = 2**63 - 1
 
 
 def _json(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _digest(value):

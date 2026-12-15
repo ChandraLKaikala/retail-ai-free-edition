@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="0.056" timestamp="2026-12-14T19:46:57.495092-06:00" hostname="21baf80b7019"><testcase classname="tests.test_table_growth_review" name="test_growth_review_counts_dates_without_mutating_source_tables" time="0.006" /><testcase classname="tests.test_table_growth_review" name="test_growth_evidence_validates_count_types_clock_and_dates" time="0.001" /><testcase classname="tests.test_table_growth_review" name="test_optional_genai_growth_inventory_uses_authored_history_dates_without_payloads" time="0.000"><failure message="TypeError: growth_query() got an unexpected keyword argument 'include_genai'">def test_optional_genai_growth_inventory_uses_authored_history_dates_without_payloads():
+        """Exercise both optional table schemas while leaving core review independent."""
+        conn = sqlite3.connect(":memory:")
+        today = date(2026, 12, 14)
+        conn.create_function("fixture_date", 0, today.isoformat)
+        conn.create_function("date_sub", 2, lambda stamp, days: (date.fromisoformat(stamp)-timedelta(days=days)).isoformat())
+        conn.create_function("cast_fixture", 1, lambda stamp: stamp)
+&gt;       query = growth_query("fixture", include_genai=True).replace("current_date()", "fixture_date()").replace("count_if(", "sum(")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: growth_query() got an unexpected keyword argument 'include_genai'
+
+tests/test_table_growth_review.py:69: TypeError</failure></testcase><testcase classname="tests.test_table_growth_review" name="test_optional_genai_growth_inventory_requires_complete_evidence" time="0.000"><failure message="TypeError: summarize() got an unexpected keyword argument 'include_genai'">def test_optional_genai_growth_inventory_requires_complete_evidence():
+        core = [[asset, 0, 0, 0, 0, 0, None, None, "2026-12-14"] for asset in TABLES]
+        interactions = ["retail_genai.agent_interactions", 0, 0, 0, 0, 0, None, None, "2026-12-14"]
+        evaluations = ["retail_genai.evaluation_results", 0, 0, 0, 0, 0, None, None, "2026-12-14"]
+        with pytest.raises(ValueError, match="Incomplete"):
+&gt;           summarize(core + [interactions], include_genai=True)
+E           TypeError: summarize() got an unexpected keyword argument 'include_genai'
+
+tests/test_table_growth_review.py:104: TypeError</failure></testcase></testsuite></testsuites>

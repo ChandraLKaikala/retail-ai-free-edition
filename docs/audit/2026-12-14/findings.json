@@ -767,6 +767,95 @@
       "baseline_lines": "75; other exact file/cell ranges are in locations",
       "notebook_cell": null,
       "implementation_commit": "0b98050a86de137522fd426c0621cd384c5082c7"
+    },
+    {
+      "id": "RET-EVIDENCE-001",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P2",
+      "title": "Nonfinite nested JSON evidence could pass candidate, model release and checkpoint acceptance",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+      "locations": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "function": "load_release",
+          "lines": [
+            146,
+            163
+          ],
+          "cell": 2
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "function": "publish_release",
+          "lines": [
+            364,
+            379
+          ],
+          "cell": 2
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "function": "verified_week_payload",
+          "lines": [
+            409,
+            427
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+          "function": "_json",
+          "lines": [
+            22,
+            23
+          ],
+          "cell": null
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_refresh.py",
+          "function": "_digest",
+          "lines": [
+            22,
+            23
+          ],
+          "cell": null
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+          "function": "_json",
+          "lines": [
+            26,
+            27
+          ],
+          "cell": null
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+          "function": "checkpoint_object",
+          "lines": [
+            13,
+            28
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "Permissive JSON decoding accepts NaN/Infinity and exponent overflow such as1e999; canonical encoders also emitted nonstandard Infinity/NaN. Typed table pins did not validate every nested comparison/metric/metadata field.",
+      "evidence": "Existing offline fake storage accepted comparisons.window.source_orders=1e999 in a freshly rehashed receipt, completed four fake writes and emitted Infinity in plan_json. Weekly pr_auc overflow/NaN was accepted; direct model readback made three fake artifact loads; malformed checkpoint watermark metadata certified offset0. Root independently reproduced these outcomes. The finalized32-case baseline has30 expected failures and2 finite controls.",
+      "root_cause": "JSON encoder defaults allow nonfinite floats; rejecting parse constants alone would not catch numeric exponent overflow. Acceptance boundaries did not validate the entire decoded/direct-call evidence before use.",
+      "technical_impact": "Malformed evidence could be stored in an immutable completed candidate, accepted as a weekly model receipt or treated as usable checkpoint metadata. This is one evidence-validation defect family, not30 separate defects.",
+      "business_impact": "Invalid comparison or model metrics undermine reviewable release evidence and fail-closed operational decisions. No native data incident, financial arithmetic defect or deployed exploitation is asserted.",
+      "correction": "Reject nested nonfinite values in existing candidate/release/refresh canonical serialization, weekly receipt parsing, registry release metadata and direct model readback, and checkpoint JSON metadata. Preserve identical finite canonical bytes/digests, exact monetary strings and existing fallback/approval behavior.",
+      "regression_test": "tests/test_nonfinite_evidence.py:32 distinct cases including NaN, signed infinity, signed exponent overflow, candidate zero-query/zero-write assertions, registry/artifact fences and finite digest controls.93 existing affected cases also passed.",
+      "deployment_implications": "Source correction only. Active resources, schedules, schemas, monetary/streaming defaults and checkpoints are unchanged. New materializer/publisher/refresher source digests invalidate previous preparation/refresh evidence; complete native historical dry-run regeneration remains BLOCKED \u2014 ACCESS and separately approved execution is required.",
+      "rollback_implications": "Revert matching source through a reviewed commit if needed; retain existing immutable candidates, source history, model releases and checkpoints. Never rewrite old receipts or delete state to satisfy a digest check.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "125 distinct targeted cases pass with zero failures/skips; independent root rerun of32 new cases also passes and is not added to distinct counts. Final exact-feature CI is still required; no native run occurred.",
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+      "baseline_lines": "22-23; all affected baseline functions/cells are in locations",
+      "notebook_cell": null,
+      "implementation_commit": null,
+      "implementation_commit_binding": "Final enclosing feature commit supplied by the external publication receipt; source hashes are recorded in issue-reconciliation-validation.json#nonfinite_evidence_scope."
     }
   ],
   "followup_scope": "RET-AUDIT-CI-001 was introduced by audit commit 5c10768f5b9c170ffa8e179d011611b39c2a79c7, absent from the original baseline. The enclosing follow-up commit identifies its correction; exact executable digests are in ci-followup-evidence.json.",
@@ -816,5 +905,14 @@
     "full_final_ci": "Required from final exact review-head publication receipt",
     "historical_annex_rows": 153,
     "extra_legacy_rows": 9
+  },
+  "nonfinite_evidence_scope": {
+    "baseline_feature_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+    "branch": "completion/2026-12-14-retail-final",
+    "finding": "RET-EVIDENCE-001",
+    "confirmed_findings": 26,
+    "direct_source_corrections": 24,
+    "native_migration_candidates": 2,
+    "receipt": "issue-reconciliation-validation.json#nonfinite_evidence_scope"
   }
 }
