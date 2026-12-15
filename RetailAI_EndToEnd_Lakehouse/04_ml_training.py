@@ -144,6 +144,8 @@ def validate_candidate(candidate, prevalence, incumbent=None):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
 def load_release(payload):
+    # A direct caller must not bypass the finite-evidence receipt boundary.
+    json.dumps(payload, allow_nan=False)
     for name in ("churn_model","segmentation_model"):
         ref = payload[name]
         full_name = f"{ML}.{name}"
@@ -363,6 +365,7 @@ def train_release(as_of, previous, report_only=False):
 
 def publish_release(run_id):
     metadata = json.loads(registry.get_run(run_id).data.tags["release_metadata"])
+    json.dumps(metadata, allow_nan=False)
     examples = pd.DataFrame(metadata.pop("example"))
     result = dict(metadata)
     for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
@@ -420,6 +423,8 @@ def verified_week_payload(row):
 
     try:
         payload = json.loads(row.payload, object_pairs_hook=unique_keys)
+        # parse_constant alone misses valid JSON exponents that overflow float.
+        json.dumps(payload, allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("Malformed weekly release receipt") from exc
     if not isinstance(payload, dict) or not payload:

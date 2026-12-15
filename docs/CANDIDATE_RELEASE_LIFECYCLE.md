@@ -20,6 +20,8 @@ The active eight-task workflow, existing jobs/pipeline, `free` target, 22:00 Ame
 
 All persistent lifecycle targets are restricted to `retail_demo_candidate_<suffix>.retail_v2_candidates`. The isolated catalog must already exist and be explicitly authorized. The code never creates a catalog, changes permissions, replaces an active table, resets a checkpoint, reduces retention or deletes an orphan.
 
+Canonical receipt, release and refresh serialization rejects nonfinite values at any depth, including Python infinity produced by parsing JSON such as `1e999`. A freshly rehashed malformed receipt therefore fails before candidate queries or writes. Valid finite JSON retains identical bytes and digests; exact monetary strings retain their digits. This guard does not establish native parity. Because the materializer, publisher and refresher source digests changed, regenerate the complete historical native dry-run and approved refresh review against the final source revision when authorized access returns. Do not reuse an older source-bound review or alter an existing immutable generation to make its digest match.
+
 ```mermaid
 flowchart TD
     A["Read-only refresh review"] --> B["Rebuild pinned candidate"]

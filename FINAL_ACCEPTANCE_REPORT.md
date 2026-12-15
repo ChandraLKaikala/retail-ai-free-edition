@@ -1,5 +1,11 @@
 # Retail AI final acceptance report — December 14, 2026
 
+## Latest source acceptance: finite evidence guard
+
+**RET-EVIDENCE-001 is corrected and locally verified** across candidate receipt serialization, weekly/model release evidence and checkpoint metadata. Its preserved baseline has 30 expected negative failures and two finite controls; the corrected affected suite has **125 distinct passes, zero failures and zero skips**. Root independently reproduced the defect and reviewed the correction, then reran all 32 new cases successfully. These are local JSON/fake-storage checks, not native acceptance. See [the exact validation receipt](docs/audit/2026-12-14/issue-reconciliation-validation.json#nonfinite_evidence_scope).
+
+The current inventory is **26 confirmed findings, 24 direct source corrections and two native migration candidates**. Final feature-commit CI must cover the new bytes; the prior successful PR203 run is valid only for its earlier revision. `RET-MONEY-001` and `RET-STREAM-002` remain **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**. Updated materialization/publication/refresh module digests invalidate previous source-bound preparation evidence; regenerate complete historical native reconciliation after access and applicable approval. No deployment or active consumer migration is claimed. The earlier phases below retain their original tested revisions and counts.
+
 ## Final focused completion status
 
 Reviewed main: `757b866e65df9e64299f9f97f65af82d45228bba`. RET-045/RET-060 now have optional aggregate inventory support in the existing growth reviewer, plus a non-destructive history/consumer/policy review procedure. Sixteen affected local cases pass, including two new capability cases; independent review found no blocker. These are source/preparation results only. Both historical requirements remain **BLOCKED — ACCESS** until actual native table/history/consumer evidence and policy decisions are available. The [existing receipt](docs/audit/2026-12-14/issue-reconciliation-validation.json) records exact source hashes, failed preparation checks and passed tests under `completion_scope`.

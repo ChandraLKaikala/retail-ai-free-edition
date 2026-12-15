@@ -27,7 +27,7 @@
     },
     {
       "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
-      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e"
+      "sha256": "d5a152556c23399ea89826c65a7643d3a63ca3fbe0876e66db3055929414994c"
     },
     {
       "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
@@ -76,16 +76,16 @@
       "id": "RETAIL-AMBIGUOUS-WEEKLY-RECEIPT",
       "required_correction": "Reject duplicate top-level and nested receipt keys and use only the existing verified fallback.",
       "classification": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
-      "assessment": "Strict object_pairs_hook rejects duplicate keys at every JSON depth; malformed current receipts use only a verified eligible prior release.",
+      "assessment": "Strict object_pairs_hook rejects duplicate keys at every JSON depth; malformed current receipts use only a verified eligible prior release. Finite validation also rejects NaN, infinity and exponent overflow; the valid prior-release fallback remains unchanged.",
       "implementation_evidence": [
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            409,
-            427
+            412,
+            432
           ],
-          "guard_region_sha256": "ae32815796d56f4feb93d18b843b074ef1701ab6ad4e28e31842e06724a434fb",
-          "guard_region_unchanged_from_exact_main": true
+          "guard_region_sha256": "1bb98dc6b7daf41ef2467cbc5860214d65b6f497a0aaef7553ba04a068b7fa93",
+          "guard_region_unchanged_from_exact_main": false
         }
       ],
       "regression_evidence": [
@@ -431,8 +431,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            541,
-            564
+            546,
+            569
           ],
           "guard_region_sha256": "9c183c02872c6ce55a30b0aae78c6ac61d8c5b13548b4870861721cfbb9b31bb",
           "guard_region_unchanged_from_exact_main": true
@@ -530,5 +530,11 @@
       "next_action": "After access restoration, bind exact deployed source and separately authorize isolated generated-data bootstrap/daily/quality/ML acceptance as applicable. Never reset retained production inputs or checkpoints.",
       "related_new_findings": []
     }
-  ]
+  ],
+  "nonfinite_evidence_delta": {
+    "base_feature_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+    "finding": "RET-EVIDENCE-001",
+    "scope": "Affected path digests/line coordinates refreshed; existing requirement/native classifications retained. The finite-evidence correction does not establish native migrations, model freshness or effective grants.",
+    "receipt": "issue-reconciliation-validation.json#nonfinite_evidence_scope"
+  }
 }

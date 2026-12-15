@@ -21,6 +21,9 @@ def checkpoint_object(line):
 
     try:
         value = json.loads(line, object_pairs_hook=unique_pairs)
+        # Validate ignored metadata too before certifying checkpoint evidence.
+        # This also rejects finite JSON exponents that overflow Python float.
+        json.dumps(value, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise ValueError("Invalid or ambiguous checkpoint JSON.") from error
     if not isinstance(value, dict):

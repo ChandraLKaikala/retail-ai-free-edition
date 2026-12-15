@@ -1,4 +1,5 @@
 import ast
+import json
 from pathlib import Path
 import re
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ def load_fixture(corrupt=None, mixed=False):
         if corrupt:
             identity.update(corrupt)
         return SimpleNamespace(**identity)
-    scope = {"ML":"fixture", "registry":SimpleNamespace(get_model_version=read), "re":re,
+    scope = {"ML":"fixture", "registry":SimpleNamespace(get_model_version=read), "re":re, "json":json,
              "mlflow":SimpleNamespace(sklearn=SimpleNamespace(load_model=downloaded.append))}
     exec(compile(ast.Module([definition], type_ignores=[]), "<release>", "exec"), scope)
     payload = {name: {"version":"1", "uri":f"models:/fixture.{name}/1",

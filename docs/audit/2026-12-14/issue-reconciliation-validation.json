@@ -1138,5 +1138,114 @@
       "native_migration_candidates": 2
     },
     "final_feature_ci": "Required against the complete committed feature branch; local targeted results do not certify the final full CI gate."
+  },
+  "nonfinite_evidence_scope": {
+    "baseline_feature_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+    "baseline_main_commit": "757b866e65df9e64299f9f97f65af82d45228bba",
+    "branch": "completion/2026-12-14-retail-final",
+    "finding": "RET-EVIDENCE-001",
+    "scope": "One reproducible finite-evidence defect family; no broad re-audit, native workload or active contract migration.",
+    "source_files": [
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+        "sha256": "d5a152556c23399ea89826c65a7643d3a63ca3fbe0876e66db3055929414994c",
+        "lines": 739
+      },
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_materialization.py",
+        "sha256": "d39d631f195a7d34b6e55636dcba189afa57f7c2e0012c70b4f14f0d78a0eeaa",
+        "lines": 256
+      },
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_refresh.py",
+        "sha256": "ec2b50d0ff44a5aea84005c235198675260b29a96d1cc633cb5634d12394a2e2",
+        "lines": 192
+      },
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+        "sha256": "6695a3ca18d1874a25ba868db5b5e372f17400119e5433996527e7bb9da3924b",
+        "lines": 493
+      },
+      {
+        "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+        "sha256": "7adbad2cc48532e6712bc642ee42d3e5e94a2bca830a58d64dd2de9adae64dba",
+        "lines": 171
+      },
+      {
+        "path": "tests/test_loaded_model_identity.py",
+        "sha256": "6cc5d5ece2059fcfee34a4cc9531d62d3fce4eb3fa3ad65251ca49937aacb22f",
+        "lines": 75
+      },
+      {
+        "path": "tests/test_nonfinite_evidence.py",
+        "sha256": "c161e6d9d92d56638c1282dd3a91f4e719ee8ea11cb059c35cb67d579eea81e3",
+        "lines": 122
+      }
+    ],
+    "tested_feature_commit": null,
+    "commit_binding": "External final feature publication binds these reviewed source hashes; prior02f0c6b CI does not validate this changed tree.",
+    "execution_environment": {
+      "interpreter": "../.venv/bin/python",
+      "python": "3.12.16",
+      "pytest": "9.0.3",
+      "runtime": "Local Python, generated JSON and fake Delta/registry; no Spark/native execution"
+    },
+    "commands": [
+      {
+        "command": "../.venv/bin/python -m pytest -q tests/test_nonfinite_evidence.py --tb=no --junitxml=docs/audit/2026-12-14/completion-nonfinite-before.xml",
+        "source": "02f0c6bd8947ec8e283f8402f377eb8cced9d668 runtime source plus new regression fixtures",
+        "exit_code": 1,
+        "executed": 32,
+        "passed": 2,
+        "failed": 30,
+        "skipped": 0
+      },
+      {
+        "command": "../.venv/bin/python -m pytest -q tests/test_nonfinite_evidence.py tests/test_candidate_materialization.py tests/test_candidate_release.py tests/test_candidate_refresh.py tests/test_candidate_consumers.py tests/test_loaded_model_identity.py tests/test_weekly_selection_recovery.py tests/test_retail_training_recovery_identity.py tests/test_checkpoint_receipt_safety.py --junitxml=docs/audit/2026-12-14/completion-nonfinite-after.xml",
+        "source": "Current source_files hashes",
+        "exit_code": 0,
+        "executed": 125,
+        "passed": 125,
+        "failed": 0,
+        "skipped": 0
+      }
+    ],
+    "evidence_files": [
+      {
+        "path": "docs/audit/2026-12-14/completion-nonfinite-before.xml",
+        "sha256": "dfa99559d442c501f578203721f62ca18e2f58ba5ec26ca2bc287bffcf2ee365",
+        "lines": 16
+      },
+      {
+        "path": "docs/audit/2026-12-14/completion-nonfinite-after.xml",
+        "sha256": "f7812d64b16061b89df5739c760094193ab9602ee6cfc5f2fc90207849a9ecc7",
+        "lines": 1
+      }
+    ],
+    "count_policy": "32 new distinct test cases and93 existing affected cases;125 distinct passed cases. Baseline failures, repeated draft fixture execution and independent reruns are separate executions, not additional defects or unique passing cases.",
+    "development_note": "An initial draft readback test supplied an incomplete model shape; it was corrected to the existing valid identity fixture before the preserved final baseline and any runtime source correction. Both baseline runs reported30 failures and2 passes; the earlier draft transcript remains tool evidence, not an additional source finding.",
+    "independent_review": {
+      "reviewer": "root",
+      "implementation_author": "retail subagent",
+      "baseline_reproduction": "All five reported offline outputs independently reproduced before edits.",
+      "source_review": "All changed runtime/test code reviewed; no blocker found.",
+      "new_cases_rerun": {
+        "passed": 32,
+        "failed": 0,
+        "skipped": 0,
+        "external_receipt": "evidence/retail-nonfinite-independent-after.xml"
+      }
+    },
+    "finite_compatibility": "Finite canonical bytes and SHA-256 remain identical; large exact-money strings retain every digit. Historical finite releases remain readable. Source-bound materialization/refresh approval receipts require regeneration after changed module digests.",
+    "native_calls": 0,
+    "native_status": "BLOCKED — ACCESS",
+    "native_full_history_regeneration": "Required for both monetary and streaming candidates against final merged source/module digests; no local fixture substitutes for it.",
+    "deployment_status": "Not deployed; no resource/schedule/permission/reader/retention changes.",
+    "confirmed_findings": {
+      "total": 26,
+      "direct_source_corrections": 24,
+      "native_migration_candidates": 2
+    },
+    "final_feature_ci": "Required once the complete reviewed change is committed; do not reuse02f0c6b CI for these new bytes."
   }
 }

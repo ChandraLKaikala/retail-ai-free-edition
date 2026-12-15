@@ -20,7 +20,9 @@ CONTENT_SERIALIZATION = "spark-json-null-preserving-sorted-row-sha256-v1"
 
 
 def _json(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    # Reject nested nonfinite evidence, including overflow parsed from 1e999,
+    # before hashing a receipt or issuing any candidate query/write.
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _digest(value):

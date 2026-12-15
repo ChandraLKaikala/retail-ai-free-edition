@@ -539,43 +539,43 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            477,
-            493
+            482,
+            498
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
             146,
-            163
+            165
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            188,
-            253
+            190,
+            255
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            720,
-            734
+            725,
+            739
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            541,
-            564
+            546,
+            569
           ]
         },
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            566,
-            578
+            571,
+            583
           ]
         },
         {
@@ -698,8 +698,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
           "lines": [
-            602,
-            653
+            607,
+            658
           ]
         },
         {
@@ -771,8 +771,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            78,
-            98
+            81,
+            101
           ]
         },
         {
@@ -792,8 +792,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            50,
-            68
+            53,
+            71
           ]
         },
         {
@@ -913,8 +913,8 @@
         {
           "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
           "lines": [
-            50,
-            68
+            53,
+            71
           ]
         },
         {
@@ -1042,7 +1042,7 @@
     "RetailAI_EndToEnd_Lakehouse/00_setup.py": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de",
     "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py": "9de2287b50c9cc13a60889514217c31833a97b3613150fdf436b9de0502da0cd",
     "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc",
-    "RetailAI_EndToEnd_Lakehouse/04_ml_training.py": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e",
+    "RetailAI_EndToEnd_Lakehouse/04_ml_training.py": "d5a152556c23399ea89826c65a7643d3a63ca3fbe0876e66db3055929414994c",
     "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py": "4ccf636d536ed3a3d3c8be2912c611e5bbb51a544acc6224798f915844918a4b",
     "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py": "f2dc9b2f9008ef6160848d7e84b4e88e68335c78a982699163df72d6ea4e81d7",
     "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py": "9f7eef336662174b1006678ffbcaa98891432b58986f1f2a615c555d170576ea",
@@ -1051,7 +1051,7 @@
     "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py": "f21be635fddb112884c461159f0cc4176346daec7e8f7b35f1e988f23e6a5320",
     "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8",
     "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py": "9572f10cf3d429f1a5576132d43af2986cd6ea459308b34067b142686c0434d5",
-    "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50",
+    "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py": "7adbad2cc48532e6712bc642ee42d3e5e94a2bca830a58d64dd2de9adae64dba",
     "extensions/app/app.py": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1",
     "scripts/review_table_growth.py": "df02452d6dc2baea34219b763117c87f2bc0b09b20278aba4c34ff34d6cf68eb",
     "tests/test_agent_metric_sql.py": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
@@ -4056,5 +4056,11 @@
       }
     ],
     "full_history_native_evidence": "BLOCKED — ACCESS; no native inventory or migration dry-run executed."
+  },
+  "nonfinite_evidence_delta": {
+    "base_feature_commit": "02f0c6bd8947ec8e283f8402f377eb8cced9d668",
+    "finding": "RET-EVIDENCE-001",
+    "scope": "Affected path digests/line coordinates refreshed; existing requirement/native classifications retained. The finite-evidence correction does not establish native migrations, model freshness or effective grants.",
+    "receipt": "issue-reconciliation-validation.json#nonfinite_evidence_scope"
   }
 }
