@@ -143,9 +143,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "scripts/review_table_growth.py": {
-      "sha256": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a",
-      "total_lines": 96,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "df02452d6dc2baea34219b763117c87f2bc0b09b20278aba4c34ff34d6cf68eb",
+      "total_lines": 107,
+      "unchanged_from_verified_main_tree": false
     },
     "tests/test_agent_metric_sql.py": {
       "sha256": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
@@ -258,9 +258,9 @@
       "unchanged_from_verified_main_tree": true
     },
     "tests/test_table_growth_review.py": {
-      "sha256": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec",
-      "total_lines": 59,
-      "unchanged_from_verified_main_tree": true
+      "sha256": "ad45c68f4b07049393419ae8d3c0288f6fc14872abd74cd178de178a08c650ea",
+      "total_lines": 109,
+      "unchanged_from_verified_main_tree": false
     },
     "tests/test_utc_spark_boundaries.py": {
       "sha256": "1671bda5e32926946966b8ae1728f9c5e83ae3eb18ba1df30e58d1a189acebac",
@@ -2946,5 +2946,10 @@
         "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
       }
     }
-  ]
+  ],
+  "completion_delta": {
+    "base_main_commit": "757b866e65df9e64299f9f97f65af82d45228bba",
+    "scope": "Refresh only changed growth inventory/test file identities; all sixty requirement assessments retain their original native acceptance scope. The default ten-table inventory is unchanged.",
+    "receipt": "issue-reconciliation-validation.json#completion_scope"
+  }
 }

@@ -18,7 +18,7 @@
     },
     "current_requirements": {
       "path": "issue-requirements.json",
-      "sha256": "e627f365c38d6e41bbe9a1f2b83c9b08ad80624782fd94f49838a387f9240930"
+      "sha256": "8996f20035e430b60ef5c200ca459f2cf32af764b83bfc4e7f5f901449a99110"
     }
   },
   "counts": {
@@ -31,7 +31,8 @@
     },
     "current_classification": {
       "IMPLEMENTED — NATIVE VERIFICATION REQUIRED": 100,
-      "BLOCKED": 51,
+      "BLOCKED": 49,
+      "BLOCKED — ACCESS": 2,
       "FIXED AND VERIFIED": 2
     },
     "missing_individual_description": 40,
@@ -1052,7 +1053,7 @@
     "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py": "9572f10cf3d429f1a5576132d43af2986cd6ea459308b34067b142686c0434d5",
     "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50",
     "extensions/app/app.py": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1",
-    "scripts/review_table_growth.py": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a",
+    "scripts/review_table_growth.py": "df02452d6dc2baea34219b763117c87f2bc0b09b20278aba4c34ff34d6cf68eb",
     "tests/test_agent_metric_sql.py": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
     "tests/test_agent_quality_safety.py": "638520ef2e7e149767da6fd799961a97deaa856f1d92865e1c4a8a2c9a25b92c",
     "tests/test_app_rendering.py": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355",
@@ -1065,7 +1066,7 @@
     "tests/test_retail_demand_forecast.py": "f2a910b243bb12614c1a99e57e4545f8341761ffa2335af80cb8abac984a8b2c",
     "tests/test_screenshot_runtime_bounds.py": "5f3cbac9f1fe07e8c08a723ceff57d0f80addf9b980c82fa80be9a9ecf78a992",
     "tests/test_stream_finalization.py": "19af0af7c8039e0377e2371db03274a24c8cf2611ff675e42a7a65f7fc01cd9d",
-    "tests/test_table_growth_review.py": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec",
+    "tests/test_table_growth_review.py": "ad45c68f4b07049393419ae8d3c0288f6fc14872abd74cd178de178a08c650ea",
     "tests/test_weekly_selection_recovery.py": "689dfc24101141641bd4bf8604f89693e3a359338c1120e57ced4566da5a2df6"
   },
   "rows": [
@@ -1917,12 +1918,38 @@
         "comment_id": 7661225101,
         "comment_url": "https://github.com/ChandraLKaikala/Careflow360/issues/112#issuecomment-7661225101"
       },
-      "classification": "BLOCKED",
-      "assessment": "Current entry-point inventory covers notebook agent/retrieval, AGENT_CHAT and Flask2000-character/16KiB request limits. Only authored evaluation questions are persisted by05; the latest-results notebook bounds its read to1000. The existing growth script does not inventory retail_genai.agent_interactions/evaluation_results, so no complete native retention review is claimed.",
+      "classification": "BLOCKED — ACCESS",
+      "assessment": "Entry-point bounds and authored-question-only logging remain. The existing read-only growth review now supports --include-genai for both agent_interactions.created_at and evaluation_results.evaluated_at, while preserving its ten-table core default. Aggregate-only generated SQL and completeness fixtures pass. Current rows do not enumerate retained Delta versions; actual native ages, pinned consumers and an approved policy remain unavailable.",
       "evidence_group": "agent",
       "related_actual_findings": [],
-      "blocker": "Actual retained GenAI table ages/volumes, dependent historical consumers and an approved retention policy are unavailable.",
-      "next_action": "After authorized access returns, include both GenAI history tables in a read-only age/consumer inventory and approve any retention policy separately; do not delete records or lower retention from this report."
+      "blocker": "Current native table volumes/ages, physical Delta history, retained readers and applicable approved retention policy are unavailable. Administrative connection restriction prevents complete live inspection.",
+      "next_action": "After approved read access is restored, run the opt-in aggregate inventory on the existing warehouse only within applicable workload authorization; capture physical table/version and consumer evidence and review the non-destructive proposal. Keep all history until separate explicit retention/maintenance approval.",
+      "implementation_evidence": [
+        {
+          "path": "scripts/review_table_growth.py",
+          "lines": [
+            23,
+            107
+          ]
+        },
+        {
+          "path": "docs/TABLE_GROWTH_REVIEW.md",
+          "lines": [
+            15,
+            29
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_table_growth_review.py",
+          "lines": [
+            62,
+            109
+          ]
+        }
+      ],
+      "completion_test_evidence": "completion-genai-growth-after.xml: 16 distinct tests passed, including four growth cases and twelve existing retention/transport cases; zero failures/skips. Two new capability cases fail against pre-extension source (TypeError: missing opt-in), not two new confirmed defects."
     },
     {
       "namespace": "historical_annex",
@@ -2204,12 +2231,38 @@
         "comment_id": 7661225101,
         "comment_url": "https://github.com/ChandraLKaikala/Careflow360/issues/112#issuecomment-7661225101"
       },
-      "classification": "BLOCKED",
-      "assessment": "Current entry-point inventory covers notebook agent/retrieval, AGENT_CHAT and Flask2000-character/16KiB request limits. Only authored evaluation questions are persisted by05; the latest-results notebook bounds its read to1000. The existing growth script does not inventory retail_genai.agent_interactions/evaluation_results, so no complete native retention review is claimed.",
+      "classification": "BLOCKED — ACCESS",
+      "assessment": "Entry-point bounds and authored-question-only logging remain. The existing read-only growth review now supports --include-genai for both agent_interactions.created_at and evaluation_results.evaluated_at, while preserving its ten-table core default. Aggregate-only generated SQL and completeness fixtures pass. Current rows do not enumerate retained Delta versions; actual native ages, pinned consumers and an approved policy remain unavailable.",
       "evidence_group": "agent",
       "related_actual_findings": [],
-      "blocker": "Actual retained GenAI table ages/volumes, dependent historical consumers and an approved retention policy are unavailable.",
-      "next_action": "After authorized access returns, include both GenAI history tables in a read-only age/consumer inventory and approve any retention policy separately; do not delete records or lower retention from this report."
+      "blocker": "Current native table volumes/ages, physical Delta history, retained readers and applicable approved retention policy are unavailable. Administrative connection restriction prevents complete live inspection.",
+      "next_action": "After approved read access is restored, run the opt-in aggregate inventory on the existing warehouse only within applicable workload authorization; capture physical table/version and consumer evidence and review the non-destructive proposal. Keep all history until separate explicit retention/maintenance approval.",
+      "implementation_evidence": [
+        {
+          "path": "scripts/review_table_growth.py",
+          "lines": [
+            23,
+            107
+          ]
+        },
+        {
+          "path": "docs/TABLE_GROWTH_REVIEW.md",
+          "lines": [
+            15,
+            29
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_table_growth_review.py",
+          "lines": [
+            62,
+            109
+          ]
+        }
+      ],
+      "completion_test_evidence": "completion-genai-growth-after.xml: 16 distinct tests passed, including four growth cases and twelve existing retention/transport cases; zero failures/skips. Two new capability cases fail against pre-extension source (TypeError: missing opt-in), not two new confirmed defects."
     },
     {
       "namespace": "historical_annex",
@@ -3980,5 +4033,28 @@
       "blocker": null,
       "next_action": "No source correction required for this repository-setting criterion."
     }
-  ]
+  ],
+  "completion_delta": {
+    "base_main_commit": "757b866e65df9e64299f9f97f65af82d45228bba",
+    "scope": "RET-045 and RET-060 source preparation only; original historical/native evidence scopes retained.",
+    "receipt": "issue-reconciliation-validation.json#completion_scope",
+    "source_files": [
+      {
+        "path": "scripts/review_table_growth.py",
+        "sha256": "df02452d6dc2baea34219b763117c87f2bc0b09b20278aba4c34ff34d6cf68eb",
+        "lines": 107
+      },
+      {
+        "path": "tests/test_table_growth_review.py",
+        "sha256": "ad45c68f4b07049393419ae8d3c0288f6fc14872abd74cd178de178a08c650ea",
+        "lines": 109
+      },
+      {
+        "path": "docs/TABLE_GROWTH_REVIEW.md",
+        "sha256": "7d6496cf36316eacacdf63da7f685b378d385fa3d346a786a2da3466a3c0a59e",
+        "lines": 29
+      }
+    ],
+    "full_history_native_evidence": "BLOCKED — ACCESS; no native inventory or migration dry-run executed."
+  }
 }
