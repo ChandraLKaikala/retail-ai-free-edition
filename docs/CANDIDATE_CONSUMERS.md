@@ -1,5 +1,7 @@
 # Candidate financial readers
 
+Candidate App monetary means use the shared exact-cent quotient/remainder contract in `retail_monetary_contract.py`; they do not round a six-decimal AVG result a second time. Revenue/AOV retain the published batch refund basis, while streaming keeps its distinct pre-refund basis. See [precision and historical refresh](MONETARY_MIGRATION.md#precision-rounding-and-rejected-inputs) for the reproduced boundary and migration requirements.
+
 The isolated release lifecycle now has executable reader adapters. They solve
 the remaining reader-routing gap for RET-MONEY-001 and RET-STREAM-002 without
 changing the current App, dashboard, Genie space, physical financial tables or

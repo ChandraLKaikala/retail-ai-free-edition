@@ -1,0 +1,149 @@
+"""Generated local Spark timezone boundaries; no Databricks or Delta writes."""
+import ast
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+import pytest
+from pyspark.sql import SparkSession, functions as F
+
+NOTEBOOKS = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
+sys.path.insert(0, str(NOTEBOOKS))
+from retail_stream_reconciliation import compare_candidate_histories
+
+
+NOW = datetime(2026, 12, 14, 0, 1, tzinfo=timezone.utc)
+
+
+class FrozenDatetime:
+    @staticmethod
+    def now(tz=None):
+        assert tz is not None, "The production clock must request an explicit timezone"
+        return NOW.astimezone(tz)
+
+
+@contextmanager
+def driver_timezone(name):
+    before = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = before
+        time.tzset()
+
+
+def production_assignments(filename, names, *, function=None, scope=None):
+    """Execute actual clock/lag expressions without notebook writes or widgets."""
+    tree = ast.parse((NOTEBOOKS / filename).read_text())
+    nodes = tree.body
+    if function:
+        selected = next(node for node in nodes if isinstance(node, ast.FunctionDef) and node.name == function)
+        nodes = list(ast.walk(selected))
+    selected = sorted((node for node in nodes if isinstance(node, ast.Assign)
+                       and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                       and node.targets[0].id in names), key=lambda node: node.lineno)
+    assert {node.targets[0].id for node in selected} == set(names)
+    namespace = {"datetime": FrozenDatetime, "timezone": timezone, **(scope or {})}
+    exec(compile(ast.Module(body=selected, type_ignores=[]), str(NOTEBOOKS / filename), "exec"), namespace)
+    return namespace
+
+
+def production_function(filename, name, namespace):
+    node = next(node for node in ast.parse((NOTEBOOKS / filename).read_text()).body
+                if isinstance(node, ast.FunctionDef) and node.name == name)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(NOTEBOOKS / filename), "exec"), namespace)
+    return namespace[name]
+
+
+@pytest.fixture(scope="module")
+def spark(tmp_path_factory):
+    session = (SparkSession.builder.master("local[1]").appName("retail-utc-boundaries")
+               .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "1")
+               .config("spark.sql.session.timeZone", "UTC")
+               .config("spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("utc-warehouse")))
+               .getOrCreate())
+    yield session
+    session.stop()
+
+
+@pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+def test_production_utc_clocks_survive_dataframe_literal_and_parameter_boundaries(spark, driver_zone):
+    with driver_timezone(driver_zone):
+        bronze = production_assignments("01_bronze_ingestion.py", {"_bronze_start", "NOW"})
+        quality = production_assignments("03_data_quality_checks.py", {"NOW"})
+        stream = production_assignments("06_realtime_streaming.py", {"_stream_start"})
+        clocks = [bronze["NOW"], quality["NOW"], stream["_stream_start"]]
+        expected = int(NOW.timestamp())
+        assert bronze["NOW"].date() == NOW.date()  # Still the UTC business date in every driver zone.
+        stored = spark.createDataFrame([tuple(clocks)], "bronze timestamp, quality timestamp, stream timestamp")
+        assert tuple(stored.select(*[F.unix_timestamp(name) for name in stored.columns]).first()) == (expected,) * 3
+        literal = spark.range(1).select(*[F.unix_timestamp(F.lit(value)) for value in clocks]).first()
+        assert tuple(literal) == (expected,) * 3
+        bound = spark.sql("SELECT unix_timestamp(:bronze), unix_timestamp(:quality), unix_timestamp(:stream)",
+                          args=dict(zip(("bronze", "quality", "stream"), clocks))).first()
+        assert tuple(bound) == (expected,) * 3
+        # Notebook02 uses an explicit SQL string literal under the UTC session,
+        # which is already correct and does not require a source change.
+        silver = production_assignments("02_silver_gold_pipeline.py", {"_silver_start"})["_silver_start"]
+        assert spark.sql(f"SELECT unix_timestamp(TIMESTAMP('{silver}'))").first()[0] == expected
+
+
+class ReadOnlyMergeProjection:
+    """Execute only the actual helper's USING SELECT and its real SQL arguments."""
+    def __init__(self, spark):
+        self.spark = spark
+        self.frame = None
+
+    def sql(self, query, *, args):
+        assert query.lstrip().startswith("MERGE INTO")
+        match = re.search(r"USING\s*\((.*?)\)\s*(?:AS\s+)?(?:source|s)\b", query, re.S)
+        assert match is not None
+        self.frame = self.spark.sql(match.group(1), args=args)
+        return self.frame
+
+
+@pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+def test_actual_stream_metrics_and_summary_preserve_instants_and_collected_event_lag(spark, driver_zone):
+    with driver_timezone(driver_zone):
+        # Execute the actual stats aggregate on an engine-created event. A
+        # naive Python event fixture could shift together with the bad clock.
+        classified = spark.sql("""SELECT 'e1' event_id, TIMESTAMP('2026-12-14 00:00:00') event_time,
+            CAST(NULL AS STRING) _rejection_reason, CAST(NULL AS STRING) _corrupt_record,
+            'generated.json' _landing_file""")
+        values = production_assignments("06_realtime_streaming.py", {"started_at", "finished_at", "lag", "counters", "stats"},
+                                        function="process_microbatch", scope={"classified": classified, "F": F})
+        assert values["lag"] == 60.0
+        projection = ReadOnlyMergeProjection(spark)
+        namespace = {"CAT": "generated", "RUN_ID": "generated-run", "STREAM_NAME": "generated-stream",
+                     "CHECKPOINT_ID": "generated-checkpoint", "time": time}
+        write_metrics = production_function("06_realtime_streaming.py", "write_metrics", namespace)
+        write_metrics(projection, 0, values["counters"], values["started_at"], time.perf_counter(),
+                      values["lag"], "SUCCEEDED", "")
+        metrics = projection.frame.select(F.unix_timestamp("batch_started_at"), "event_lag_seconds").first()
+        assert tuple(metrics) == (int(NOW.timestamp()), 60.0)
+        summary_scope = {**namespace, "spark": projection, "datetime": FrozenDatetime, "timezone": timezone,
+                         "_stream_start": values["started_at"], "PROJECT_VERSION": "fixture"}
+        write_summary = production_function("06_realtime_streaming.py", "write_stream_summary", summary_scope)
+        write_summary("SUCCEEDED", 0)
+        summary = projection.frame.select(F.unix_timestamp("start_time"), F.unix_timestamp("end_time")).first()
+        assert tuple(summary) == (int(NOW.timestamp()),) * 2
+
+
+def test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driver(spark):
+    with driver_timezone("Asia/Kolkata"):
+        history = spark.sql("""SELECT 'e1' event_id, 'o1' order_id, 'c1' customer_id, 's1' store_id,
+            TIMESTAMP('2026-12-14 00:00:10') event_time, 'web' channel, '30' order_total,
+            '3' discount_amount, '2.16' tax_amount, 'Completed' status, 'synthetic-fixture' source""")
+        start = NOW - timedelta(minutes=1)
+        _, evidence = compare_candidate_histories(history, history, start, NOW, NOW + timedelta(hours=1))
+        assert evidence["comparisons"]["window"]["source_orders"] == 1
+        assert evidence["comparisons"]["window"]["metric_rows"] == 1

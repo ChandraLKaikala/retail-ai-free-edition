@@ -343,6 +343,10 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
         self.target["schedule"] = {
             "pause_status": "UNPAUSED", "quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC",
         }
+        self.target["environments"] = [{"environment_key": "training", "spec": {
+            "environment_version": "2",
+            "dependencies": ["mlflow-skinny==2.22.4", "databricks-sdk==0.174.0"],
+        }}]
         self.live = copy.deepcopy(self.target)
         self.live["tasks"][0]["notebook_task"]["source"] = "WORKSPACE"
         self.live["tasks"][1]["pipeline_task"]["pipeline_id"] = "pinned-pipeline"
@@ -352,6 +356,67 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
         })
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_environment_drift_is_rejected_in_saved_and_live_payloads(self):
+        for entrypoint in ("live", "update", "skip"):
+            original = self.target if entrypoint == "update" else self.live
+            for mutation in (
+                lambda job: job["environments"][0]["spec"].update(environment_version="5"),
+                lambda job: job["environments"][0]["spec"].update(dependencies=["mlflow-skinny==3.18.1"]),
+                lambda job: job["environments"][0]["spec"].update(base_environment="/Workspace/unreviewed/env.yaml"),
+                lambda job: job["environments"][0]["spec"].update(java_dependencies=["/Volumes/unreviewed/test.jar"]),
+                lambda job: job.update(environments=[]),
+                lambda job: job.update(environments=None),
+                lambda job: job["environments"].append(copy.deepcopy(job["environments"][0])),
+                lambda job: job["environments"][0].update(environment_key="other"),
+                lambda job: job["environments"][0].update(spec=None),
+                lambda job: job["environments"][0]["spec"].update(dependencies="mlflow-skinny==2.22.4"),
+                lambda job: job["environments"][0]["spec"].update(dependencies=[None]),
+                lambda job: job["environments"][0]["spec"].update(dependencies=["same==1", "same==1"]),
+                lambda job: job["environments"][0]["spec"].update(environment_version=2),
+                lambda job: job["environments"][0]["spec"].update(client="5"),
+            ):
+                observed = copy.deepcopy(original)
+                mutation(observed)
+                with self.subTest(entrypoint=entrypoint, observed=observed["environments"]):
+                    with self.assertRaisesRegex(SystemExit, "serverless environment"):
+                        if entrypoint == "live":
+                            check_job_entrypoints(observed, self.target, "jobs.example")
+                        else:
+                            entry = {"action": entrypoint, "new_state": {"value": observed},
+                                     "remote_state": observed}
+                            check_saved_job_entrypoints(
+                                {"plan": {"resources.jobs.example": entry}},
+                                {"resources": {"jobs": {"example": self.target}}},
+                            )
+
+    def test_environment_defaults_order_and_legacy_client_alias_are_equivalent(self):
+        self.target["environments"].append({
+            "environment_key": "other",
+            "spec": {"environment_version": "2"},
+        })
+        observed = copy.deepcopy(self.target)
+        observed["environments"].reverse()
+        observed["environments"][0]["spec"]["dependencies"] = []
+        observed["environments"][0]["spec"]["java_dependencies"] = []
+        training = observed["environments"][1]["spec"]
+        training["dependencies"].reverse()
+        training["client"] = training.pop("environment_version")
+        check_job_entrypoints(observed, self.target, "jobs.example", saved_plan=True)
+        training["environment_version"] = training["client"]
+        check_job_entrypoints(observed, self.target, "jobs.example", saved_plan=True)
+
+    def test_job_without_explicit_environments_preserves_notebook_environment(self):
+        target = copy.deepcopy(self.target)
+        target.pop("environments")
+        target["tasks"][0].pop("environment_key")
+        observed = copy.deepcopy(target)
+        observed["environments"] = []
+        check_job_entrypoints(observed, target, "jobs.example", saved_plan=True)
+        target["tasks"][0]["environment_key"] = "undeclared"
+        observed["tasks"][0]["environment_key"] = "undeclared"
+        with self.assertRaisesRegex(SystemExit, "serverless environment"):
+            check_job_entrypoints(observed, target, "jobs.example", saved_plan=True)
 
     def test_live_accepts_api_defaults_and_resolved_pipeline(self):
         check_job_entrypoints(self.live, self.target, "jobs.example")

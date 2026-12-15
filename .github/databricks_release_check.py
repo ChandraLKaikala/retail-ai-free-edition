@@ -237,6 +237,56 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Provider authorization must default to false: {resource}")
 
 
+def check_job_environments(observed, expected, resource, *, saved_plan=False):
+    """Compare the actual environment specification, not just its task reference."""
+    label = "Saved plan" if saved_plan else "Live job"
+
+    def mismatch():
+        sys.exit(f"{label} task entry point differs (serverless environment) from the bundle target: {resource}")
+
+    def index(job):
+        declarations = job.get("environments", [])
+        if not isinstance(declarations, list):
+            mismatch()
+        indexed = {}
+        for declaration in declarations:
+            if not isinstance(declaration, dict):
+                mismatch()
+            key = declaration.get("environment_key")
+            spec = declaration.get("spec")
+            if (not isinstance(key, str) or not key.strip() or key in indexed
+                    or not isinstance(spec, dict)):
+                mismatch()
+            normalized = dict(spec)
+            for field in ("dependencies", "java_dependencies"):
+                values = normalized.get(field, [])
+                if (not isinstance(values, list)
+                        or any(not isinstance(value, str) or not value.strip() for value in values)
+                        or len(values) != len(set(values))):
+                    mismatch()
+                # The supported pinned pip requirements are order-independent.
+                # Java classpath order is retained.
+                normalized[field] = sorted(values) if field == "dependencies" else list(values)
+            client = normalized.pop("client", None)
+            if client is not None:
+                if (not isinstance(client, str) or not client
+                        or normalized.get("environment_version", client) != client):
+                    mismatch()
+                normalized["environment_version"] = client
+            for field in ("environment_version", "base_environment"):
+                if field in normalized and (not isinstance(normalized[field], str) or not normalized[field]):
+                    mismatch()
+            indexed[key] = normalized
+        for task in job.get("tasks", []):
+            key = task.get("environment_key")
+            if key is not None and (not isinstance(key, str) or key not in indexed):
+                mismatch()
+        return indexed
+
+    if index(observed) != index(expected):
+        mismatch()
+
+
 def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
     """The same task keys can point to different executable targets."""
     label = "Saved plan" if saved_plan else "Live job"
@@ -270,6 +320,7 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
     if target_tasks.keys() != actual_tasks.keys():
         mismatch()
+    check_job_environments(observed, expected, resource, saved_plan=saved_plan)
     for key, target in target_tasks.items():
         actual = actual_tasks[key]
         kinds = {name for name in target if name.endswith("_task") and target[name] is not None}

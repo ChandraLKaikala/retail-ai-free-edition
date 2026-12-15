@@ -1,6 +1,8 @@
 """Generated local Spark execution of optional Decimal candidates, never native proof."""
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
+import random
 from pathlib import Path
 import sys
 import pytest
@@ -8,7 +10,7 @@ from pyspark.sql import SparkSession, functions as F
 
 NOTEBOOKS = Path(__file__).resolve().parents[1] / 'RetailAI_EndToEnd_Lakehouse'
 sys.path.insert(0, str(NOTEBOOKS))
-from retail_monetary_contract import money_sql, money_is_valid_sql, rate_is_valid_sql, round_money_sql
+from retail_monetary_contract import money_sql, money_is_valid_sql, rate_is_valid_sql, round_money_sql, money_ratio_sql
 from retail_money_migration import build_candidate, candidate_queries, compare_candidate, profile_and_project, OUTPUT_MONEY
 
 @pytest.fixture(scope='module')
@@ -70,6 +72,104 @@ def test_sql_conversion_rounding_overflow_and_invalids(spark):
     aggregate = large.selectExpr(round_money_sql('SUM(value)', True) + ' AS total')
     assert aggregate.schema['total'].dataType.simpleString() == 'decimal(22,2)'
     assert aggregate.first().total == Decimal('39999999999.96')
+
+
+@pytest.mark.parametrize('mart', ['daily_sales_summary', 'customer_kpis', 'store_performance'])
+def test_candidate_aov_rounds_the_exact_cent_ratio_once(spark, mart):
+    # The exact mean is 1.004999749987..., immediately below the half-cent.
+    # AVG(DECIMAL(12,2)) returns scale 6 and rounds it to 1.005000 first.
+    orders = spark.range(19999).selectExpr(
+        'CAST(id AS STRING) order_id', "'c' customer_id", "'s' store_id",
+        "DATE '2026-12-14' order_date", "'web' channel", "'Completed' order_status",
+        "CAST(CASE WHEN id < 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) net_revenue",
+        'CAST(0 AS DECIMAL(12,2)) discount_amount')
+    views = {'fact_orders': 'money_aov_orders', 'bronze_customers': 'money_aov_customers',
+             'bronze_stores': 'money_aov_stores'}
+    orders.createTempView(views['fact_orders'])
+    spark.createDataFrame([('c', 'First', 'Last', 'Regular', 'US', 'Active', '2026-01-01', 0)],
+        'customer_id string, first_name string, last_name string, customer_segment string, '
+        'country string, status string, registration_date string, loyalty_points long').createTempView(views['bronze_customers'])
+    spark.createDataFrame([('s', 'Store', 'Chicago', 'IL', 'Online')],
+        'store_id string, name string, city string, state string, store_type string').createTempView(views['bronze_stores'])
+    class Views(dict):
+        def __missing__(self, key): return 'unused_' + key
+    try:
+        result = spark.sql(candidate_queries(Views(views), date(2026, 12, 14))[mart]).first()
+        assert result.total_orders == 19999
+        assert result.total_revenue == Decimal('20098.99')
+        assert result.avg_order_value == Decimal('1.00')
+    finally:
+        for view in views.values(): spark.catalog.dropTempView(view)
+
+
+def test_candidate_app_customer_average_uses_the_exact_cent_ratio(spark, monkeypatch):
+    import retail_candidate_consumers as consumers
+    import retail_candidate_materialization as materialization
+    import test_candidate_consumers as reader_fixtures
+    import test_candidate_release as storage
+    # Generated publication metadata selects the shipped query; only its
+    # immutable Delta relation is mapped to an equivalent local fixture view.
+    with monkeypatch.context() as context:
+        context.setattr(materialization, 'frame_content_evidence', storage.content)
+        _, resolution = reader_fixtures.resolution('money')
+    query = consumers.money_queries(resolution)['metrics']['customers']
+    relation = consumers.relation_sql(resolution['bindings']['customer_kpis'])
+    assert query.count(relation) == 1
+    frame = spark.range(19999).selectExpr(
+        "CAST(CASE WHEN id < 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(22,2)) total_revenue",
+        'CAST(1 AS BIGINT) total_orders')
+    frame.createTempView('money_app_average_customers')
+    try:
+        result = spark.sql(query.replace(relation, 'money_app_average_customers')).first()
+        assert result.customer_count == result.total_orders == 19999
+        assert result.avg_revenue == Decimal('1.00')
+        assert result.avg_aov == Decimal('1.00')
+    finally:
+        spark.catalog.dropTempView('money_app_average_customers')
+
+
+@pytest.mark.parametrize('ansi,precision_loss', [('true', 'true'), ('true', 'false'), ('false', 'true'), ('false', 'false')])
+def test_exact_money_ratio_matches_rational_oracle_at_boundaries(spark, ansi, precision_loss):
+    maximum_count = 2**63 - 1
+    maximum_divisor = 10**20 - 1
+    maximum_cents = 10**22 - 1
+    # Use exact rational arithmetic as the independent oracle, including counts
+    # too large to materialize as rows and cent totals beyond BIGINT capacity.
+    def currency(cents):
+        return f'{cents // 100}.{cents % 100:02d}'
+    def expected(total, count):
+        exact = Fraction(total) / Fraction(count) * 100 + Fraction(1, 2)
+        cents = exact.numerator // exact.denominator
+        return Decimal(currency(cents))
+    pairs = [('20098.99', '19999'), ('20099.00', '19999'), ('2.01', '2'),
+             ('0.01', '3'), ('0.02', '3'), ('0.00', str(maximum_count)),
+             (currency(maximum_cents), '1'), (currency(maximum_cents), '2'),
+             (currency(maximum_cents), str(maximum_count)),
+             (currency(maximum_cents), str(maximum_divisor)), ('0.00', str(maximum_divisor))]
+    for count in (maximum_count, maximum_count - 1, maximum_divisor, maximum_divisor - 1):
+        for remainder in (count // 2 - 1, count // 2, count // 2 + 1):
+            pairs.append((currency(10 * count + remainder), str(count)))
+    generator = random.Random(261214)
+    pairs.extend((currency(generator.randrange(maximum_cents + 1)), str(generator.randrange(1, maximum_count + 1)))
+                 for _ in range(100))
+    invalid = [(None, '1'), ('1.00', None), ('1.00', '0'), ('1.00', '-1'),
+               ('-1.00', '2'), ('0.001', '1'), ('1.00', '1.5'),
+               ('100000000000000000000.00', '1'), ('1.00', '100000000000000000000')]
+    observations = [(str(index), total, count) for index, (total, count) in enumerate(pairs + invalid)]
+    previous = {key: spark.conf.get(key) for key in ('spark.sql.ansi.enabled', 'spark.sql.decimalOperations.allowPrecisionLoss')}
+    try:
+        spark.conf.set('spark.sql.ansi.enabled', ansi)
+        spark.conf.set('spark.sql.decimalOperations.allowPrecisionLoss', precision_loss)
+        inputs = spark.createDataFrame(observations, 'id string, raw_total string, raw_count string').selectExpr(
+            'id', 'CAST(raw_total AS DECIMAL(38,3)) total', 'CAST(raw_count AS DECIMAL(22,1)) denominator')
+        actual = inputs.select('id', F.expr(money_ratio_sql('total', 'denominator')).alias('average'))
+        assert actual.schema['average'].dataType.simpleString() == 'decimal(22,2)'
+        values = {int(row.id): row.average for row in actual.collect()}
+        for index, (total, count) in enumerate(pairs):
+            assert values[index] == expected(total, count), (total, count, values[index])
+        assert all(values[index] is None for index in range(len(pairs), len(observations)))
+    finally:
+        for key, value in previous.items(): spark.conf.set(key, value)
 
 
 def test_candidate_all_outputs_use_decimal_and_refund_cancellation_contract(spark):

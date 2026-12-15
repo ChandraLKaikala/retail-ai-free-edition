@@ -46,7 +46,7 @@ from retail_quality_policy import (
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
-NOW = datetime.now(timezone.utc).replace(tzinfo=None)
+NOW = datetime.now(timezone.utc)
 publication = f"{CAT}.retail_monitoring.curation_publication"
 manifest = f"{CAT}.retail_monitoring.ingestion_manifest"
 pending = quality_candidate(spark, publication)
@@ -220,7 +220,7 @@ except Exception as exc:
             print(f"Could not record quality gate status ({type(status_error).__name__}).")
     raise
 finally:
-    _dq_end = datetime.now(timezone.utc).replace(tzinfo=None)
+    _dq_end = datetime.now(timezone.utc)
     _dq_duration = round((_dq_end - NOW).total_seconds(), 2)
     run_df = spark.createDataFrame([(RUN_ID,'03_data_quality_checks','quality',engine_status,int(len(results)),NOW,_dq_end,_dq_duration,PROJECT_VERSION,'free-edition',error_message)],
         ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])

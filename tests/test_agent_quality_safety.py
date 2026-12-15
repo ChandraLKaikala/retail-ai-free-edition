@@ -46,10 +46,12 @@ def test_missing_metric_is_not_a_zero():
     scope = load_tools(spark)
     tool = scope["MetricTool"]()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    row = dict(val=0, total_rules=1, evaluated_at=now, evaluation_run_id="run-A", quality_gate_status="FAILED")
+    row = dict(val=0, total_rules=1, evaluated_at=now, evidence_fresh=True,
+               evaluation_run_id="run-A", quality_gate_status="FAILED")
     result = spark.sql.return_value.limit.return_value
     for readings in ([], [row, row], [dict(row, val=None)], [dict(row, val=float("nan"))],
-                     [dict(row, val=float("inf"))], [dict(row, val=-1)], [dict(row, val=101)]):
+                     [dict(row, val=float("inf"))], [dict(row, val=-1)], [dict(row, val=101)],
+                     [dict(row, evidence_fresh=False)], [dict(row, evidence_fresh=None)]):
         result.collect.return_value = readings
         assert tool.get("quality_score")["status"] == "UNAVAILABLE"
     result.collect.return_value = [row]
@@ -88,7 +90,7 @@ def test_publication_failure_leaves_no_passing_gate_or_raw_error():
         scope = dict(spark=spark, publish_quality_candidate=publish, CAT="workspace",
                      empty_datasets=[], critical_failures=[], error_failures=[], errored=0,
                      pending=object(), publication="publication", manifest="manifest",
-                     datetime=datetime, timezone=timezone, NOW=datetime.now(timezone.utc).replace(tzinfo=None),
+                     datetime=datetime, timezone=timezone, NOW=datetime.now(timezone.utc),
                      RUN_ID="test-run", results=[object()], rules=[object()], passed=1, failed=0, PROJECT_VERSION="test")
         if publication_error:
             with pytest.raises(RuntimeError) as exc_info:

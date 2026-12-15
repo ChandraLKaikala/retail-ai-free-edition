@@ -9,7 +9,7 @@ import pytest
 from pyspark.sql import SparkSession, functions as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"))
-from retail_realtime_sales import candidate_frames, incremental_candidate_frames
+from retail_realtime_sales import candidate_frames, candidate_minute_metrics, incremental_candidate_frames
 from retail_stream_reconciliation import compare_candidate_histories, closed_window, source_pin
 from retail_candidate_materialization import frame_content_evidence
 
@@ -39,6 +39,24 @@ def event(**changes):
 
 def frame(spark, *rows):
     return spark.createDataFrame(list(rows), SCHEMA)
+
+
+def test_stream_candidate_average_matches_exact_recognized_order_mean(spark):
+    # The same ratio definition is used by both raw-history adapters through
+    # candidate_minute_metrics. Existing tests separately prove latest-state
+    # selection, cancellation, duplicate handling and retained-history parity.
+    state = spark.range(19999).selectExpr(
+        "TIMESTAMP '2026-12-14 12:00:10' event_time", "'web' channel", "'c' customer_id",
+        "'Completed' status", 'TRUE recognized_order',
+        "CAST(CASE WHEN id < 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) pre_refund_revenue",
+        "CAST(CASE WHEN id < 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) recognized_gross_sales",
+        'CAST(0 AS DECIMAL(12,2)) recognized_discounts', 'CAST(0 AS DECIMAL(12,2)) recognized_taxes')
+    output = candidate_minute_metrics(state)
+    row = output.first()
+    assert row.recognized_order_count == 19999
+    assert row.pre_refund_revenue == Decimal('20098.99')
+    assert row.avg_pre_refund_order_value == Decimal('1.00')
+    assert output.schema['avg_pre_refund_order_value'].dataType.simpleString() == 'decimal(22,2)'
 
 
 def test_cancellation_removes_money_and_recognized_customers(spark):

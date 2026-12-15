@@ -1,0 +1,261 @@
+"""Execute the shipped agent metric SQL over generated local Spark inputs."""
+
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import ast
+import math
+import os
+import time
+from types import SimpleNamespace
+
+import pytest
+from pyspark.sql import Row, SparkSession
+
+from test_retail_agent_evidence import CONTRACT, NOTEBOOKS, PUBLICATION, RUN, SCORE_VERSION, SOURCE, load, passing_rows
+
+
+@pytest.fixture(scope="module")
+def spark(tmp_path_factory):
+    session = (SparkSession.builder.master("local[1]").appName("retail-agent-metric-sql")
+               .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "1")
+               .config("spark.sql.session.timeZone", "UTC")
+               .config("spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("agent-metric-sql")))
+               .getOrCreate())
+    yield session
+    session.stop()
+
+
+def metric_tool(spark, at=None):
+    def execute(statement):
+        # Substitute only the fixture relation; all projection, grouping,
+        # interval and evidence validation comes from the real notebook class.
+        statement = statement.replace("workspace.retail_gold.daily_sales_summary", "agent_sales_fixture")
+        statement = statement.replace("workspace.retail_gold.data_quality_kpi", "agent_quality_fixture")
+        if at is not None:
+            # Freeze only Spark's query clock to make inclusive freshness
+            # boundaries deterministic while executing its real predicates.
+            stamp = at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(sep=" ", timespec="microseconds")
+            statement = statement.replace("current_timestamp()", f"TIMESTAMP '{stamp}'")
+        return spark.sql(statement)
+    scope = load("05_genai_agent.py", {"MetricTool", "grouped_sales_statements"},
+                 CAT="workspace", spark=SimpleNamespace(sql=execute))
+    return scope["MetricTool"]()
+
+
+@pytest.mark.parametrize("metric", ["revenue_by_channel", "daily_sales_trend"])
+def test_actual_grouped_sales_sql_matches_closed_calendar_fixture(spark, metric):
+    today = spark.sql("SELECT current_date() AS today").first().today
+    oldest = today - timedelta(days=29)
+    data = [(today, "web", Decimal("1.10")), (today, "web", Decimal("2.20")),
+            (today, "store", Decimal("4.44")), (oldest, "web", Decimal("-1.00")),
+            (today - timedelta(days=30), "web", Decimal("999.00")),
+            (today + timedelta(days=1), "web", Decimal("999.00"))]
+    spark.createDataFrame(data, "order_date date, channel string, total_revenue decimal(22,2)").createTempView("agent_sales_fixture")
+    try:
+        result = metric_tool(spark).get(metric)
+        expected = ({"store": Decimal("4.44"), "web": Decimal("2.30")} if metric == "revenue_by_channel"
+                    else {oldest.isoformat(): Decimal("-1.00"), today.isoformat(): Decimal("7.74")})
+        assert result == {"status": "OK", "value": expected}
+    finally:
+        spark.catalog.dropTempView("agent_sales_fixture")
+
+
+@pytest.mark.parametrize("change", [None, "empty", "duplicate", "mixed_generation", "invalid_flag", "stale", "future"])
+def test_actual_predicted_rate_sql_requires_one_fresh_complete_cohort(spark, change):
+    now = datetime.now(timezone.utc)
+    rows = [("c1", 1, "run", now), ("c2", 0, "run", now), ("c3", 0, "run", now)]
+    if change == "empty":
+        rows = []
+    elif change == "duplicate":
+        rows.append(rows[0])
+    elif change == "mixed_generation":
+        rows[0] = ("c1", 1, "other", now)
+    elif change == "invalid_flag":
+        rows[0] = ("c1", None, "run", now)
+    elif change in {"stale", "future"}:
+        offset = timedelta(hours=-49 if change == "stale" else 1)
+        rows[0] = ("c1", 1, "run", now + offset)
+    spark.createDataFrame(rows, "customer_id string, churn_predicted int, scoring_run_id string, scored_at timestamp").createTempView("pinned_churn_predictions")
+    try:
+        result = metric_tool(spark).get("predicted_churn_rate")
+        if change is None:
+            assert result == {"status": "OK", "metric": "predicted_churn_rate", "value": 33.33}
+        else:
+            assert result["status"] == "UNAVAILABLE"
+            assert "value" not in result
+    finally:
+        spark.catalog.dropTempView("pinned_churn_predictions")
+
+
+@pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+def test_actual_metric_freshness_boundaries_are_driver_timezone_independent(spark, driver_timezone):
+    previous_timezone = os.environ.get("TZ")
+    os.environ["TZ"] = driver_timezone
+    time.tzset()
+    at = datetime.now(timezone.utc)
+    timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                  (at - timedelta(hours=48, microseconds=1), False),
+                  (at, True), (at + timedelta(microseconds=1), False)]
+    tool = metric_tool(spark, at)
+    try:
+        for stamp, expected_fresh in timestamps:
+            scores = spark.createDataFrame([("c", 1, 1, "run", stamp)],
+                "customer_id string, churn_predicted int, is_anomaly int, scoring_run_id string, scored_at timestamp")
+            scores.createOrReplaceTempView("pinned_churn_predictions")
+            scores.createOrReplaceTempView("pinned_anomaly_scores")
+            spark.createDataFrame([(95.0, 40, stamp, "quality-run", "PASSED")],
+                "overall_pass_rate_pct double, total_rules long, evaluated_at timestamp, "
+                "evaluation_run_id string, quality_gate_status string").createOrReplaceTempView("agent_quality_fixture")
+            for metric in ("high_churn_risk", "predicted_churn_rate", "anomaly_count", "quality_score"):
+                result = tool.get(metric)
+                assert result["status"] == ("OK" if expected_fresh else "UNAVAILABLE"), (
+                    driver_timezone, metric, stamp, result)
+    finally:
+        for name in ("pinned_churn_predictions", "pinned_anomaly_scores", "agent_quality_fixture"):
+            spark.catalog.dropTempView(name)
+        if previous_timezone is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous_timezone
+        time.tzset()
+
+
+@pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+@pytest.mark.parametrize("method", ["get_alerts", "get_pipeline_status"])
+def test_actual_alert_freshness_boundaries_are_driver_timezone_independent(spark, driver_timezone, method):
+    previous_timezone = os.environ.get("TZ")
+    os.environ["TZ"] = driver_timezone
+    time.tzset()
+    at = datetime.now(timezone.utc)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at if tz is not None else at.replace(tzinfo=None)
+
+    def execute(statement):
+        stamp = at.replace(tzinfo=None).isoformat(sep=" ", timespec="microseconds")
+        return spark.sql(statement.replace("workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")
+                         .replace("current_timestamp()", f"TIMESTAMP '{stamp}'"))
+    scope = load("05_genai_agent.py", {"AlertTool"}, CAT="workspace", math=math,
+                 datetime=Clock, spark=SimpleNamespace(sql=execute))
+    tool = scope["AlertTool"]()
+    timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                  (at - timedelta(hours=48, microseconds=1), False),
+                  (at, True), (at + timedelta(hours=1), False), (None, False)]
+    try:
+        for stamp, expected_fresh in timestamps:
+            spark.createDataFrame([("customer", 0.8, "high", stamp)],
+                "entity_id string, anomaly_score double, severity string, detected_at timestamp"
+            ).createOrReplaceTempView("pinned_anomaly_events")
+            spark.createDataFrame([("run", "04_ml_training", "gold", "SUCCEEDED", stamp)],
+                "run_id string, notebook string, layer string, status string, end_time timestamp"
+            ).createOrReplaceTempView("agent_runs_fixture")
+            if expected_fresh:
+                assert len(getattr(tool, method)()) == 1, (driver_timezone, method, stamp)
+            else:
+                with pytest.raises(RuntimeError, match="evidence"):
+                    getattr(tool, method)()
+    finally:
+        for name in ("pinned_anomaly_events", "agent_runs_fixture"):
+            spark.catalog.dropTempView(name)
+        if previous_timezone is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous_timezone
+        time.tzset()
+
+
+@pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+def test_actual_optional_evaluation_collectors_preserve_utc_instants(spark, driver_timezone):
+    previous_timezone = os.environ.get("TZ")
+    os.environ["TZ"] = driver_timezone
+    time.tzset()
+    at = datetime.now(timezone.utc)
+    tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text())
+    optional = next(node for node in tree.body if isinstance(node, ast.If)
+                    and isinstance(node.test, ast.Name) and node.test.id == "validate_optional")
+    code = compile(ast.Module(body=[optional], type_ignores=[]), "optional-evaluation", "exec")
+    widgets = SimpleNamespace(text=lambda *args: None,
+        get=lambda name: {"deployed_source_revision": SOURCE, "evaluation_run_id": RUN}[name])
+    timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                  (at - timedelta(hours=48, microseconds=1), False),
+                  (at, True), (at + timedelta(hours=1), False), (None, False)]
+    try:
+        for field in ("evaluated_at", "end_time"):
+            for stamp, expected_fresh in timestamps:
+                rows = [{**row, "evaluated_at": at - timedelta(hours=1)} for row in passing_rows()]
+                if field == "evaluated_at":
+                    rows[0][field] = stamp
+                # Infer the full valid contract once; nullable timestamp changes
+                # preserve that schema so null evidence is exercised explicitly.
+                schema = spark.createDataFrame([{**row, "evaluated_at": at} for row in passing_rows()]).schema
+                evaluations = spark.createDataFrame(rows, schema)
+                spark.createDataFrame([(RUN, "05_genai_agent", "SUCCEEDED", len(rows),
+                                        stamp if field == "end_time" else at - timedelta(hours=1))],
+                    "run_id string, notebook string, status string, rows_written long, end_time timestamp"
+                ).createOrReplaceTempView("agent_runs_fixture")
+                observed = []
+                fixture = SimpleNamespace(table=lambda _: evaluations,
+                    sql=lambda query: spark.sql(query.replace(
+                        "workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")))
+                scope = {**CONTRACT, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
+                         "CAT": "workspace", "validate_optional": True, "datetime": datetime,
+                         "timezone": timezone, "timedelta": timedelta,
+                         "NOW": at.replace(tzinfo=None), "add": lambda *args: observed.append(args),
+                         "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION)}
+                exec(code, scope)
+                assert observed[0][2] == ("PASS" if expected_fresh else "FAIL"), (
+                    driver_timezone, field, stamp, observed)
+    finally:
+        spark.catalog.dropTempView("agent_runs_fixture")
+        if previous_timezone is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous_timezone
+        time.tzset()
+
+
+@pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+def test_actual_agent_and_validation_writers_preserve_utc_instants(spark, driver_timezone):
+    previous_timezone = os.environ.get("TZ")
+    os.environ["TZ"] = driver_timezone
+    time.tzset()
+    at = datetime(2026, 12, 14, 12, 34, 56, 123456, tzinfo=timezone.utc)
+    expected_micros = ((at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1))
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at if tz is not None else at.replace(tzinfo=None)
+    try:
+        scope = load("05_genai_agent.py", {"AgentOrchestrator", "persist_terminal_run", "RUN_SCHEMA", "_genai_start"},
+                     CAT="workspace", datetime=Clock, AGENTS={}, spark=spark, RUN_ID=RUN,
+                     PROJECT_VERSION="fixture", merge_evidence=lambda *args: None)
+        result = scope["AgentOrchestrator"]().handle("")
+        observed = spark.createDataFrame([(result["timestamp"],)], "stamp timestamp").selectExpr(
+            "unix_micros(stamp) AS stamp").first().stamp
+        assert observed == expected_micros, (driver_timezone, "interaction/evaluation timestamp", observed)
+        scope["persist_terminal_run"]("SUCCEEDED", "", 1)
+        terminal = spark.table("agent_terminal_run").selectExpr(
+            "unix_micros(start_time) AS start", "unix_micros(end_time) AS end").first()
+        assert terminal.start == terminal.end == expected_micros
+
+        validation = load("07_runtime_validation.py", {"NOW_UTC", "NOW", "checks", "add"},
+                          datetime=Clock, Row=Row, RUN_ID=RUN)
+        validation["add"]("fixture", "genai", "PASS", 1, 1)
+        observed = spark.createDataFrame(validation["checks"]).selectExpr(
+            "unix_micros(evaluated_at) AS stamp").first().stamp
+        assert observed == expected_micros, (driver_timezone, "validation timestamp", observed)
+        terminal_scope = load("07_runtime_validation.py", {
+            "validation_status", "validation_finished", "_val_duration", "run_df"},
+            datetime=Clock, spark=spark, counts={}, checks=validation["checks"], RUN_ID=RUN,
+            NOW=validation["NOW"], NOW_UTC=validation.get("NOW_UTC"), PROJECT_VERSION="fixture")
+        terminal = terminal_scope["run_df"].selectExpr(
+            "unix_micros(start_time) AS start", "unix_micros(end_time) AS end").first()
+        assert terminal.start == terminal.end == expected_micros
+    finally:
+        spark.catalog.dropTempView("agent_terminal_run")
+        if previous_timezone is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous_timezone
+        time.tzset()

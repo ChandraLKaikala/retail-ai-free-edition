@@ -1,0 +1,37 @@
+{
+  "reviewer": "root",
+  "independent_of_implementation_author": true,
+  "observed_at_utc": "2026-12-14T21:47:17.267542+00:00",
+  "repository": "retail-ai-free-edition",
+  "source_commit": "f8366513bbe40eee3e416af24faa16993931b14b",
+  "source_tree": "9069c5e890ab72ab55a8aae2441f027f467d331c",
+  "status": "PASS_SCOPED_SOURCE_MATH_AND_EXECUTION_EVIDENCE_REVIEW",
+  "source_sha256": {
+    "RetailAI_EndToEnd_Lakehouse/retail_monetary_contract.py": "d0e6d5b2d3ec2315449e21879dd1bc76306ce654fc8bc29aaeb1851d5010a6a4",
+    "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py": "274362720b43a5e111df34e8ef7521436a624e50fae27f3f5e07a3d19f77436e",
+    "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py": "314396e0a73a72376d29a94c8cb5d8f1d083f44d30b7a3bd9f0bc6f083ef6679",
+    "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py": "408d0cd31e9dfb584c6b88e4444fb8edc3373c0d731c50dc5bf93023482f52cb",
+    "tests/test_monetary_contract.py": "2cb3c362c3e7fe48ab3b992ea70c75b56bebf72010818c8dbd92fa6299d35f0c"
+  },
+  "finding": "RET-AUDIT-MONEY-002",
+  "review_checks": [
+    "Independently inspected the complete source diff for four changed calculation modules.",
+    "Verified cent quotient/remainder derivation: q=floor(cents/count), r=cents mod count, and increment iff2*r>=count gives a single HALF_UP rounding without binary floating point.",
+    "Verified20,098.99 /19,999 is below1.005: exact half-up cent result1.00, matching fixed regressions.",
+    "Checked aggregate precision and integral denominator bounds, invalid/null return policy and unchanged empty-group policy.",
+    "Reviewed generated Spark test receipts for138 cases plus33 subtests; later7 refresh and4 strengthened ratio cases are overlapping executions, not new distinct cases.",
+    "Confirmed source-digest invalidation forces full retained-history candidate refresh when arithmetic changes, preserving older immutable releases as historical."
+  ],
+  "execution_evidence": {
+    "receipt": "ISSUE_RETAIL_REVIEW.json",
+    "sha256": "36edba9b7a26688c89452bb617e56d85ac2c45aaefe2db42bc6401acfdc70bee",
+    "root_started_second_spark_driver": false
+  },
+  "findings": [],
+  "limits": [
+    "Local Spark3.5.8 is not native Databricks proof.",
+    "Historical candidate reconciliation and consumer cutover still require permitted native evidence and explicit approval.",
+    "Final exact-head PR CI pending; no active financial storage or checkpoint was migrated."
+  ],
+  "native_calls": 0
+}

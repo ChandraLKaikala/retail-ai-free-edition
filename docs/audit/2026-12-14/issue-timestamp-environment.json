@@ -1,0 +1,19 @@
+{
+  "python": "3.12.16",
+  "pyspark": "3.5.8",
+  "driver_tz_environment": null,
+  "driver_time_tzname": [
+    "CST",
+    "CDT"
+  ],
+  "class_source_path": "/workspace/scratch/643f3d67d927/audit-venv/lib/python3.12/site-packages/pyspark/sql/types.py",
+  "class_source_sha256": "434a7cf4d54dba2e9b3e83f07c7aed06d5b77810772a4d05fe29ca0671f3eb9e",
+  "toInternal": "    def toInternal(self, dt: datetime.datetime) -> int:\n        if dt is not None:\n            seconds = (\n                calendar.timegm(dt.utctimetuple()) if dt.tzinfo else time.mktime(dt.timetuple())\n            )\n            return int(seconds) * 1000000 + dt.microsecond\n",
+  "fromInternal": "    def fromInternal(self, ts: int) -> datetime.datetime:\n        if ts is not None:\n            # using int to avoid precision loss in float\n            return datetime.datetime.fromtimestamp(ts // 1000000).replace(microsecond=ts % 1000000)\n",
+  "test_driver_timezones": [
+    "UTC",
+    "America/Chicago"
+  ],
+  "spark_session_timezone": "UTC",
+  "native_runtime": null
+}

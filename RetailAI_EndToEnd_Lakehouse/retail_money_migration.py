@@ -17,7 +17,7 @@ from pathlib import Path
 from retail_monetary_contract import (
     CONTRACT_VERSION, AMOUNT_SQL_TYPE, AGGREGATE_SQL_TYPE, RATE_SQL_TYPE, MAX_AGGREGATE,
     money_sql, money_is_valid_sql, observed_decimal_sql, rate_sql,
-    rate_is_valid_sql, round_money_sql, decimal_zero_sql,
+    rate_is_valid_sql, round_money_sql, decimal_zero_sql, money_ratio_sql,
 )
 
 # True means strictly positive after cent rounding; False permits zero.
@@ -190,7 +190,7 @@ def candidate_queries(v, as_of_date):
     q["daily_sales_summary"] = f"""SELECT order_date,channel,COUNT(DISTINCT order_id) order_attempts,
       COUNT(DISTINCT CASE WHEN order_status<>'Cancelled' THEN order_id END) total_orders,
       COUNT(DISTINCT customer_id) unique_customers,{total('SUM(net_revenue)')} total_revenue,
-      {total("AVG(CASE WHEN order_status<>'Cancelled' THEN net_revenue END)")} avg_order_value,
+      {money_ratio_sql("SUM(CASE WHEN order_status<>'Cancelled' THEN net_revenue END)", "COUNT(CASE WHEN order_status<>'Cancelled' THEN net_revenue END)")} avg_order_value,
       {total(f"SUM(CASE WHEN order_status<>'Cancelled' THEN discount_amount ELSE {z} END)")} total_discounts,
       COUNT(CASE WHEN order_status='Cancelled' THEN 1 END) cancelled_orders
       FROM {v['fact_orders']} GROUP BY order_date,channel"""
@@ -198,7 +198,7 @@ def candidate_queries(v, as_of_date):
       TRY_CAST(c.registration_date AS DATE) registration_date,c.loyalty_points,
       COUNT(DISTINCT CASE WHEN o.order_status<>'Cancelled' THEN o.order_id END) total_orders,
       {total(f'COALESCE(SUM(o.net_revenue),{za})')} total_revenue,
-      {total(f"COALESCE(AVG(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END),{za})")} avg_order_value,
+      COALESCE({money_ratio_sql("SUM(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END)", "COUNT(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END)")},{za}) avg_order_value,
       COALESCE(MAX(CASE WHEN o.order_status<>'Cancelled' THEN o.order_date END),TRY_CAST(c.registration_date AS DATE)) last_order_date,
       datediff({d},COALESCE(MAX(CASE WHEN o.order_status<>'Cancelled' THEN o.order_date END),TRY_CAST(c.registration_date AS DATE))) days_since_last_order,
       datediff({d},TRY_CAST(c.registration_date AS DATE)) tenure_days
@@ -226,10 +226,10 @@ def candidate_queries(v, as_of_date):
       COUNT(DISTINCT CASE WHEN o.order_status<>'Cancelled' THEN o.order_id END) total_orders,
       COUNT(DISTINCT CASE WHEN o.order_status<>'Cancelled' THEN o.customer_id END) unique_customers,
       {total(f'COALESCE(SUM(o.net_revenue),{za})')} total_revenue,
-      {total(f"COALESCE(AVG(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END),{za})")} avg_order_value
+      COALESCE({money_ratio_sql("SUM(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END)", "COUNT(CASE WHEN o.order_status<>'Cancelled' THEN o.net_revenue END)")},{za}) avg_order_value
       FROM {b('stores')} s LEFT JOIN {v['fact_orders']} o ON s.store_id=o.store_id GROUP BY s.store_id,s.name,s.city,s.state,s.store_type"""
     q["executive_kpi"] = f"""WITH orders AS (SELECT SUM(order_attempts) order_attempts,SUM(total_orders) total_orders,
-      {total('SUM(total_revenue)')} total_revenue,{total('SUM(total_revenue)/NULLIF(SUM(total_orders),0)')} avg_order_value FROM {v['daily_sales_summary']}),
+      {total('SUM(total_revenue)')} total_revenue,{money_ratio_sql('SUM(total_revenue)', 'SUM(total_orders)')} avg_order_value FROM {v['daily_sales_summary']}),
       customers AS (SELECT COUNT(*) total_customers,COUNT(CASE WHEN status='Active' THEN 1 END) active_customers FROM {b('customers')}),
       returns AS (SELECT COUNT(*) total_returns FROM {v['fact_returns']}),products AS (SELECT COUNT(CASE WHEN status='Active' THEN 1 END) active_products FROM {v['dim_products']}),
       tickets AS (SELECT COUNT(CASE WHEN status='open' THEN 1 END) open_tickets FROM {b('support_tickets')})

@@ -1,0 +1,2950 @@
+{
+  "repository": "ChandraLKaikala/retail-ai-free-edition",
+  "reviewed_main_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+  "reviewed_main_tree": "983848050033796ab8c77447b5ac04752df83010",
+  "local_tree_equivalent_baseline": "11a715ed7a3a053d0c9e859fad565c46c8cbe9c8",
+  "review_branch": "audit/2026-12-14-retail-issue-reconciliation",
+  "recorded_at_utc": "2026-12-14T22:30:11.478057+00:00",
+  "tracker": "https://github.com/ChandraLKaikala/Careflow360/issues/112",
+  "tracker_inventory_sha256": "2645b1caedba54b54814e7d12d431a402fcec8bd267a91def367dd955e6e3cba",
+  "inventory_policy": "All sixty R-prefixed rows, including the moved completed section. Requirements, historical tests and runtime blockers are not additional confirmed defects.",
+  "counts": {
+    "requirements": 60,
+    "classifications": {
+      "IMPLEMENTED — NATIVE VERIFICATION REQUIRED": 58,
+      "BLOCKED": 2
+    }
+  },
+  "verification_scope": {
+    "unchanged_baseline": "Exact main push CI49386266429 checked out b7c7b955;528 passed cases,70 subtests,zero failures/skipped tests. This certifies that baseline, not the new review revision.",
+    "current_affected": "256 distinct final affected cases:138 financial/lifecycle plus59 agent/privacy,36 release guard,14 schedule,7core UTC and2stream retry cases;33 subtests separate. Targeted refresh7,ratio4,portable SQL6 and quality5 reruns bind final assertions/source. Exact commands and source hashes are in issue-reconciliation-validation.json.",
+    "current_full_suite": "NOT TESTED locally in this pass; root will require exact-new-head CI. Prior full suites are not counted again.",
+    "native": "No Databricks calls, resource mutations, provider data access or native runtime execution occurred."
+  },
+  "files": {
+    "RetailAI_EndToEnd_Lakehouse/00_setup.py": {
+      "sha256": "4e553eb39fb2d0f0175aa676d8617d033e41aad845d0dc61825803e1c026a1de",
+      "total_lines": 138,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py": {
+      "sha256": "9de2287b50c9cc13a60889514217c31833a97b3613150fdf436b9de0502da0cd",
+      "total_lines": 843,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py": {
+      "sha256": "12aa029b05cdb731e51a459932e225b3d3027d0da2c596f15b93bff4d62934fc",
+      "total_lines": 556,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py": {
+      "sha256": "032e46de16dfd914adf8c95f3b4728aa60e25cc7f000a18fe9ca3078b4866229",
+      "total_lines": 233,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/04_ml_training.py": {
+      "sha256": "9ffc59a013f09c9766292738fe467101df0df967288c560e4e9520ba27e79a2e",
+      "total_lines": 734,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py": {
+      "sha256": "4ccf636d536ed3a3d3c8be2912c611e5bbb51a544acc6224798f915844918a4b",
+      "total_lines": 673,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py": {
+      "sha256": "f2dc9b2f9008ef6160848d7e84b4e88e68335c78a982699163df72d6ea4e81d7",
+      "total_lines": 556,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py": {
+      "sha256": "9f7eef336662174b1006678ffbcaa98891432b58986f1f2a615c555d170576ea",
+      "total_lines": 229,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/09_maintenance.py": {
+      "sha256": "9d898d35905d6b12aef6b0eb44329ac0c11d8bf7d991e0b4e07a4ebc8d4526f1",
+      "total_lines": 216,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py": {
+      "sha256": "02a022e4e7b20794e79574cb9ce3967c30726f7d60ee9f2dc974a1a32f4c8035",
+      "total_lines": 286,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py": {
+      "sha256": "60089b705aae122394c7759f37d039a5eb0b1fe94e0349752a0b31251e193b99",
+      "total_lines": 493,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py": {
+      "sha256": "f21be635fddb112884c461159f0cc4176346daec7e8f7b35f1e988f23e6a5320",
+      "total_lines": 105,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py": {
+      "sha256": "1af57a2a5764ad9dde79ee1b7785ff9c26f09d5240fa06b4ccc7cdf4a5fcada5",
+      "total_lines": 94,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_knowledge_guides.py": {
+      "sha256": "56123e8aed677c8e7dc567ce9c3eaf2fec330c36d2d7daf5a06b8ccbe0f000e9",
+      "total_lines": 54,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_publication.py": {
+      "sha256": "736ef0a0a4fc4e90bbb32c4a45a844a9ce24e9dfa607cc530fe1019c696dbd97",
+      "total_lines": 189,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py": {
+      "sha256": "efadab9c4bcaa960c671afa9d0e3e065d9f24703e82e9c6978668d432cb138f8",
+      "total_lines": 169,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py": {
+      "sha256": "314396e0a73a72376d29a94c8cb5d8f1d083f44d30b7a3bd9f0bc6f083ef6679",
+      "total_lines": 220,
+      "unchanged_from_verified_main_tree": false
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py": {
+      "sha256": "9572f10cf3d429f1a5576132d43af2986cd6ea459308b34067b142686c0434d5",
+      "total_lines": 45,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py": {
+      "sha256": "58447644f21767d74fb0f09d8f995b3f116e8e53f104dc55d2816625d3365e50",
+      "total_lines": 168,
+      "unchanged_from_verified_main_tree": true
+    },
+    "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py": {
+      "sha256": "3d07797cc275b144c153e8997c85075eff9008a140159889a441b9e89934a1f4",
+      "total_lines": 213,
+      "unchanged_from_verified_main_tree": false
+    },
+    "dashboards/retail_gold_explorer.lvdash.json": {
+      "sha256": "e59788fa059232a0a8825148ceee12588e0db431bdfac2844d9be2e7d99e82d9",
+      "total_lines": 526,
+      "unchanged_from_verified_main_tree": true
+    },
+    "extensions/app/app.py": {
+      "sha256": "9167a2abbede13a10eb66bc3b4fe071233a8b121275b8e7155db2385388c1cb1",
+      "total_lines": 829,
+      "unchanged_from_verified_main_tree": true
+    },
+    "scripts/review_app_grants.py": {
+      "sha256": "f4030e60f01fed33442a7c5fda3aed20a10d26c2cf782d9e2ac9eecf4a4614c1",
+      "total_lines": 75,
+      "unchanged_from_verified_main_tree": true
+    },
+    "scripts/review_ml_retention.py": {
+      "sha256": "da989222fe272ce9763ffde31bc75076897ea23c5f3b47de24f05f3638ffdba0",
+      "total_lines": 158,
+      "unchanged_from_verified_main_tree": true
+    },
+    "scripts/review_table_growth.py": {
+      "sha256": "86a3c7782059f881ce49a176266fadf2de8039f74d2bc8b7e4e006a6476b5e1a",
+      "total_lines": 96,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_agent_metric_sql.py": {
+      "sha256": "497d430ed5143ec09f4a191f0f538d1494146563f3805acc68e7b7d809ca6244",
+      "total_lines": 261,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_agent_quality_safety.py": {
+      "sha256": "638520ef2e7e149767da6fd799961a97deaa856f1d92865e1c4a8a2c9a25b92c",
+      "total_lines": 146,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_app_rendering.py": {
+      "sha256": "35583c018607ba81aa3f07e45bff4a51d89ca85805e681b8ef3ca748fbf20355",
+      "total_lines": 549,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_candidate_consumers.py": {
+      "sha256": "d4a15acb462ea7c663dbe5704a0ec430c49d734f32a5c4d42343299054d706cd",
+      "total_lines": 276,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_checkpoint_receipt_safety.py": {
+      "sha256": "a43bc297b035e294105134639d224d6659be3e2775e1f041c89fbfa479175cbc",
+      "total_lines": 141,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_contract.py": {
+      "sha256": "686f3e78bef942242d12f73c9cd730cb72fedbe3f45a996df2875e074dbbfc52",
+      "total_lines": 1641,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_daily_receipt_integrity.py": {
+      "sha256": "c32fb6f3776be4deb452a952db3b98de64d8e9f8c43d22fae9bf0668cb05d1e6",
+      "total_lines": 100,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_dashboard_forecast_and_cohorts.py": {
+      "sha256": "0d1bf42fdd9420951a41408bc77cfa5823009217343515fea10a48f989e906d9",
+      "total_lines": 30,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_dashboard_publication_gate.py": {
+      "sha256": "eec3ea9ddcbc5e92afd205bc68f417238890217833440c722bc5aa898404a180",
+      "total_lines": 44,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_knowledge_retrieval_challenge.py": {
+      "sha256": "889ae3620a3c3668cbee733651ff925f53fbe32fa95a45927e6b3557302fe312",
+      "total_lines": 53,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_maintenance_retention_gate.py": {
+      "sha256": "aaf9aecdc36a029d9d2db5447ba66f95580c0c487f91bb83d59f134b6af49117",
+      "total_lines": 94,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_ml_retention_inventory_safety.py": {
+      "sha256": "e5f2772aebaf0c7aa25395df4586f1f985507b0e20eeabf6b3f10e894d4a5cb9",
+      "total_lines": 80,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_money_migration_spark.py": {
+      "sha256": "2859437b9fb523ff6c5275847fff54f1b1b3329d9999d76ef445985a523919db",
+      "total_lines": 339,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_quality_diagnostic_privacy.py": {
+      "sha256": "75fa5d206f7ee83c64abc890d48f3cdc89aa65376c2cfccd83b4b7ac97160dec",
+      "total_lines": 98,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_rejected_training_evidence.py": {
+      "sha256": "c9153cbd9a97dc86a046f870cd53d9376d776cfd8db1579dd1a301505e63a665",
+      "total_lines": 39,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_retail_agent_evidence.py": {
+      "sha256": "834be89124788e1786ca3ccb00cb76705249118a83843b357f44f4e4e11237ef",
+      "total_lines": 293,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_retail_demand_forecast.py": {
+      "sha256": "f2a910b243bb12614c1a99e57e4545f8341761ffa2335af80cb8abac984a8b2c",
+      "total_lines": 105,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_review_app_grants.py": {
+      "sha256": "eec9f5bcf1cd740da6080e00e0ae14011d6118ed500c2a0a3d1503e8070cb549",
+      "total_lines": 37,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_screenshot_runtime_bounds.py": {
+      "sha256": "5f3cbac9f1fe07e8c08a723ceff57d0f80addf9b980c82fa80be9a9ecf78a992",
+      "total_lines": 82,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_stream_candidate_contract.py": {
+      "sha256": "424ea5d5e8dd1ce1d3af72e0ee52dc7938a7b6401cda0d3d19269337aff98a63",
+      "total_lines": 250,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_stream_finalization.py": {
+      "sha256": "19af0af7c8039e0377e2371db03274a24c8cf2611ff675e42a7a65f7fc01cd9d",
+      "total_lines": 105,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_stream_reconciliation_safety.py": {
+      "sha256": "2bd197fe661a34c8f330b3ae19a1476ff04e975eed4acde981014ccbe701784f",
+      "total_lines": 145,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_table_growth_review.py": {
+      "sha256": "ead09493b190821d8cd6182284b5f4f21286d19eb46d6856f57bb7384c11efec",
+      "total_lines": 59,
+      "unchanged_from_verified_main_tree": true
+    },
+    "tests/test_utc_spark_boundaries.py": {
+      "sha256": "1671bda5e32926946966b8ae1728f9c5e83ae3eb18ba1df30e58d1a189acebac",
+      "total_lines": 149,
+      "unchanged_from_verified_main_tree": false
+    },
+    "tests/test_weekly_selection_recovery.py": {
+      "sha256": "689dfc24101141641bd4bf8604f89693e3a359338c1120e57ced4566da5a2df6",
+      "total_lines": 57,
+      "unchanged_from_verified_main_tree": true
+    }
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "requirement": "Detect missing business dates and recover bounded daily batches.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Certified calendar coverage drives oldest-first catch-up; generated date batches are stable and bounded.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            572,
+            682
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            915,
+            926
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 17,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R02",
+      "requirement": "Certify complete historical and incremental ingestion coverage before ML training and outcome evaluation.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Historical certificates, dates and daily receipts are checked before a 90-day scoring or 210-day training interval is accepted.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            516,
+            532
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            389,
+            413
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            915,
+            926
+          ]
+        },
+        {
+          "path": "tests/test_daily_receipt_integrity.py",
+          "lines": [
+            9,
+            39
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 18,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "abc4418 verified byte-for-byte",
+        "live": "Exact offline tests passed; fresh managed run awaits quota",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R03",
+      "requirement": "Refresh old and new affected keys when reconciling transactions; test empty old groups.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Curation retains previous and new affected keys. Stream replay re-reads retained history for both old and new minute/channel keys and removes empty groups.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            92,
+            122
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            404,
+            444
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1355,
+            1363
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1166,
+            1223
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 19,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R04",
+      "requirement": "Introduce transformation-version-based Silver and Gold refresh invalidation.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The curation contract version is compared with the unique published version; a version change rebuilds all relevant marts.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            51,
+            83
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+          "lines": [
+            90,
+            114
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1112,
+            1122
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 20,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "New guard exact runtime pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R05",
+      "requirement": "Replace schema-sensitive wildcard MERGEs with explicit column mappings where appropriate.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Curation, manifest, stream and model-history writes use explicit target/source mappings; this requirement is scoped to schema-sensitive writes, not a claim that every repository MERGE is expanded.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            92,
+            122
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            696,
+            719
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            790,
+            807
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 21,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Exact deployed notebook bytes verified; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R06",
+      "requirement": "Validate historical snapshot contents before adopting existing tables.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Adoption validates source keys and dates and requires exactly one immutable completed historical certificate. Existing history is preserved.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            516,
+            532
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            537,
+            572
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1568,
+            1591
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 22,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "New certificate guard exact runtime pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R07",
+      "requirement": "Bound daily ingestion recovery to seven batches per execution.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The oldest-gap catch-up query has a seven-business-date limit per invocation.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            572,
+            576
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            915,
+            926
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 23,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R09",
+      "requirement": "Add consistent publication markers for related Gold outputs.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Cooperative curation states and before/after App read fences protect published metrics; they do not provide cross-table atomicity to arbitrary direct consumers. Candidate financial releases add immutable version-pinned heads.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_publication.py",
+          "lines": [
+            90,
+            114
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            268,
+            343
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_release.py",
+          "lines": [
+            287,
+            298
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_dashboard_publication_gate.py",
+          "lines": [
+            31,
+            44
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1112,
+            1122
+          ]
+        }
+      ],
+      "related_actual_findings": [
+        "RET-MONEY-001",
+        "RET-STREAM-002"
+      ],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 24,
+        "section": "Active audit",
+        "merged": "Partial",
+        "deployed": "Exact App source staged in core release 638e53e",
+        "live": "Behavioral race and duplicate-marker fixtures passed",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R10",
+      "requirement": "Expand synthetic transactions to multiple items, additional products, returns and cancellations.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The optional expanded scenario generates multi-item orders, added products, cancellations and returns only in an isolated catalog.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+          "lines": [
+            17,
+            29
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+          "lines": [
+            36,
+            94
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1315,
+            1352
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 25,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Source synced with core only; optional component not run",
+        "live": "Isolated scenario previously verified; no new optional run",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R11",
+      "requirement": "Add incremental customer and product dimension-change scenarios.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The expanded scenario supports stable revised dimension rows; curation routes affected customer/product keys into downstream aggregates.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_demo_scenarios.py",
+          "lines": [
+            36,
+            94
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            134,
+            164
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1355,
+            1363
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 26,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Source synced with core only; optional component not run",
+        "live": "Isolated scenario previously verified; no new optional run",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R12",
+      "requirement": "Retain last verified release when weekly training or registration fails.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Failed current training/registration can fall back only to a verified previous release. Ambiguous training candidates fail closed; model run/version identity is checked before loading.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            477,
+            493
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            146,
+            163
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            996,
+            1030
+          ]
+        },
+        {
+          "path": "tests/test_weekly_selection_recovery.py",
+          "lines": [
+            18,
+            21
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 27,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "9f86f11 applied and byte-parity confirmed",
+        "live": "Exact isolated actual selector and receipt fixtures passed, fresh managed run blocked",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R13",
+      "requirement": "Preserve historical model evaluations after newer versions become active.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "MLflow artifacts preserve final and rejected-gate evaluations; model-monitor history is inserted by model version and feature cutoff rather than replaced by the next release.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            291,
+            311
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            696,
+            726
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_rejected_training_evidence.py",
+          "lines": [
+            10,
+            39
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            790,
+            807
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 28,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "abc4418 verified byte-for-byte",
+        "live": "Exact offline rejection path exercised",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R14",
+      "requirement": "Reconcile previously matured outcomes after backfills or corrections.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Mature outcomes are recomputed from certified 30-day coverage; backfill changes can update or withdraw prior labels and refresh historical cohort metrics.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            667,
+            688
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            711,
+            719
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            810,
+            827
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 29,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R15",
+      "requirement": "Compare candidate performance against prevalence baseline and incumbent.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Candidate release gates compare PR-AUC against observed prevalence and candidate PR-AUC/F1 against the same incumbent gate population. Nonfinite or missing incumbent evidence rejects promotion.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            125,
+            144
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            277,
+            304
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            996,
+            1030
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 30,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "abc4418 verified byte-for-byte",
+        "live": "Earlier live MLflow run and exact offline regression",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R16",
+      "requirement": "Verify exact model run IDs, readiness, probability outputs and artifact integrity.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "READY registry identity, exact run IDs, matching original artifact hashes and loaded probability validity are verified before a release is published.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            188,
+            253
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            146,
+            163
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            877,
+            896
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1225,
+            1248
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 31,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "31a60b7 verified byte-for-byte",
+        "live": "Exact existing registry identities verified; full deployed notebook run blocked",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R17",
+      "requirement": "Include feature, training configuration and transformation versions in release identity.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Release identity includes configuration/features, curation version, exact input Delta versions, date and catalog.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            57,
+            77
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            495,
+            499
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            848,
+            854
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 32,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R18",
+      "requirement": "Add bounded registry polling and recovery from failed or pending model versions.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Registry recovery bounds pages, page sizes, unique tokens and versions, registration attempts and polling. Ambiguity or exhausted limits fail rather than select an arbitrary artifact.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            188,
+            253
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_screenshot_runtime_bounds.py",
+          "lines": [
+            37,
+            57
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 33,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior registry readback; newest pagination cap pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R19",
+      "requirement": "Record source freshness, release age, fallback reasons and feature distributions.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Scoring profiles include actual source/release age, fallback reason and feature quantiles; history remains separate from current scores.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            720,
+            734
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            848,
+            854
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1469,
+            1475
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 34,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R20",
+      "requirement": "Add precision, recall, balanced accuracy, confusion matrices and calibration metrics.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Evaluation computes precision, recall, balanced accuracy, F1, PR-AUC, confusion counts and Brier score. No new measured model performance is asserted.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            113,
+            123
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            996,
+            1030
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 35,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Bounded evaluation 106938991372395",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R21",
+      "requirement": "Evaluate model performance across customer cohorts.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Held-out activity cohorts record size/prevalence and metrics only where both classes exist; cohort slices do not change the release gate.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            307,
+            328
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1478,
+            1483
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 36,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Bounded evaluation 106938991372395",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R23",
+      "requirement": "Establish retention for model monitoring samples and abandoned artifacts.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Read-only inventory identifies mature sample cohorts beyond one year and old failed artifacts, while retaining active/shared lineage. It does not authorize or execute deletion.",
+      "implementation_evidence": [
+        {
+          "path": "scripts/review_ml_retention.py",
+          "lines": [
+            90,
+            147
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_ml_retention_inventory_safety.py",
+          "lines": [
+            74,
+            80
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 37,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Repository/manual review; no automatic deletion",
+        "live": "Prior read-only retention inventory; no purge",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R26",
+      "requirement": "Add controlled drift-triggered retraining if monitoring supports it.",
+      "classification": "BLOCKED",
+      "assessment": "Drift-triggered retraining is deliberately conditional and not implemented without accepted representative drift evidence. Existing weekly verification and daily scoring are retained; inventing automatic retraining is not a correction.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            457,
+            475
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            720,
+            734
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            996,
+            1030
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "No accepted representative drift evidence or approved retraining condition.",
+      "next_action": "Owner accepts representative drift/quality evidence and a bounded trigger policy before separately approving isolated evaluation; retain current weekly lifecycle meanwhile.",
+      "tracker_provenance": {
+        "line": 38,
+        "section": "Active audit",
+        "merged": "Deferred",
+        "deployed": "Not scheduled",
+        "live": "Deferred",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R28",
+      "requirement": "Store explicit invocation IDs in microbatch metrics.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Every streaming microbatch metric key carries invocation identity in addition to stream, checkpoint and microbatch identity.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            229,
+            253
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1125,
+            1141
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 39,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R29",
+      "requirement": "Distinguish attempted, newly inserted, previously committed and recovered rows.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Attempted, inserted, previously committed, duplicate and recovered rows are recorded separately; committed totals are read from per-invocation persisted metrics.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            298,
+            443
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            460,
+            465
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            953,
+            958
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 40,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R30",
+      "requirement": "Include checkpoint identity or generation in streaming metrics keys.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "A stable checkpoint generation is part of metric and execution identity; runtime acceptance rejects the wrong generation.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            229,
+            253
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+          "lines": [
+            78,
+            98
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1125,
+            1141
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 41,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R31",
+      "requirement": "Bound microbatch file processing; currently 100 files per trigger.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "AvailableNow drains the persistent checkpoint with a source limit of 100 files per trigger; it is not continuous streaming.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            220,
+            228
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            454,
+            457
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            445,
+            462
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 42,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R32",
+      "requirement": "Test failures between Bronze, Silver and Gold writes and subsequent recovery.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Generated fault tests exercise partial Bronze/Silver/Gold writes and lost acknowledgements with retries against the same input/checkpoint identity. Native crash/restart acceptance remains pending.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            298,
+            443
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            518,
+            540
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1166,
+            1223
+          ]
+        },
+        {
+          "path": "tests/test_stream_finalization.py",
+          "lines": [
+            22,
+            50
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 43,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity; failure simulation offline",
+        "live": "Failure simulation offline; no deliberate production interruption",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R33",
+      "requirement": "Track malformed events, corrupt files, rejected rows and quarantine counts.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Corrupt records, invalid payloads, rejected rows and quarantined counts are recorded. Conflicting event IDs are rejected before serving writes.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            256,
+            268
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            271,
+            295
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1485,
+            1511
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 44,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R36",
+      "requirement": "Replace unsafe chat HTML insertion with safe DOM text rendering.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The frontend inserts chat response text through safe DOM text nodes; generated injection payloads are exercised without HTML execution.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            767,
+            795
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            8,
+            16
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 45,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier signed-in App; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R37",
+      "requirement": "Safely render SQL-derived text, errors and dashboard values.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "SQL values are rendered as text; transport exceptions are logged by class and replaced with bounded generic UI errors.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            89,
+            133
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            755,
+            777
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            8,
+            16
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 46,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier signed-in App; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R38",
+      "requirement": "Verify least-privilege read-only App access to intended tables.",
+      "classification": "BLOCKED",
+      "assessment": "An effective-access inventory tool exists, but current live service-principal and inherited permissions cannot be read. Earlier grants/obsolete-grant counts are historical evidence only; permission changes need approval.",
+      "implementation_evidence": [
+        {
+          "path": "scripts/review_app_grants.py",
+          "lines": [
+            34,
+            57
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_review_app_grants.py",
+          "lines": [
+            23,
+            37
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Current effective principal, inherited Unity Catalog grants and hosted App permissions cannot be read.",
+      "next_action": "After administrator restores authorized access, run the read-only grant inventory against the actual App service principal; review stale grants and obtain approval before changing permissions.",
+      "tracker_provenance": {
+        "line": 47,
+        "section": "Active audit",
+        "merged": "Partial",
+        "deployed": "Audit script in main",
+        "live": "Effective grant inventory verified; App smoke pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R39",
+      "requirement": "Validate request types, input lengths and request concurrency; PR 41 adds type and length checks, not a global concurrency or body-size limit.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Requests require a text field, cap the message at 2,000 characters and body at 16 KiB, and bound active warehouse queries with a semaphore of three.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            16,
+            24
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            441,
+            451
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            89,
+            105
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            19,
+            260
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 48,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Latest App activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R40",
+      "requirement": "Add security headers and maintain frontend injection regression tests.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Response security headers and safe-rendering tests are implemented; effective hosted authentication, sharing and browser behavior remain separate native acceptance.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            139,
+            144
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            19,
+            260
+          ]
+        },
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            8,
+            16
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 49,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier signed-in App; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R41",
+      "requirement": "Distinguish unavailable metrics from genuine zero values; PR 41 reports query failures, but empty results and null aggregate values need explicit semantics.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "SQL transport rejects incomplete results; metrics distinguish unavailable/null from zero and successful empty pipeline history. Candidate financial failures cannot fall back to legacy amounts.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            268,
+            341
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            263,
+            280
+          ]
+        },
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            478,
+            549
+          ]
+        }
+      ],
+      "related_actual_findings": [
+        "RET-APP-003"
+      ],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 50,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier signed-in App; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R42",
+      "requirement": "Consolidate related SQL queries and use safe short-lived result caching.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Score metrics share one query; legacy results are cached for 15 seconds only when complete, with serialized refresh. Opt-in candidate mode bypasses shared caching and fences the release head.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            153,
+            179
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            167,
+            170
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            19,
+            260
+          ]
+        },
+        {
+          "path": "tests/test_candidate_consumers.py",
+          "lines": [
+            257,
+            276
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 51,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier signed-in App; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R43",
+      "requirement": "Require or safely resolve existing warehouse ID and validate catalog identifiers.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The App accepts a validated configured warehouse ID or exactly one discovered warehouse, bounded to two listings; catalog names use a strict identifier pattern.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            26,
+            30
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            66,
+            73
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            296,
+            333
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 52,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Latest App activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R44",
+      "requirement": "Add health checks, query timeouts and stale-data indicators.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Health, 5-second acquisition limits, 50-second cancel-on-timeout statements and a deterministic 48-hour scoring freshness indicator exist.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            148,
+            149
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            89,
+            106
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            630,
+            652
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            283,
+            294
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 53,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App activation pending Free Edition quota",
+        "live": "Earlier endpoint/status evidence; latest activation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R46",
+      "requirement": "Improve accessibility, responsive layout and chart readability.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The source has labeled controls, keyboard focus, live conversation announcements, responsive CSS and duplicate-submission prevention. A current hosted responsive/browser walkthrough is unavailable.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            594,
+            619
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            548,
+            562
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            336,
+            398
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 54,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App source in main; app activation pending",
+        "live": "Local form and JS behavior verified",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R48",
+      "requirement": "Expand routing, grounding, prompt-injection and unsupported-question tests.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The notebook agent has exact bounded tools, supported-intent parsing, unsupported/ambiguous abstention, grounded guide evidence and revision/run-bound evaluation cases.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+          "lines": [
+            24,
+            67
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_agent_contract.py",
+          "lines": [
+            244,
+            270
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_retail_agent_evidence.py",
+          "lines": [
+            76,
+            79
+          ]
+        },
+        {
+          "path": "tests/test_knowledge_retrieval_challenge.py",
+          "lines": [
+            44,
+            53
+          ]
+        },
+        {
+          "path": "tests/test_agent_metric_sql.py",
+          "lines": [
+            46,
+            60
+          ]
+        },
+        {
+          "path": "tests/test_agent_metric_sql.py",
+          "lines": [
+            169,
+            215
+          ]
+        },
+        {
+          "path": "tests/test_agent_metric_sql.py",
+          "lines": [
+            219,
+            261
+          ]
+        }
+      ],
+      "related_actual_findings": [
+        "RET-AGENT-001"
+      ],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 55,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 79c4a67 source synced; GenAI run pending",
+        "live": "Local routing and citation acceptance passed",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R49",
+      "requirement": "Enforce predefined read-only tools and explicit SQL object allowlists.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Agent/App tools execute exact reviewed SELECT statements, with predefined object references and bounded result transport. User-generated SQL is not accepted.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            150,
+            166
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            82,
+            86
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_agent_quality_safety.py",
+          "lines": [
+            22,
+            42
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 56,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Source synced with core only; optional component not run",
+        "live": "Prior optional eval; latest manual reader revision pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R52",
+      "requirement": "Display publication state, data freshness and source timestamps.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "App responses expose publication state and timestamps; curated reads are fenced before/after execution, and cache values retain their original publication rather than acquiring a fresh label.",
+      "implementation_evidence": [
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            249,
+            265
+          ]
+        },
+        {
+          "path": "extensions/app/app.py",
+          "lines": [
+            268,
+            341
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_dashboard_publication_gate.py",
+          "lines": [
+            31,
+            44
+          ]
+        },
+        {
+          "path": "tests/test_app_rendering.py",
+          "lines": [
+            283,
+            294
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 57,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "App changes merged",
+        "live": "Exact fixture validates observation markers and degraded reads",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R53",
+      "requirement": "Add forecast accuracy and customer-cohort monitoring panels.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The dashboard source includes forecast evaluation and model/cohort monitoring datasets. Native query results, visual bindings, publication and current sharing remain unverified.",
+      "implementation_evidence": [
+        {
+          "path": "dashboards/retail_gold_explorer.lvdash.json",
+          "lines": [
+            40,
+            64
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_dashboard_forecast_and_cohorts.py",
+          "lines": [
+            13,
+            19
+          ]
+        },
+        {
+          "path": "tests/test_dashboard_forecast_and_cohorts.py",
+          "lines": [
+            22,
+            30
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 58,
+        "section": "Active audit",
+        "merged": "[Forecast and cohort panels](https://github.com/ChandraLKaikala/retail-ai-free-edition/blob/main/dashboards/retail_gold_explorer.lvdash.json)",
+        "deployed": "Draft byte-matches ae913bf; original ID preserved",
+        "live": "All six datasets query successfully; dashboard remains a draft",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R54",
+      "requirement": "Improve lexical retrieval ranking only when evaluation demonstrates benefit.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The existing controlled lexical retrieval challenge compares reviewed guide aliases and abstention; no new embedding service or generative model was added.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_knowledge_guides.py",
+          "lines": [
+            39,
+            44
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_knowledge_retrieval_challenge.py",
+          "lines": [
+            44,
+            53
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 59,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 4a7e80f verified",
+        "live": "Local comparative challenge 20/20; optional live run pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R55",
+      "requirement": "Strengthen VACUUM eligibility using checkpoint age, failed batches and every dependent consumer's recovery needs.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "VACUUM stays opt-in with 168-hour retention and operator confirmation; stream eligibility checks paired terminal checkpoint logs, unresolved attempts, committed files and age immediately before mutation.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+          "lines": [
+            61,
+            130
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+          "lines": [
+            156,
+            176
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_maintenance_retention_gate.py",
+          "lines": [
+            50,
+            59
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 60,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "31a60b7 verified byte-for-byte",
+        "live": "Local regression and live checkpoint metadata checked; exact job run blocked",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R56",
+      "requirement": "Apply meaningful small-file thresholds before OPTIMIZE.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Compaction requires at least eight files and average file size no greater than 32 MiB, plus fresh physical Delta identity.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+          "lines": [
+            156,
+            176
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_maintenance_retention_gate.py",
+          "lines": [
+            44,
+            47
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 61,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R57",
+      "requirement": "Separate streaming-dependent maintenance from unrelated table maintenance.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "An ineligible/unreadable stream table is skipped independently, while invalid metadata for an unrelated owned table remains a hard failure.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+          "lines": [
+            179,
+            189
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_maintenance_retention_gate.py",
+          "lines": [
+            69,
+            76
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 62,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "31a60b7 verified byte-for-byte",
+        "live": "Local failure-path tests passed; exact job run blocked",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R59",
+      "requirement": "Review growing manifests, prediction history and monitoring tables for retention and maintenance.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "The read-only growth review bounds ten retained tables and validates age bands, count types and date consistency. Actual growth/resource use must be measured in the workspace before any retention proposal.",
+      "implementation_evidence": [
+        {
+          "path": "scripts/review_table_growth.py",
+          "lines": [
+            24,
+            36
+          ]
+        },
+        {
+          "path": "scripts/review_table_growth.py",
+          "lines": [
+            50,
+            84
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_table_growth_review.py",
+          "lines": [
+            13,
+            46
+          ]
+        },
+        {
+          "path": "tests/test_table_growth_review.py",
+          "lines": [
+            49,
+            59
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 63,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Read-only SQL tool in main",
+        "live": "Age-band validation verified; warehouse stopped",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R60",
+      "requirement": "Prevent empty datasets from automatically receiving passing quality percentages.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "An empty dataset fails quality; an execution error leaves evaluated/failed/pass percentages unknown instead of falsely reporting a pass.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+          "lines": [
+            156,
+            169
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            97,
+            125
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_agent_quality_safety.py",
+          "lines": [
+            112,
+            146
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1093,
+            1109
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 64,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "9f86f11 applied and byte-parity confirmed",
+        "live": "Actual notebook loop executed in isolated fixtures",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R61",
+      "requirement": "Block critical-severity quality-rule execution errors.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Critical and error severity failures or execution errors are persisted and block publication. The explicit result schema permits unknown counts.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            120,
+            135
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_agent_quality_safety.py",
+          "lines": [
+            62,
+            72
+          ]
+        },
+        {
+          "path": "tests/test_agent_quality_safety.py",
+          "lines": [
+            112,
+            146
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 65,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "9f86f11 applied and byte-parity confirmed",
+        "live": "Exact all-error and mixed-rule loop fixtures passed",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R63",
+      "requirement": "Restrict metadata-driven quality-rule SQL to authorized read-only operations.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Stored DQ definitions execute only if rule identity, dataset, field and exact SQL match the reviewed allowlist; severity and thresholds are independently validated.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+          "lines": [
+            146,
+            153
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1093,
+            1109
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 66,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior full runtime 107979355687808; new Jobs runs disabled by Databricks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R64",
+      "requirement": "Detect missing item rows and null-safe financial reconciliation failures across historical and daily data.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Reviewed DQ checks detect missing item aggregates, null financial inputs, invalid dates and settled-payment mismatches. Exact-decimal candidate reconciliation is separate from the preserved legacy storage.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+          "lines": [
+            15,
+            32
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+          "lines": [
+            72,
+            89
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1144,
+            1163
+          ]
+        },
+        {
+          "path": "tests/test_money_migration_spark.py",
+          "lines": [
+            78,
+            102
+          ]
+        }
+      ],
+      "related_actual_findings": [
+        "RET-MONEY-001",
+        "RET-AUDIT-MONEY-002"
+      ],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 67,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior clean DQ; latest malformed-date checks pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R66",
+      "requirement": "Replace fragile SQL string substitution for failure samples with explicit diagnostic queries.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Diagnostics are explicit reviewed queries with bounded, redacted counts. A diagnostic read failure cannot rewrite the substantive quality result.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_quality_policy.py",
+          "lines": [
+            119,
+            137
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            99,
+            115
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_quality_diagnostic_privacy.py",
+          "lines": [
+            17,
+            60
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 68,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Latest sample isolation requires exact live runtime verification",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R68",
+      "requirement": "Publish ML scoring outputs as one logically consistent generation, not sequential unversioned overwrites of churn predictions, segments, anomaly scores and summaries. Stage bounded outputs, reconcile, then expose one approved scoring-run ID; simulate failure mid-publication. Distinct from R09's Gold curation scope.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "One private score staging write is reconciled before one canonical Delta publish; derived views use that single scoring generation and exact model/source lineage. This is distinct from cross-table Gold curation.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            541,
+            564
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            566,
+            578
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_score_contract.py",
+          "lines": [
+            41,
+            45
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1051,
+            1076
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            856,
+            874
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 69,
+        "section": "Active audit",
+        "merged": "Yes",
+        "deployed": "Exact scoring notebook in 638e53e; byte parity verified",
+        "live": "Source lineage and publication staging behavior tested",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R08",
+      "requirement": "Test partial writes, schema changes, missing dates and duplicate IDs.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Existing regressions cover partial writes, duplicate/corrupt receipt identities, date gaps and schema drift before mutation. Current native replay remains unexecuted.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            516,
+            532
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py",
+          "lines": [
+            92,
+            122
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1166,
+            1223
+          ]
+        },
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1449,
+            1467
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 230,
+        "section": "Verified items moved out of the active audit",
+        "merged": "Yes",
+        "deployed": "Hardened ingestion receipt code in main",
+        "live": "Exact offline regression checked",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R22",
+      "requirement": "Compare demand baselines; add WAPE where defined, signed bias and independent forecast evaluation.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Demand forecasting compares flat, weekday and last-week-repeat baselines on 21 backtest days, then evaluates the selected method on a separate seven-day holdout; WAPE is null for zero demand.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            602,
+            653
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_demand_forecast.py",
+          "lines": [
+            36,
+            44
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            583,
+            604
+          ]
+        },
+        {
+          "path": "tests/test_retail_demand_forecast.py",
+          "lines": [
+            47,
+            54
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 231,
+        "section": "Verified items moved out of the active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Prior SQL readback, zero violations for all six forecast checks",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R34",
+      "requirement": "Verify checkpoint freshness, consumer backlog and failed batches before maintenance.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Retention eligibility verifies paired checkpoint terminals, stable generation, landing backlog and unresolved failures. It does not delete or reset checkpoints.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/09_maintenance.py",
+          "lines": [
+            61,
+            130
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+          "lines": [
+            50,
+            68
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_checkpoint_receipt_safety.py",
+          "lines": [
+            78,
+            92
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 232,
+        "section": "Verified items moved out of the active audit",
+        "merged": "Yes",
+        "deployed": "31a60b7 byte-for-byte",
+        "live": "Live commit and source offset both 10; exact new notebook invocation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R65",
+      "requirement": "Validate current streaming invocation rather than only historical successes.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Scheduled runtime validation loads at most two attempts for the current workflow and verifies the active checkpoint generation, terminal status and receipt timestamps; older successes cannot certify it.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            160,
+            181
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_policy.py",
+          "lines": [
+            78,
+            98
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            945,
+            950
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 233,
+        "section": "Verified items moved out of the active audit",
+        "merged": "Yes",
+        "deployed": "31a60b7 byte-for-byte",
+        "live": "Prior RUNNING→SUCCEEDED verified; exact new notebook invocation pending",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R67",
+      "requirement": "Separate model release-gating observations from untouched final evaluation observations.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Signed customer-hash groups and separate temporal cutoffs distinguish training/validation, gate and untouched final evaluation; final outcomes do not choose or promote the model.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            103,
+            111
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/04_ml_training.py",
+          "lines": [
+            255,
+            320
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            1478,
+            1483
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 234,
+        "section": "Verified items moved out of the active audit",
+        "merged": "Yes",
+        "deployed": "Core 1b4a76a; Actions 48650737111; exact source parity",
+        "live": "Bounded evaluation 106938991372395",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R62",
+      "requirement": "Stop daily setup from overwriting manually approved quality rules.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "Setup inserts missing reviewed rules and migrates only exact prior expressions/dataset/field matches. It preserves approved enabled flags, thresholds and other operator settings.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/00_setup.py",
+          "lines": [
+            72,
+            81
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_contract.py",
+          "lines": [
+            338,
+            359
+          ]
+        }
+      ],
+      "related_actual_findings": [],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval.",
+      "tracker_provenance": {
+        "line": 259,
+        "section": "Verified items moved out of the active audit",
+        "merged": "[PR #156](https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/156)",
+        "deployed": "ae913bf protected deploy and original bindings verified",
+        "live": "Upgrade migrated all four reviewed legacy expressions; DQ 40/40 PASS",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    },
+    {
+      "id": "R35",
+      "requirement": "Compare equivalent AvailableNow and Lakeflow outputs.",
+      "classification": "IMPLEMENTED — NATIVE VERIFICATION REQUIRED",
+      "assessment": "AvailableNow and Lakeflow retained-history adapters use one candidate status/Decimal contract, exact source pins and closed intervals. Local tests cover late/revised/duplicate events; historical original parity is not evidence for this newly corrected candidate.",
+      "implementation_evidence": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+          "lines": [
+            133,
+            190
+          ]
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_realtime_sales.py",
+          "lines": [
+            153,
+            180
+          ]
+        }
+      ],
+      "regression_evidence": [
+        {
+          "path": "tests/test_stream_candidate_contract.py",
+          "lines": [
+            44,
+            59
+          ]
+        },
+        {
+          "path": "tests/test_stream_reconciliation_safety.py",
+          "lines": [
+            72,
+            81
+          ]
+        },
+        {
+          "path": "tests/test_utc_spark_boundaries.py",
+          "lines": [
+            141,
+            149
+          ]
+        }
+      ],
+      "related_actual_findings": [
+        "RET-STREAM-002",
+        "RET-MONEY-001",
+        "RET-AUDIT-MONEY-002",
+        "RET-TIME-001"
+      ],
+      "current_native_verification": "BLOCKED",
+      "blocker": "Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; native execution and live readback unavailable.",
+      "next_action": "After authorized access is restored, bind exact reviewed source and run read-only live checks plus separately approved isolated generated-data acceptance. Do not deploy, migrate or cut over consumers without approval. Regenerate full retained-history candidate receipts with the new module digests, compare both adapters and every historical/incremental financial output, then seek cutover approval.",
+      "tracker_provenance": {
+        "line": 267,
+        "section": "Verified items moved out of the active audit",
+        "merged": "[PR #157](https://github.com/ChandraLKaikala/retail-ai-free-edition/pull/157)",
+        "deployed": "[f841f7a deployment](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/runs/48738085103) and Git folder exact",
+        "live": "Verified MATCH on nonempty live cohort after incremental update",
+        "interpretation": "Historical tracker claims only; not independently revalidated current workspace evidence."
+      }
+    }
+  ]
+}

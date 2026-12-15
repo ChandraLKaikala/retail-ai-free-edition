@@ -41,7 +41,7 @@ if scenario_requested:
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID = str(uuid.uuid4())[:8]
-_bronze_start = datetime.now(timezone.utc).replace(tzinfo=None)
+_bronze_start = datetime.now(timezone.utc)
 NOW = _bronze_start
 SEED = 42
 BASE = date(2026, 9, 21)
@@ -834,7 +834,7 @@ if scenario_requested:
 processed_rows = (BASELINE_ROWS if snapshot is not None and snapshot.status == "STARTED"
                   or snapshot is None and not (BASELINE_TABLES & existing) else 0)
 processed_rows += len(remaining) * ORDERS_PER_BATCH * 3 + scenario_rows
-_bronze_duration = (datetime.now(timezone.utc).replace(tzinfo=None) - _bronze_start).total_seconds()
+_bronze_duration = (datetime.now(timezone.utc) - _bronze_start).total_seconds()
 spark.sql(f"""
 INSERT INTO {CAT}.retail_monitoring.pipeline_runs
 VALUES (:run_id, '01_bronze_ingestion', 'bronze', 'SUCCEEDED', :rows,

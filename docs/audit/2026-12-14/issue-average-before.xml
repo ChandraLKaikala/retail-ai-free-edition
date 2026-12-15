@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="4" time="18.949" timestamp="2026-12-14T15:23:49.891268-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_money_migration_spark" name="test_candidate_aov_rounds_the_exact_cent_ratio_once[daily_sales_summary]" time="12.133"><failure message="AssertionError: assert Decimal('1.01') == Decimal('1.00')&#10; +  where Decimal('1.01') = Row(order_date=datetime.date(2026, 12, 14), channel='web', order_attempts=19999, total_orders=19999, unique_customers=...otal_revenue=Decimal('20098.99'), avg_order_value=Decimal('1.01'), total_discounts=Decimal('0.00'), cancelled_orders=0).avg_order_value&#10; +  and   Decimal('1.00') = Decimal('1.00')">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f14e5374050&gt;
+mart = 'daily_sales_summary'
+
+    @pytest.mark.parametrize('mart', ['daily_sales_summary', 'customer_kpis', 'store_performance'])
+    def test_candidate_aov_rounds_the_exact_cent_ratio_once(spark, mart):
+        # The exact mean is 1.004999749987..., immediately below the half-cent.
+        # AVG(DECIMAL(12,2)) returns scale 6 and rounds it to 1.005000 first.
+        orders = spark.range(19999).selectExpr(
+            'CAST(id AS STRING) order_id', "'c' customer_id", "'s' store_id",
+            "DATE '2026-12-14' order_date", "'web' channel", "'Completed' order_status",
+            "CAST(CASE WHEN id &lt; 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) net_revenue",
+            'CAST(0 AS DECIMAL(12,2)) discount_amount')
+        views = {'fact_orders': 'money_aov_orders', 'bronze_customers': 'money_aov_customers',
+                 'bronze_stores': 'money_aov_stores'}
+        orders.createTempView(views['fact_orders'])
+        spark.createDataFrame([('c', 'First', 'Last', 'Regular', 'US', 'Active', '2026-01-01', 0)],
+            'customer_id string, first_name string, last_name string, customer_segment string, '
+            'country string, status string, registration_date string, loyalty_points long').createTempView(views['bronze_customers'])
+        spark.createDataFrame([('s', 'Store', 'Chicago', 'IL', 'Online')],
+            'store_id string, name string, city string, state string, store_type string').createTempView(views['bronze_stores'])
+        class Views(dict):
+            def __missing__(self, key): return 'unused_' + key
+        try:
+            result = spark.sql(candidate_queries(Views(views), date(2026, 12, 14))[mart]).first()
+            assert result.total_orders == 19999
+            assert result.total_revenue == Decimal('20098.99')
+&gt;           assert result.avg_order_value == Decimal('1.00')
+E           AssertionError: assert Decimal('1.01') == Decimal('1.00')
+E            +  where Decimal('1.01') = Row(order_date=datetime.date(2026, 12, 14), channel='web', order_attempts=19999, total_orders=19999, unique_customers=...otal_revenue=Decimal('20098.99'), avg_order_value=Decimal('1.01'), total_discounts=Decimal('0.00'), cancelled_orders=0).avg_order_value
+E            +  and   Decimal('1.00') = Decimal('1.00')
+
+tests/test_money_migration_spark.py:98: AssertionError</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_candidate_aov_rounds_the_exact_cent_ratio_once[customer_kpis]" time="3.349"><failure message="AssertionError: assert Decimal('1.01') == Decimal('1.00')&#10; +  where Decimal('1.01') = Row(customer_id='c', full_name='First Last', customer_segment='Regular', country='US', status='Active', registration_d...avg_order_value=Decimal('1.01'), last_order_date=datetime.date(2026, 12, 14), days_since_last_order=0, tenure_days=347).avg_order_value&#10; +  and   Decimal('1.00') = Decimal('1.00')">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f14e5374050&gt;
+mart = 'customer_kpis'
+
+    @pytest.mark.parametrize('mart', ['daily_sales_summary', 'customer_kpis', 'store_performance'])
+    def test_candidate_aov_rounds_the_exact_cent_ratio_once(spark, mart):
+        # The exact mean is 1.004999749987..., immediately below the half-cent.
+        # AVG(DECIMAL(12,2)) returns scale 6 and rounds it to 1.005000 first.
+        orders = spark.range(19999).selectExpr(
+            'CAST(id AS STRING) order_id', "'c' customer_id", "'s' store_id",
+            "DATE '2026-12-14' order_date", "'web' channel", "'Completed' order_status",
+            "CAST(CASE WHEN id &lt; 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) net_revenue",
+            'CAST(0 AS DECIMAL(12,2)) discount_amount')
+        views = {'fact_orders': 'money_aov_orders', 'bronze_customers': 'money_aov_customers',
+                 'bronze_stores': 'money_aov_stores'}
+        orders.createTempView(views['fact_orders'])
+        spark.createDataFrame([('c', 'First', 'Last', 'Regular', 'US', 'Active', '2026-01-01', 0)],
+            'customer_id string, first_name string, last_name string, customer_segment string, '
+            'country string, status string, registration_date string, loyalty_points long').createTempView(views['bronze_customers'])
+        spark.createDataFrame([('s', 'Store', 'Chicago', 'IL', 'Online')],
+            'store_id string, name string, city string, state string, store_type string').createTempView(views['bronze_stores'])
+        class Views(dict):
+            def __missing__(self, key): return 'unused_' + key
+        try:
+            result = spark.sql(candidate_queries(Views(views), date(2026, 12, 14))[mart]).first()
+            assert result.total_orders == 19999
+            assert result.total_revenue == Decimal('20098.99')
+&gt;           assert result.avg_order_value == Decimal('1.00')
+E           AssertionError: assert Decimal('1.01') == Decimal('1.00')
+E            +  where Decimal('1.01') = Row(customer_id='c', full_name='First Last', customer_segment='Regular', country='US', status='Active', registration_d...avg_order_value=Decimal('1.01'), last_order_date=datetime.date(2026, 12, 14), days_since_last_order=0, tenure_days=347).avg_order_value
+E            +  and   Decimal('1.00') = Decimal('1.00')
+
+tests/test_money_migration_spark.py:98: AssertionError</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_candidate_aov_rounds_the_exact_cent_ratio_once[store_performance]" time="2.009"><failure message="AssertionError: assert Decimal('1.01') == Decimal('1.00')&#10; +  where Decimal('1.01') = Row(store_id='s', store_name='Store', city='Chicago', state='IL', store_type='Online', order_attempts=19999, total_orders=19999, unique_customers=1, total_revenue=Decimal('20098.99'), avg_order_value=Decimal('1.01')).avg_order_value&#10; +  and   Decimal('1.00') = Decimal('1.00')">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f14e5374050&gt;
+mart = 'store_performance'
+
+    @pytest.mark.parametrize('mart', ['daily_sales_summary', 'customer_kpis', 'store_performance'])
+    def test_candidate_aov_rounds_the_exact_cent_ratio_once(spark, mart):
+        # The exact mean is 1.004999749987..., immediately below the half-cent.
+        # AVG(DECIMAL(12,2)) returns scale 6 and rounds it to 1.005000 first.
+        orders = spark.range(19999).selectExpr(
+            'CAST(id AS STRING) order_id', "'c' customer_id", "'s' store_id",
+            "DATE '2026-12-14' order_date", "'web' channel", "'Completed' order_status",
+            "CAST(CASE WHEN id &lt; 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(12,2)) net_revenue",
+            'CAST(0 AS DECIMAL(12,2)) discount_amount')
+        views = {'fact_orders': 'money_aov_orders', 'bronze_customers': 'money_aov_customers',
+                 'bronze_stores': 'money_aov_stores'}
+        orders.createTempView(views['fact_orders'])
+        spark.createDataFrame([('c', 'First', 'Last', 'Regular', 'US', 'Active', '2026-01-01', 0)],
+            'customer_id string, first_name string, last_name string, customer_segment string, '
+            'country string, status string, registration_date string, loyalty_points long').createTempView(views['bronze_customers'])
+        spark.createDataFrame([('s', 'Store', 'Chicago', 'IL', 'Online')],
+            'store_id string, name string, city string, state string, store_type string').createTempView(views['bronze_stores'])
+        class Views(dict):
+            def __missing__(self, key): return 'unused_' + key
+        try:
+            result = spark.sql(candidate_queries(Views(views), date(2026, 12, 14))[mart]).first()
+            assert result.total_orders == 19999
+            assert result.total_revenue == Decimal('20098.99')
+&gt;           assert result.avg_order_value == Decimal('1.00')
+E           AssertionError: assert Decimal('1.01') == Decimal('1.00')
+E            +  where Decimal('1.01') = Row(store_id='s', store_name='Store', city='Chicago', state='IL', store_type='Online', order_attempts=19999, total_orders=19999, unique_customers=1, total_revenue=Decimal('20098.99'), avg_order_value=Decimal('1.01')).avg_order_value
+E            +  and   Decimal('1.00') = Decimal('1.00')
+
+tests/test_money_migration_spark.py:98: AssertionError</failure></testcase><testcase classname="tests.test_money_migration_spark" name="test_candidate_app_customer_average_uses_the_exact_cent_ratio" time="0.957"><failure message="AssertionError: assert Decimal('1.01') == Decimal('1.00')&#10; +  where Decimal('1.01') = Row(customer_count=19999, avg_revenue=Decimal('1.01'), avg_aov=Decimal('1.00'), total_orders=19999).avg_revenue&#10; +  and   Decimal('1.00') = Decimal('1.00')">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f14e5374050&gt;
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f14e48fcce0&gt;
+
+    def test_candidate_app_customer_average_uses_the_exact_cent_ratio(spark, monkeypatch):
+        import retail_candidate_consumers as consumers
+        import retail_candidate_materialization as materialization
+        import test_candidate_consumers as reader_fixtures
+        import test_candidate_release as storage
+        # Generated publication metadata selects the shipped query; only its
+        # immutable Delta relation is mapped to an equivalent local fixture view.
+        with monkeypatch.context() as context:
+            context.setattr(materialization, 'frame_content_evidence', storage.content)
+            _, resolution = reader_fixtures.resolution('money')
+        query = consumers.money_queries(resolution)['metrics']['customers']
+        relation = consumers.relation_sql(resolution['bindings']['customer_kpis'])
+        assert query.count(relation) == 1
+        frame = spark.range(19999).selectExpr(
+            "CAST(CASE WHEN id &lt; 10000 THEN '1.00' ELSE '1.01' END AS DECIMAL(22,2)) total_revenue",
+            'CAST(1 AS BIGINT) total_orders')
+        frame.createTempView('money_app_average_customers')
+        try:
+            result = spark.sql(query.replace(relation, 'money_app_average_customers')).first()
+            assert result.customer_count == result.total_orders == 19999
+&gt;           assert result.avg_revenue == Decimal('1.00')
+E           AssertionError: assert Decimal('1.01') == Decimal('1.00')
+E            +  where Decimal('1.01') = Row(customer_count=19999, avg_revenue=Decimal('1.01'), avg_aov=Decimal('1.00'), total_orders=19999).avg_revenue
+E            +  and   Decimal('1.00') = Decimal('1.00')
+
+tests/test_money_migration_spark.py:123: AssertionError</failure></testcase></testsuite></testsuites>

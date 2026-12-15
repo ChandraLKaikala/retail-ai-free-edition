@@ -442,6 +442,331 @@
       "regression_test": "tests/test_app_rendering.py::test_available_table_labels_follow_the_configured_catalog",
       "verification_detail": "CORRECTED_EXECUTED_JS_AND_ROUTE_PASS_NATIVE_BROWSER_BLOCKED",
       "implementation_commit": "6fc2f07cf1ff759cc344827b72ed8068822b5fd0"
+    },
+    {
+      "id": "RET-AUDIT-MONEY-002",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P2",
+      "title": "Candidate monetary averages double-round just-below-half-cent means",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+      "locations": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+          "lines": [
+            193,
+            229
+          ],
+          "cell": null
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_candidate_consumers.py",
+          "lines": [
+            158,
+            162
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "AVG of exact-cent amounts rounds to scale6 before final cent rounding; direct division paths also lacked a common exact-ratio contract.",
+      "evidence": "Four actual candidate daily/customer/store and optional App SQL regressions fail on19999 generated rows:20098.99 total incorrectly averages1.01 rather than1.00. issue-average-before.xml and issue-reconciliation-validation.json bind the evidence.",
+      "root_cause": "An intermediate DECIMAL AVG rounding can cross the final HALF_UP cent boundary.",
+      "technical_impact": "Candidate AOV and App customer-revenue mean can differ from the exact source cents by one cent.",
+      "business_impact": "Historical financial reconciliation and consumer averages cannot be accepted under an inconsistent rounding contract.",
+      "correction": "Add an exact Decimal cent quotient/remainder helper and use it for all candidate batch/stream/App monetary means. Widen the divisible numerator to38digits; preserve empty policies and reject invalid operands.",
+      "regression_test": "tests/test_money_migration_spark.py average/oracle cases; tests/test_stream_candidate_contract.py streaming average; tests/test_candidate_refresh.py changed-module no-change rejection.",
+      "deployment_implications": "No active legacy table/checkpoint/reader changes. New module digests require a new full-history dry-run/candidate; native historical acceptance and explicit reader cutover approval remain required.",
+      "rollback_implications": "Revert helper and callers together via reviewed source commit if needed; never relabel/rewrite old pinned generations. Approved later consumer rollback must use retained verified generation pins.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "138 affected cases+33subtests pass; strengthened refresh7 and full divisor boundary4 reruns pass; native blocked.",
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_money_migration.py",
+      "baseline_lines": "193;201;229; optional App158-162",
+      "notebook_cell": null,
+      "implementation_commit": "f8366513bbe40eee3e416af24faa16993931b14b"
+    },
+    {
+      "id": "RET-CI-002",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P1",
+      "title": "Release guard omitted the specification behind a job environment key",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+      "locations": [
+        {
+          "path": ".github/databricks_release_check.py",
+          "lines": [
+            240,
+            300
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "The job comparison checked environment_key but omitted the referenced environments[].spec in saved plans and live readback.",
+      "evidence": "Root-generated actual saved-plan/skip/readback paths accepted changed dependencies/runtime and missing/duplicate environment declarations. The36-case Retail guard suite now rejects those payloads.",
+      "root_cause": "Release entrypoint comparison checked the task environment key but omitted its declared specification.",
+      "technical_impact": "Same-key dependency/runtime drift could pass release verification despite an explicitly pinned Retail ML environment.",
+      "business_impact": "A deployment could be certified against a different ML runtime dependency contract than the reviewed source.",
+      "correction": "Complete environment specs and references must match; changed or ambiguous metadata denies verification.",
+      "regression_test": ".github/test_databricks_release_check.py three new environment specification/reference methods;36 targeted cases pass.",
+      "deployment_implications": "Guard may correctly block future drifted plans/readbacks. No job environment, schedule, resource ID or binding is changed.",
+      "rollback_implications": "Revert the guard/test/doc patch together on a review branch; reverting removes the new verification protection. No table/schema/checkpoint rollback is needed.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "Generated saved/live payload checks and36 Retail unit cases pass. Actual native plan remains blocked.",
+      "path": ".github/databricks_release_check.py",
+      "baseline_lines": "240-300",
+      "notebook_cell": null,
+      "implementation_commit": "f8366513bbe40eee3e416af24faa16993931b14b"
+    },
+    {
+      "id": "RET-OPS-001",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P2",
+      "title": "Malformed enclosing schedule metadata aborts the read-only reporter",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+      "locations": [
+        {
+          "path": ".github/databricks_schedule_status.py",
+          "lines": [
+            19,
+            39
+          ],
+          "cell": null
+        },
+        {
+          "path": ".github/databricks_schedule_status.py",
+          "lines": [
+            80,
+            134
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "Six generated null/scalar/list schedule payloads abort the operational report with AttributeError.",
+      "evidence": "Six generated null/scalar/list payloads reproduce AttributeError;14Retail helper cases and all six corrected probes pass.",
+      "root_cause": "Schedule member values were validated, but the enclosing object was assumed to be a dictionary before get().",
+      "technical_impact": "Malformed or absent schedule metadata prevents operational reporting instead of retaining an unknown schedule and observed history.",
+      "business_impact": "An operator loses useful run/failure evidence when schedule metadata cannot be evaluated.",
+      "correction": "Unknown enclosing shapes return SCHEDULE_NOT_EVALUATED; separately observed prior failures remain visible.",
+      "regression_test": ".github/test_databricks_schedule_status.py malformed schedule case with six subtest payloads.",
+      "deployment_implications": "Read-only metadata helper only; no schedule/resource/workload changes. Actual live readback is blocked.",
+      "rollback_implications": "Revert only the reporter commit if required; retain historical run evidence and investigate malformed metadata. No data, state or schedule rollback is involved.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "14Retail unit cases pass; native reporting blocked.",
+      "path": ".github/databricks_schedule_status.py",
+      "baseline_lines": ".github/databricks_schedule_status.py:19-39; .github/databricks_schedule_status.py:80-134",
+      "notebook_cell": null,
+      "implementation_commit": "0b98050a86de137522fd426c0621cd384c5082c7"
+    },
+    {
+      "id": "RET-AGENT-001",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P2",
+      "title": "Optional agent evidence loses UTC identity at classic Spark timestamp boundaries",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+      "locations": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            208,
+            280
+          ],
+          "cell": 8
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            282,
+            309
+          ],
+          "cell": 8
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            601,
+            609
+          ],
+          "cell": 16
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            109,
+            124
+          ],
+          "cell": 5
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            59,
+            59
+          ],
+          "cell": 4
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+          "lines": [
+            447,
+            499
+          ],
+          "cell": 14
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            30,
+            30
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            31,
+            32
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            196,
+            196
+          ],
+          "cell": 5
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py",
+          "lines": [
+            198,
+            200
+          ],
+          "cell": 5
+        }
+      ],
+      "existing_implementation": "Classic Spark collects TIMESTAMP as a naive driver-local datetime and interprets naive Python write values in driver-local time. The agent compared them with naive UTC or stripped timezone from actual UTC instants. Under America/Chicago a future score can pass; exact48-hour alerts/evaluations can fail; UTC writer values shift6hours.",
+      "evidence": "Actual generated local Spark3.5.8 tests preserve1MetricTool failure,3dependent-reader failures and1writer failure, with passing UTC controls. Driver timezone CST/CDT and timestamp converter source are recorded; no native reproduction is claimed.",
+      "root_cause": "Session SQL timezone UTC does not change Python local-time serialization/deserialization. Removing tzinfo or treating collected naive values as UTC loses the represented instant.",
+      "technical_impact": "Future or expired evidence can be misclassified; exact-window valid evidence can be rejected; written evaluation/validation instants and labelled operation timestamps can shift.",
+      "business_impact": "Optional assistant responses and run-specific acceptance can appear fresh or fail against the wrong time, undermining audit evidence.",
+      "correction": "Score/quality/alert/operation freshness is decided in SQL; operation/evaluation collectors retain explicit offsets for the existing verifier; actual Spark interaction/evaluation/terminal/validation writes receive aware UTC values. Pure verifier fixture semantics and the48-hour threshold remain unchanged.",
+      "regression_test": "tests/test_agent_metric_sql.py19new parameterized actual-SQL/read-write cases;59affected agent/privacy tests pass, then6quote-portability cases pass. Privacy fixture import-path setup is explicit without changing its assertions.",
+      "deployment_implications": "Notebook source changes require normal approved deployment. Schema, resource, schedule and checkpoint identities stay unchanged. No existing timestamp history is rewritten.",
+      "rollback_implications": "Revert read/write boundary corrections together only through a reviewed commit; never bulk-shift historical timestamps without originating-timezone and source evidence plus approval.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "Generated SQL/read/write observations pass onUTCandChicago drivers; native behavior and old history need read-only verification.",
+      "path": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py",
+      "baseline_lines": "RetailAI_EndToEnd_Lakehouse/05_genai_agent.py:208-280; RetailAI_EndToEnd_Lakehouse/05_genai_agent.py:282-309; RetailAI_EndToEnd_Lakehouse/05_genai_agent.py:601-609; RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py:109-124; RetailAI_EndToEnd_Lakehouse/05_genai_agent.py:59-59; RetailAI_EndToEnd_Lakehouse/05_genai_agent.py:447-499; RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py:30-30; RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py:31-32; RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py:196-196; RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py:198-200",
+      "notebook_cell": 8,
+      "implementation_commit": "0b98050a86de137522fd426c0621cd384c5082c7"
+    },
+    {
+      "id": "RET-TIME-001",
+      "repository": "ChandraLKaikala/retail-ai-free-edition",
+      "severity": "P1",
+      "title": "Preserve UTC instants at Python/Spark serialization and historical reconciliation boundaries",
+      "classification": "CONFIRMED_DEFECT",
+      "baseline_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+      "locations": [
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            44,
+            44
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/01_bronze_ingestion.py",
+          "lines": [
+            837,
+            837
+          ],
+          "cell": 9
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            49,
+            49
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/03_data_quality_checks.py",
+          "lines": [
+            223,
+            223
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            48,
+            48
+          ],
+          "cell": 3
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            301,
+            301
+          ],
+          "cell": 8
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            314,
+            314
+          ],
+          "cell": 8
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            433,
+            434
+          ],
+          "cell": 8
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py",
+          "lines": [
+            468,
+            468
+          ],
+          "cell": 9
+        },
+        {
+          "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+          "lines": [
+            75,
+            75
+          ],
+          "cell": null
+        }
+      ],
+      "existing_implementation": "UTC offsets were removed from Bronze/quality/stream Python timestamp values and retained-history bounds before Spark serialization; collected event time was treated as naive UTC for lag.",
+      "evidence": "Local Spark3.5.8 with SQL UTC and UTC/Chicago/Kolkata drivers: five of seven baseline cases fail; a stronger actual aggregate repeats two failures. A true in-window event is rejected as NO_SOURCE_EVIDENCE on Kolkata, and true60-second lag is reported21660or0. Current7cases and5quality/2retry fixture cases pass. See issue-core-utc-review.json.",
+      "root_cause": "UTC offsets were discarded before Python datetime values entered createDataFrame, F.lit and SQL arguments. PySpark TimestampType and DatetimeConverter interpret naive values in the driver timezone. Collected TimestampType values were also treated as naive UTC when calculating lag, and validated UTC reconciliation interval bounds were stripped before F.lit.",
+      "technical_impact": "A non-UTC driver shifts ingestion/quality/stream telemetry timestamps, misstates event lag, and selects the wrong closed UTC reconciliation interval. An engine-correct event within the requested interval is falsely reported as NO_SOURCE_EVIDENCE. The UTC driver control does not expose the error.",
+      "business_impact": "Incorrect freshness/lag evidence can mislead operations, and a shifted retained-history interval can incorrectly reject or assess migration parity. No live data incident is asserted; deployed driver timezone and native behavior remain unverified.",
+      "correction": "Retain timezone-aware UTC clocks for Bronze, quality, microbatch and summary Python-to-Spark values. Keep duration arithmetic consistently aware. Calculate maximum accepted event epoch microseconds in the existing aggregate, then compare that numeric epoch with the aware UTC clock. No additional Spark action and no physical output schema change. Keep validated UTC-aware start/end bounds when constructing F.lit predicates in actual retained-history reconciliation. Keep the existing UTC business date and generator string semantics; leave notebook02 explicit UTC-session SQL timestamp strings unchanged. Update two existing behavioral fixture values to match the aware clock/numeric aggregate contract without changing any assertions.",
+      "regression_test": "tests/test_utc_spark_boundaries.py:3methods/7actual Spark cases; original actual-aggregate and UTC controls retained. Dependent quality/retry fixture assertions remain unchanged and pass.",
+      "deployment_implications": "Timestamp schemas, checkpoint paths, source keys, resources and schedule remain unchanged. Reconciliation module digest changes invalidate previous no-change receipts. Fresh full retained-history dry-run/native parity is required before separately approved migration/cutover; no historical metadata was rewritten.",
+      "rollback_implications": "Revert matching clock/duration/lag/window code through a reviewed new commit if necessary; retain raw events, checkpoints, Delta versions and immutable candidate releases. Do not shift any historical timestamp or reset state without source/runtime evidence and explicit approval.",
+      "verification_status": "CORRECTED_LOCAL_PASS",
+      "verification_detail": "7new local Spark cases plus5quality/2retry passes;2pure receipt probes reject old module digest. Native runtime/timezone exposure and historical reconciliation remain blocked.",
+      "path": "RetailAI_EndToEnd_Lakehouse/retail_stream_reconciliation.py",
+      "baseline_lines": "75; other exact file/cell ranges are in locations",
+      "notebook_cell": null,
+      "implementation_commit": "0b98050a86de137522fd426c0621cd384c5082c7"
     }
   ],
   "followup_scope": "RET-AUDIT-CI-001 was introduced by audit commit 5c10768f5b9c170ffa8e179d011611b39c2a79c7, absent from the original baseline. The enclosing follow-up commit identifies its correction; exact executable digests are in ci-followup-evidence.json.",
@@ -471,5 +796,25 @@
     "current_owner_main": "0c734221742f695b26ae57ed154b6c8db95c640f",
     "tested_source_commit": "daa8d1cd583aedf1628b1089b536a5fe733a4bb1",
     "source_equivalence_receipt": "continuation-branch-equivalence.json"
+  },
+  "issue_reconciliation_scope": {
+    "baseline_main_commit": "b7c7b95503a6b405ef007a16ff1ab51f6ccf6eef",
+    "source_commit": "0b98050a86de137522fd426c0621cd384c5082c7",
+    "branch": "audit/2026-12-14-retail-evidence-reconciliation",
+    "new_findings": [
+      "RET-AUDIT-MONEY-002",
+      "RET-CI-002",
+      "RET-OPS-001",
+      "RET-AGENT-001",
+      "RET-TIME-001"
+    ],
+    "requirements": 60,
+    "native_blocked": true,
+    "local_cases_distinct": 256,
+    "local_case_executions": 278,
+    "subtests_separate": 33,
+    "full_final_ci": "Required from final exact review-head publication receipt",
+    "historical_annex_rows": 153,
+    "extra_legacy_rows": 9
   }
 }

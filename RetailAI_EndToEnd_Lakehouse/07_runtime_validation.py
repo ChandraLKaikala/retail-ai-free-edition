@@ -27,9 +27,9 @@ from retail_quality_policy import required_business_date_queries
 from retail_demand_forecast import verified_forecast_product_version
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-RUN_ID=str(uuid.uuid4())[:8]; NOW=datetime.now(timezone.utc).replace(tzinfo=None); checks=[]
+RUN_ID=str(uuid.uuid4())[:8]; NOW_UTC=datetime.now(timezone.utc); NOW=NOW_UTC.replace(tzinfo=None); checks=[]
 def add(name,category,status,value,expected,detail=""):
-    checks.append(Row(check_name=name,category=category,status=status,actual_value=str(value),expected_value=str(expected),detail=str(detail)[:1000],run_id=RUN_ID,evaluated_at=NOW))
+    checks.append(Row(check_name=name,category=category,status=status,actual_value=str(value),expected_value=str(expected),detail=str(detail)[:1000],run_id=RUN_ID,evaluated_at=NOW_UTC))
 def scalar(sql): return spark.sql(sql).first()[0]
 
 # COMMAND ----------
@@ -110,16 +110,25 @@ if validate_optional:
         )
         data_identity = evaluation_data_identity(spark, CAT)
         evaluations = (spark.table(f"{CAT}.retail_genai.evaluation_results")
-                       .where(f"run_id = '{evaluation_run_id}'").limit(len(EVALUATION_CASES) + 1).collect())
+                       .where(f"run_id = '{evaluation_run_id}'")
+                       .selectExpr("*", "date_format(evaluated_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS evaluated_at_utc")
+                       .limit(len(EVALUATION_CASES) + 1).collect())
+        # Preserve an explicit offset through classic Spark's Python boundary;
+        # its default TIMESTAMP collector can return driver-local naive values.
+        evaluations = [{**row.asDict(), "evaluated_at": datetime.fromisoformat(row.evaluated_at_utc)
+                        if row.evaluated_at_utc is not None else None} for row in evaluations]
         receipts = spark.sql(f"""
-            SELECT status, rows_written, end_time FROM {CAT}.retail_monitoring.pipeline_runs
+            SELECT status, rows_written,
+                   date_format(end_time, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS end_time_utc
+            FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE run_id = '{evaluation_run_id}' AND notebook = '05_genai_agent'
             LIMIT 2
         """).collect()
         passed = (
             len(receipts) == 1 and receipts[0]["status"] == "SUCCEEDED"
             and receipts[0]["rows_written"] == len(EVALUATION_CASES)
-            and fresh(receipts[0]["end_time"], NOW)
+            and fresh(datetime.fromisoformat(receipts[0]["end_time_utc"])
+                      if receipts[0]["end_time_utc"] is not None else None, NOW)
             and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id, *data_identity)
             and evaluation_data_identity(spark, CAT) == data_identity
         )
@@ -193,9 +202,9 @@ spark.sql(f"COMMENT ON TABLE {CAT}.retail_monitoring.validation_results_history 
 counts={r['status']:r['count'] for r in res.groupBy('status').count().collect()}
 print(f"PASS={counts.get('PASS',0)} | FAIL={counts.get('FAIL',0)} | SKIP={counts.get('SKIP',0)}")
 validation_status = 'FAILED' if counts.get('FAIL',0)>0 else 'SUCCEEDED'
-validation_finished = datetime.now(timezone.utc).replace(tzinfo=None)
-_val_duration = round((validation_finished - NOW).total_seconds(), 2)
-run_df = spark.createDataFrame([(RUN_ID,'07_runtime_validation','validation',validation_status,int(len(checks)),NOW,validation_finished,_val_duration,PROJECT_VERSION,'free-edition',
+validation_finished = datetime.now(timezone.utc)
+_val_duration = round((validation_finished - NOW_UTC).total_seconds(), 2)
+run_df = spark.createDataFrame([(RUN_ID,'07_runtime_validation','validation',validation_status,int(len(checks)),NOW_UTC,validation_finished,_val_duration,PROJECT_VERSION,'free-edition',
                                  '' if validation_status=='SUCCEEDED' else 'One or more runtime validation checks failed')],
     ['run_id','notebook','layer','status','rows_written','start_time','end_time','duration_seconds','project_version','environment','error_message'])
 run_df.write.format('delta').mode('append').saveAsTable(f"{CAT}.retail_monitoring.pipeline_runs")

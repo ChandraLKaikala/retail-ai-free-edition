@@ -143,6 +143,16 @@ class ScheduleStatusTests(unittest.TestCase):
                 snapshot = summarize({**self.schedule, **change}, [], self.now)
                 self.assertEqual(snapshot["status"], "SCHEDULE_NOT_EVALUATED")
 
+    def test_malformed_schedule_object_retains_observed_failure(self):
+        failed = fake_run(91, self.tick, result="FAILED")
+        for schedule in (None, False, 0, "invalid", [], ["invalid"]):
+            with self.subTest(schedule=schedule):
+                self.assertIsNone(latest_daily_tick(schedule, self.now))
+                snapshot = summarize(schedule, [failed], self.now)
+                self.assertEqual(snapshot["status"], "SCHEDULE_NOT_EVALUATED")
+                self.assertEqual(snapshot["last_failure"], failed)
+                self.assertIsNone(snapshot["latest_scheduled_success"])
+
     def test_date_rollover_and_dst_in_schedule_timezone(self):
         schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}
         self.assertEqual(latest_daily_tick(schedule, datetime(2026, 3, 9, 5, 1, tzinfo=UTC)),

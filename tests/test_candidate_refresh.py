@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import date, datetime, timezone
+import hashlib
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -33,6 +34,8 @@ def planned_stream(monkeypatch, store=None, version=7, amount="27.00", previous=
     store.conf = SimpleNamespace(get=lambda _: "UTC")
     receipt = deepcopy(plan["source_receipt"])
     receipt["source_revision"] = REVISION
+    receipt["module_sha256"]["retail_monetary_contract.py"] = hashlib.sha256(
+        Path(money.__file__).with_name("retail_monetary_contract.py").read_bytes()).hexdigest()
     receipt["candidate_content"] = deepcopy(plan["source_receipt"]["candidate_content"])
     if previous:
         receipt["refresh_window_policy"] = "FULL_HISTORY_REQUIRED_WINDOW_MAY_BE_EMPTY"
@@ -75,6 +78,18 @@ def test_two_source_intervals_refresh_then_no_change_and_retry_create_no_extra_e
     assert no_change["status"] == "NO_SOURCE_OR_CONTRACT_CHANGE"
     assert refresh.apply_candidate_refresh(store, no_change, APPROVAL, True)["persistent_mutations"] is False
     assert store.writes == before and one["release"]["release_id"] != two["release"]["release_id"]
+
+    # A previous implementation remains readable as history, but unchanged
+    # input Delta versions do not permit skipping its full-history rebuild.
+    old_release = deepcopy(two["release"])
+    old_receipt = old_release["plan"]["source_receipt"]
+    old_receipt["module_sha256"]["retail_monetary_contract.py"] = "0" * 64
+    old_receipt["receipt_sha256"] = candidate._digest(
+        {k: v for k, v in old_receipt.items() if k != "receipt_sha256"})
+    monkeypatch.setattr(refresh, "_current", lambda *_: (two["head"], old_release))
+    rebuilt = refresh.plan_stream_refresh(store, "workspace", CAT, START, END, ASOF, REVISION)
+    assert rebuilt["status"] == "READY_FOR_APPROVED_REFRESH"
+    assert rebuilt["receipt"] == second["receipt"] and store.writes == before
 
 
 def test_stream_refresh_partial_candidate_and_publication_fault_resume_same_plan(monkeypatch):
@@ -119,7 +134,9 @@ def test_money_refresh_reuses_existing_dry_run_preparation_and_publish_contract(
     sources = {"bronze_orders": release.table_pin(store, source)}
     names = {*money.OUTPUT_KEYS, *("bronze_" + name for name in money.MONEY_INPUTS)}
     frames = {name: Frame(store, [("10.01",)], "amount string") for name in names}
-    receipt = {"sources": sources, "module_sha256": {"retail_money_migration.py": __import__("hashlib").sha256(Path(money.__file__).read_bytes()).hexdigest()},
+    receipt = {"sources": sources, "module_sha256": {
+                   name: hashlib.sha256(Path(money.__file__).with_name(name).read_bytes()).hexdigest()
+                   for name in ("retail_money_migration.py", "retail_monetary_contract.py")},
                "as_of_date": "2020-01-01", "candidate_outputs": {n: f.schema.jsonValue() for n, f in frames.items()},
                "candidate_content": candidate.output_content_evidence(frames), "persistent_mutations": False,
                "status": "REQUIRES_REVIEW_AND_NATIVE_CUTOVER_APPROVAL"}
@@ -143,6 +160,18 @@ def test_money_refresh_reuses_existing_dry_run_preparation_and_publish_contract(
     no_change = refresh.plan_money_refresh(store, "workspace", CAT, date(2020, 1, 1))
     assert no_change["status"] == "NO_SOURCE_OR_CONTRACT_CHANGE" and events[-1] == "apply"
     assert refresh.apply_candidate_refresh(store, no_change, APPROVAL, True)["persistent_mutations"] is False
+
+    old_release = deepcopy(result["release"])
+    old_receipt = old_release["plan"]["source_receipt"]
+    old_receipt["module_sha256"]["retail_monetary_contract.py"] = "0" * 64
+    old_receipt["receipt_sha256"] = candidate._digest(
+        {k: v for k, v in old_receipt.items() if k != "receipt_sha256"})
+    monkeypatch.setattr(refresh, "_current", lambda *_: (result["head"], old_release))
+    before = list(store.writes)
+    rebuilt = refresh.plan_money_refresh(store, "workspace", CAT, date(2020, 1, 1))
+    assert rebuilt["status"] == "READY_FOR_APPROVED_REFRESH"
+    assert rebuilt["receipt"] == receipt and events[-2:] == ["read-only-money-reconciliation", "plan"]
+    assert store.writes == before
 
 
 def test_refresh_requires_boolean_opt_in_and_unchanged_source_code(monkeypatch):

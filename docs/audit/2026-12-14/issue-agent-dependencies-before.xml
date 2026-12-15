@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="6" time="16.006" timestamp="2026-12-14T16:01:45.116787-06:00" hostname="e5b1f63cca6f"><testcase classname="tests.test_agent_metric_sql" name="test_actual_alert_freshness_boundaries_are_driver_timezone_independent[get_alerts-UTC]" time="9.166" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_alert_freshness_boundaries_are_driver_timezone_independent[get_alerts-America/Chicago]" time="0.364"><failure message="RuntimeError: Incomplete Retail anomaly evidence.">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f0e57d9fd10&gt;
+driver_timezone = 'America/Chicago', method = 'get_alerts'
+
+    @pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+    @pytest.mark.parametrize("method", ["get_alerts", "get_pipeline_status"])
+    def test_actual_alert_freshness_boundaries_are_driver_timezone_independent(spark, driver_timezone, method):
+        previous_timezone = os.environ.get("TZ")
+        os.environ["TZ"] = driver_timezone
+        time.tzset()
+        at = datetime.now(timezone.utc)
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return at if tz is not None else at.replace(tzinfo=None)
+    
+        def execute(statement):
+            stamp = at.replace(tzinfo=None).isoformat(sep=" ", timespec="microseconds")
+            return spark.sql(statement.replace("workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")
+                             .replace("current_timestamp()", f"TIMESTAMP '{stamp}'"))
+        scope = load("05_genai_agent.py", {"AlertTool"}, CAT="workspace", math=math,
+                     datetime=Clock, spark=SimpleNamespace(sql=execute))
+        tool = scope["AlertTool"]()
+        timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                      (at - timedelta(hours=48, microseconds=1), False),
+                      (at, True), (at + timedelta(hours=1), False), (None, False)]
+        try:
+            for stamp, expected_fresh in timestamps:
+                spark.createDataFrame([("customer", 0.8, "high", stamp)],
+                    "entity_id string, anomaly_score double, severity string, detected_at timestamp"
+                ).createOrReplaceTempView("pinned_anomaly_events")
+                spark.createDataFrame([("run", "04_ml_training", "gold", "SUCCEEDED", stamp)],
+                    "run_id string, notebook string, layer string, status string, end_time timestamp"
+                ).createOrReplaceTempView("agent_runs_fixture")
+                if expected_fresh:
+&gt;                   assert len(getattr(tool, method)()) == 1, (driver_timezone, method, stamp)
+                               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_metric_sql.py:154: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;&lt;run_path&gt;.AlertTool object at 0x7f0e567cdd30&gt;, limit = 10
+
+&gt;   ???
+E   RuntimeError: Incomplete Retail anomaly evidence.
+
+05_genai_agent.py:301: RuntimeError</failure></testcase><testcase classname="tests.test_agent_metric_sql" name="test_actual_alert_freshness_boundaries_are_driver_timezone_independent[get_pipeline_status-UTC]" time="1.106" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_alert_freshness_boundaries_are_driver_timezone_independent[get_pipeline_status-America/Chicago]" time="0.286"><failure message="RuntimeError: Incomplete or stale Retail pipeline evidence.">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f0e57d9fd10&gt;
+driver_timezone = 'America/Chicago', method = 'get_pipeline_status'
+
+    @pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+    @pytest.mark.parametrize("method", ["get_alerts", "get_pipeline_status"])
+    def test_actual_alert_freshness_boundaries_are_driver_timezone_independent(spark, driver_timezone, method):
+        previous_timezone = os.environ.get("TZ")
+        os.environ["TZ"] = driver_timezone
+        time.tzset()
+        at = datetime.now(timezone.utc)
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return at if tz is not None else at.replace(tzinfo=None)
+    
+        def execute(statement):
+            stamp = at.replace(tzinfo=None).isoformat(sep=" ", timespec="microseconds")
+            return spark.sql(statement.replace("workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")
+                             .replace("current_timestamp()", f"TIMESTAMP '{stamp}'"))
+        scope = load("05_genai_agent.py", {"AlertTool"}, CAT="workspace", math=math,
+                     datetime=Clock, spark=SimpleNamespace(sql=execute))
+        tool = scope["AlertTool"]()
+        timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                      (at - timedelta(hours=48, microseconds=1), False),
+                      (at, True), (at + timedelta(hours=1), False), (None, False)]
+        try:
+            for stamp, expected_fresh in timestamps:
+                spark.createDataFrame([("customer", 0.8, "high", stamp)],
+                    "entity_id string, anomaly_score double, severity string, detected_at timestamp"
+                ).createOrReplaceTempView("pinned_anomaly_events")
+                spark.createDataFrame([("run", "04_ml_training", "gold", "SUCCEEDED", stamp)],
+                    "run_id string, notebook string, layer string, status string, end_time timestamp"
+                ).createOrReplaceTempView("agent_runs_fixture")
+                if expected_fresh:
+&gt;                   assert len(getattr(tool, method)()) == 1, (driver_timezone, method, stamp)
+                               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_metric_sql.py:154: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;&lt;run_path&gt;.AlertTool object at 0x7f0e5a5fc170&gt;
+
+&gt;   ???
+E   RuntimeError: Incomplete or stale Retail pipeline evidence.
+
+05_genai_agent.py:315: RuntimeError</failure></testcase><testcase classname="tests.test_agent_metric_sql" name="test_actual_optional_evaluation_collectors_preserve_utc_instants[UTC]" time="3.136" /><testcase classname="tests.test_agent_metric_sql" name="test_actual_optional_evaluation_collectors_preserve_utc_instants[America/Chicago]" time="1.540"><failure message="AssertionError: ('America/Chicago', 'evaluated_at', datetime.datetime(2026, 12, 12, 22, 1, 59, 574301, tzinfo=datetime.timezone.utc), [('agent_routing_eval', 'genai', 'FAIL', False, True, 'Evaluations: 63; terminal receipts: 1')])&#10;assert 'FAIL' == 'PASS'&#10;  &#10;  - PASS&#10;  + FAIL">spark = &lt;pyspark.sql.session.SparkSession object at 0x7f0e57d9fd10&gt;
+driver_timezone = 'America/Chicago'
+
+    @pytest.mark.parametrize("driver_timezone", ["UTC", "America/Chicago"])
+    def test_actual_optional_evaluation_collectors_preserve_utc_instants(spark, driver_timezone):
+        previous_timezone = os.environ.get("TZ")
+        os.environ["TZ"] = driver_timezone
+        time.tzset()
+        at = datetime.now(timezone.utc)
+        tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text())
+        optional = next(node for node in tree.body if isinstance(node, ast.If)
+                        and isinstance(node.test, ast.Name) and node.test.id == "validate_optional")
+        code = compile(ast.Module(body=[optional], type_ignores=[]), "optional-evaluation", "exec")
+        widgets = SimpleNamespace(text=lambda *args: None,
+            get=lambda name: {"deployed_source_revision": SOURCE, "evaluation_run_id": RUN}[name])
+        timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
+                      (at - timedelta(hours=48, microseconds=1), False),
+                      (at, True), (at + timedelta(hours=1), False), (None, False)]
+        try:
+            for field in ("evaluated_at", "end_time"):
+                for stamp, expected_fresh in timestamps:
+                    rows = [{**row, "evaluated_at": at - timedelta(hours=1)} for row in passing_rows()]
+                    if field == "evaluated_at":
+                        rows[0][field] = stamp
+                    # Infer the full valid contract once; nullable timestamp changes
+                    # preserve that schema so null evidence is exercised explicitly.
+                    schema = spark.createDataFrame([{**row, "evaluated_at": at} for row in passing_rows()]).schema
+                    evaluations = spark.createDataFrame(rows, schema)
+                    spark.createDataFrame([(RUN, "05_genai_agent", "SUCCEEDED", len(rows),
+                                            stamp if field == "end_time" else at - timedelta(hours=1))],
+                        "run_id string, notebook string, status string, rows_written long, end_time timestamp"
+                    ).createOrReplaceTempView("agent_runs_fixture")
+                    observed = []
+                    fixture = SimpleNamespace(table=lambda _: evaluations,
+                        sql=lambda query: spark.sql(query.replace(
+                            "workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")))
+                    scope = {**CONTRACT, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
+                             "CAT": "workspace", "validate_optional": True, "datetime": datetime,
+                             "timezone": timezone, "timedelta": timedelta,
+                             "NOW": at.replace(tzinfo=None), "add": lambda *args: observed.append(args),
+                             "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION)}
+                    exec(code, scope)
+&gt;                   assert observed[0][2] == ("PASS" if expected_fresh else "FAIL"), (
+                        driver_timezone, field, stamp, observed)
+E                       AssertionError: ('America/Chicago', 'evaluated_at', datetime.datetime(2026, 12, 12, 22, 1, 59, 574301, tzinfo=datetime.timezone.utc), [('agent_routing_eval', 'genai', 'FAIL', False, True, 'Evaluations: 63; terminal receipts: 1')])
+E                       assert 'FAIL' == 'PASS'
+E                         
+E                         - PASS
+E                         + FAIL
+
+tests/test_agent_metric_sql.py:207: AssertionError</failure></testcase></testsuite></testsuites>
