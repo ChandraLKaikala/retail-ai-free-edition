@@ -1,6 +1,7 @@
 """Exercise clean install, migration, and recovery on real local Delta tables."""
 
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -66,6 +67,20 @@ class DeltaReleaseAcceptance(unittest.TestCase):
         current = DeltaTable(self.target)
         self.assertEqual(current.version(), 0)
         self.assertCountEqual(current.to_pyarrow_table(engine="datafusion").to_pylist(), self.legacy)
+
+    def test_profile_merge_retries_keep_first_measurement_for_each_generation(self):
+        notebook = Path(__file__).parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py"
+        sql = notebook.read_text().split("MERGE INTO {ML}.scoring_feature_profiles t USING ml_scoring_profile s")[1]
+        predicate = re.fullmatch(r"\s*ON (.+?)\s+WHEN NOT MATCHED THEN INSERT \*", sql.split('"""')[0])
+        self.assertIsNotNone(predicate)
+        original = {"scoring_run_id": "old", "value": 1}
+        first = {"scoring_run_id": "new", "value": 2}
+        write_deltalake(self.target, rows([original]))
+        for row in (first, first, dict(first, value=3)):
+            (DeltaTable(self.target).merge(rows([row]), predicate.group(1), source_alias="s", target_alias="t")
+             .when_not_matched_insert_all().execute())
+        actual = DeltaTable(self.target).to_pyarrow_table(engine="datafusion").to_pylist()
+        self.assertCountEqual(actual, [original, first])
 
     def test_interrupted_publication_leaves_old_pointer_and_retry_is_idempotent(self):
         pointer = self.target.parent / "active"

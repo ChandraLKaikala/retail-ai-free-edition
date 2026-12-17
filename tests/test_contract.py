@@ -1055,23 +1055,25 @@ def test_scoring_publish_failures_keep_previous_generation():
     spec.loader.exec_module(module)
     db = sqlite3.connect(":memory:")
     db.executescript("create table live(id text); insert into live values('old'); create table stage(id text);")
-    def interrupted():
+    def interrupted(*_):
         raise RuntimeError("interrupted")
     def stage():
         db.execute("delete from stage")
         db.execute("insert into stage values('new')")
         db.commit()
-    def commit(fail=False):
+        return "stage-version"
+    def commit(pin, fail=False):
+        assert pin == "stage-version"
         with db:
             db.execute("delete from live")
             if fail:
                 interrupted()
             db.execute("insert into live select * from stage")
-    for steps in [(interrupted,lambda:None,commit),(stage,interrupted,commit),(stage,lambda:None,lambda:commit(True))]:
+    for steps in [(interrupted,lambda pin:1,commit),(stage,interrupted,commit),(stage,lambda pin:1,lambda pin:commit(pin, True))]:
         with pytest.raises(RuntimeError,match="interrupted"):
             module.publish_scores(*steps)
         assert db.execute("select id from live").fetchall()==[("old",)]
-    module.publish_scores(stage,lambda:None,commit)
+    assert module.publish_scores(stage,lambda pin:1,commit) == 1
     assert db.execute("select id from live").fetchall()==[("new",)]
     assert all("scoring_run_id" in q for q in module.output_queries("live").values())
 
@@ -1471,7 +1473,8 @@ def test_tenure_published_and_profiled_only_when_used_by_the_fitted_model():
     assert 'part.tenure_days.to_numpy() if "tenure_days" in churn.feature_names_in_ else None' in source and "orders_30d long, tenure_days long" in source
     assert '"tenure_days":"BIGINT"' in source and "tenure_days IS NULL OR tenure_days < 0" in source
     assert "IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90" in source
-    assert 'profile.write.format("delta").mode("append").option("mergeSchema","true")' in source
+    assert "ADD COLUMNS (tenure_days_p10_p50_p90 ARRAY<BIGINT>)" in source
+    assert "MERGE INTO {ML}.scoring_feature_profiles t USING ml_scoring_profile s" in source
     assert "churn.predict_proba(part[list(churn.feature_names_in_)])" in source
 
 

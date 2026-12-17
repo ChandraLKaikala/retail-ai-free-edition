@@ -30,8 +30,10 @@ COLUMNS = [value.split()[0] for value in SCHEMA.split(", ")]
 
 
 def event(**changes):
+    # Spark interprets naive Python datetimes in the driver timezone before it
+    # applies the SQL session timezone. Fixtures must use the UTC window clock.
     row = dict(event_id="e1", order_id="o1", customer_id="c1", store_id="s1",
-               event_time=datetime(2026, 12, 14, 12, 0, 10), channel="web", order_total="30",
+               event_time=datetime(2026, 12, 14, 12, 0, 10, tzinfo=timezone.utc), channel="web", order_total="30",
                discount_amount="3", tax_amount="2.16", status="Completed", source="synthetic-fixture")
     row.update(changes)
     return tuple(row[name] for name in COLUMNS)
@@ -39,6 +41,11 @@ def event(**changes):
 
 def frame(spark, *rows):
     return spark.createDataFrame(list(rows), SCHEMA)
+
+
+def test_fixture_instant_belongs_to_the_utc_comparison_window():
+    instant = event()[COLUMNS.index("event_time")]
+    assert instant.tzinfo is timezone.utc and START <= instant < END
 
 
 def test_stream_candidate_average_matches_exact_recognized_order_mean(spark):
@@ -126,9 +133,9 @@ def test_conflicting_event_identity_and_ambiguous_latest_time_fail(spark):
 
 def test_revised_status_late_events_and_retries_equal_full_history(spark):
     before = [event(), event(event_id="e2", order_id="o2", customer_id="c2")]
-    updates = [event(event_id="e3", status="Cancelled", channel="mobile", event_time=datetime(2026, 12, 14, 12, 2)),
-               event(event_id="e4", order_id="o2", customer_id="c2", status="Returned", event_time=datetime(2026, 12, 14, 12, 3)),
-               event(event_id="late", order_total="500", event_time=datetime(2026, 12, 14, 11, 58))]
+    updates = [event(event_id="e3", status="Cancelled", channel="mobile", event_time=datetime(2026, 12, 14, 12, 2, tzinfo=timezone.utc)),
+               event(event_id="e4", order_id="o2", customer_id="c2", status="Returned", event_time=datetime(2026, 12, 14, 12, 3, tzinfo=timezone.utc)),
+               event(event_id="late", order_total="500", event_time=datetime(2026, 12, 14, 11, 58, tzinfo=timezone.utc))]
     previous, _ = candidate_frames(frame(spark, *before))
     history = frame(spark, *before, *updates, updates[0])
     incremental, _ = incremental_candidate_frames(history, frame(spark, *updates), previous["order_state"])
@@ -145,7 +152,7 @@ def test_revised_status_late_events_and_retries_equal_full_history(spark):
 
 def test_incremental_missing_change_and_conflicting_late_identity_cannot_publish(spark):
     before = [event(), event(event_id="other", order_id="o2")]
-    revision = event(event_id="revision", status="Cancelled", event_time=datetime(2026, 12, 14, 12, 1))
+    revision = event(event_id="revision", status="Cancelled", event_time=datetime(2026, 12, 14, 12, 1, tzinfo=timezone.utc))
     previous, _ = candidate_frames(frame(spark, *before))
     with pytest.raises(ValueError, match="differs from full retained-history"):
         incremental_candidate_frames(frame(spark, *before, revision), frame(spark, before[-1]), previous["order_state"])
@@ -161,7 +168,7 @@ AS_OF = datetime(2026, 12, 14, 13, 0, tzinfo=timezone.utc)
 
 
 def test_available_now_and_lakeflow_adapters_share_history_contract(spark):
-    current = event(event_id="later", status="Cancelled", event_time=datetime(2026, 12, 14, 12, 2))
+    current = event(event_id="later", status="Cancelled", event_time=datetime(2026, 12, 14, 12, 2, tzinfo=timezone.utc))
     available = frame(spark, event(), current).withColumn("_checkpoint_id", F.lit("preserved"))
     managed = frame(spark, event(), current, current).withColumn("_pipeline_ingested_at", F.current_timestamp())
     outputs, evidence = compare_candidate_histories(available, managed, START, END, AS_OF)
@@ -178,7 +185,7 @@ def test_empty_or_different_retained_sources_are_not_parity_evidence(spark):
         compare_candidate_histories(frame(spark), frame(spark), START, END, AS_OF)
     with pytest.raises(ValueError, match="INPUT_MISMATCH"):
         compare_candidate_histories(frame(spark, event()), frame(spark, event(order_total="31")), START, END, AS_OF)
-    older = event(event_id="older", order_id="outside", event_time=datetime(2026, 12, 13, 12))
+    older = event(event_id="older", order_id="outside", event_time=datetime(2026, 12, 13, 12, tzinfo=timezone.utc))
     with pytest.raises(ValueError, match="HISTORY_MISMATCH"):
         compare_candidate_histories(frame(spark, event(), older), frame(spark, event()), START, END, AS_OF)
 
@@ -224,8 +231,8 @@ def test_content_evidence_rejects_non_utc_and_unreviewed_complex_types(spark):
 
 def test_late_revision_refresh_can_reconcile_nonempty_history_with_empty_event_time_window(spark):
     """A later Delta interval can contain revisions with older event timestamps."""
-    earlier = event(event_time=datetime(2026, 12, 13, 12, 0))
-    cancelled = event(event_id="late-cancel", status="Cancelled", event_time=datetime(2026, 12, 13, 12, 1))
+    earlier = event(event_time=datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc))
+    cancelled = event(event_id="late-cancel", status="Cancelled", event_time=datetime(2026, 12, 13, 12, 1, tzinfo=timezone.utc))
     available = frame(spark, earlier, cancelled)
     managed = frame(spark, earlier, cancelled, cancelled)
     with pytest.raises(ValueError, match="NO_SOURCE_EVIDENCE"):
@@ -242,9 +249,9 @@ def test_late_revision_refresh_can_reconcile_nonempty_history_with_empty_event_t
 def test_empty_window_refresh_still_rejects_empty_or_divergent_retained_histories(spark):
     with pytest.raises(ValueError, match="empty retained history"):
         compare_candidate_histories(frame(spark), frame(spark), START, END, AS_OF, allow_empty_window=True)
-    older = event(event_time=datetime(2026, 12, 13, 12))
+    older = event(event_time=datetime(2026, 12, 13, 12, tzinfo=timezone.utc))
     with pytest.raises(ValueError, match="HISTORY_MISMATCH"):
-        compare_candidate_histories(frame(spark, older), frame(spark, event(status="Cancelled", event_time=datetime(2026, 12, 13, 12))),
+        compare_candidate_histories(frame(spark, older), frame(spark, event(status="Cancelled", event_time=datetime(2026, 12, 13, 12, tzinfo=timezone.utc))),
                                     START, END, AS_OF, allow_empty_window=True)
     with pytest.raises(ValueError, match="explicit boolean"):
         compare_candidate_histories(frame(spark, older), frame(spark, older), START, END, AS_OF, allow_empty_window="true")
