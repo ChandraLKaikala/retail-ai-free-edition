@@ -259,3 +259,58 @@ def test_actual_agent_and_validation_writers_preserve_utc_instants(spark, driver
         else:
             os.environ["TZ"] = previous_timezone
         time.tzset()
+
+
+def test_segment_distribution_and_strict_revenue_cutoff_reconcile_independent_inputs(spark):
+    now = datetime.now(timezone.utc)
+    scores = [("C0000001", "Low frequency", "run", now),
+              ("C0000002", "Low frequency", "run", now),
+              ("C0000003", "High frequency", "run", now)]
+    score_schema = "customer_id string, segment_label string, scoring_run_id string, scored_at timestamp"
+    def publish(rows):
+        spark.createDataFrame(rows, score_schema).createOrReplaceTempView("pinned_customer_segments")
+    publish(scores)
+    spark.createDataFrame(scores, score_schema).createOrReplaceTempView("pinned_churn_predictions")
+    spend = [(f"C{i:07d}", Decimal("1000.00") if i == 1 else Decimal("1000.01")) for i in range(1, 14)]
+    spark.createDataFrame(spend, "customer_id string, total_revenue decimal(22,2)").createOrReplaceTempView("kpis")
+    orders = [(k, v - Decimal("500")) for k, v in spend] + [(k, Decimal("500")) for k, _ in spend]
+    spark.createDataFrame(orders, "customer_id string, net_revenue decimal(22,2)").createOrReplaceTempView("orders")
+    spark.sql("SELECT current_date() report_date, 13 total_customers").createOrReplaceTempView("executive")
+    def execute(statement, args=None):
+        return spark.sql(statement.replace("workspace.retail_gold.customer_kpis", "kpis")
+                         .replace("workspace.retail_silver.fact_orders", "orders")
+                         .replace("workspace.retail_gold.executive_kpi", "executive"), args=args)
+    scope = load("05_genai_agent.py", {"MetricTool", "customer_reference_evidence"},
+                 CAT="workspace", spark=SimpleNamespace(sql=execute))
+    tool = scope["MetricTool"]()
+    expected = {"customer_segments": {"High frequency": 1, "Low frequency": 2},
+                "customers_above_revenue": [(f"C{i:07d}", Decimal("1000.01")) for i in range(2, 12)]}
+    assert scope["customer_reference_evidence"]() == expected
+    assert tool.get("customer_segments")["value"] == expected["customer_segments"]
+    assert tool.get("customers_above_revenue", Decimal("1000"))["value"] == expected["customers_above_revenue"]
+    assert tool.get("customers_above_revenue", Decimal("1000.01"))["value"] == []
+    for rows in ([], scores + [scores[0]], [scores[0], (*scores[1][:2], "other", now)],
+                 [(*scores[0][:3], now - timedelta(days=3))], [(scores[0][0], None, "run", now)]):
+        publish(rows)
+        assert tool.get("customer_segments")["status"] == "UNAVAILABLE"
+    spark.createDataFrame([("Unreviewed identifier", spend[0][1])] + spend[1:],
+                          "customer_id string, total_revenue decimal(22,2)").createOrReplaceTempView("kpis")
+    assert tool.get("customers_above_revenue", Decimal("1000"))["status"] == "UNAVAILABLE"
+    spark.createDataFrame(spend, "customer_id string, total_revenue decimal(22,2)").createOrReplaceTempView("kpis")
+    spark.sql("SELECT current_date() report_date, 14 total_customers").createOrReplaceTempView("executive")
+    assert tool.get("customers_above_revenue", Decimal("1000"))["status"] == "UNAVAILABLE"
+    for name in ("pinned_customer_segments", "pinned_churn_predictions", "kpis", "orders", "executive"):
+        spark.catalog.dropTempView(name)
+
+
+def test_actual_dashboard_bands_separate_model_flag_from_display_and_unknown(spark):
+    source = ast.parse((NOTEBOOKS / "RESULTS_DASHBOARD.py").read_text(encoding="utf-8"))
+    statement, = [node.value for node in ast.walk(source) if isinstance(node, ast.Constant)
+                  and isinstance(node.value, str) and "as risk_band" in node.value]
+    probabilities = [None, float("nan"), float("inf"), -0.1, 1.1, 0.39, 0.4, 0.5, 0.6, 0.7, 1.0]
+    spark.createDataFrame([(p,) for p in probabilities], "churn_probability double").createOrReplaceTempView(
+        "pinned_churn_predictions")
+    actual = {r.risk_band: (r.customer_count, r.avg_churn_pct) for r in spark.sql(statement).collect()}
+    assert actual == {"Unknown": (5, None), "Low (<40%)": (1, 39.0),
+                      "Medium (40% to <70%)": (3, 50.0), "High (>=70%)": (2, 85.0)}
+    spark.catalog.dropTempView("pinned_churn_predictions")

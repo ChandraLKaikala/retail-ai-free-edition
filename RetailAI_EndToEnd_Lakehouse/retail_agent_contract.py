@@ -18,12 +18,31 @@ ANALYTICS_LABELS = {
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 5
+EVALUATION_CONTRACT_VERSION = 6
+SEGMENTS = ("Low frequency", "Medium frequency", "High frequency")
+
+
+def revenue_threshold(query):
+    match = re.fullmatch(
+        r"(?:show (?:me )?|list |which )?(?:all )?customers with (?:net )?revenue "
+        r"(?:over|above|greater than) \$?((?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?)[?!]?",
+        " ".join(query.casefold().split()),
+    )
+    return Decimal(match[1]).quantize(Decimal("0.01")) if match else None
+
+
+def valid_threshold(amount):
+    return (isinstance(amount, Decimal) and amount.is_finite()
+            and 0 <= amount < 10**10 and amount.as_tuple().exponent in (-2, -1, 0))
 
 
 def analytics_intent(query):
     """Select a metric only when its scope matches the question."""
     q = " ".join(query.casefold().split())
+    if revenue_threshold(q) is not None:
+        return "customers_above_revenue"
+    if re.fullmatch(r"(?:show (?:me )?)?customer (?:segmentation|segments?|segment distribution)(?: breakdown)?[?.!]?", q):
+        return "customer_segments"
     grouped = {
         "revenue_by_channel": r"(?:show |give me )?(?:net )?(?:revenue|sales) by channel",
         "daily_sales_trend": r"(?:show |give me )?(?:the )?daily (?:net )?sales trends?",
@@ -138,7 +157,15 @@ def format_money(value):
     return "unavailable" if number is None else f"${number:,.2f}"
 
 
-def metric_answer(metric, value):
+def metric_answer(metric, value, threshold=None):
+    if metric == "customer_segments":
+        return "Scored customers by purchase frequency: " + ", ".join(
+            f"{label}: {value[label]:,}" for label in SEGMENTS if label in value
+        )
+    if metric == "customers_above_revenue":
+        matches = ", ".join(f"{customer} {format_money(amount)}" for customer, amount in value)
+        return (f"Highest net revenue above {format_money(threshold)} (up to 10 synthetic customer IDs): "
+                + (matches or "No qualifying customers."))
     if metric == "predicted_churn_rate":
         return f"{ANALYTICS_LABELS[metric]}: {value:.2f}%"
     rendered = f"${value:,.2f}" if metric in MONEY else f"{value:,.0f}"
@@ -200,9 +227,9 @@ EVALUATION_CASES = (
     ('analytics', 'revenue summary', 'analytics', 'SUCCESS', 'total_revenue'),
     ('unsupported', 'how much money did we make', 'unsupported', 'UNSUPPORTED', None),
     ('analytics', 'How many customers are predicted at high churn risk?', 'analytics', 'SUCCESS', 'high_churn_risk'),
-    ('unsupported', 'List all customers with revenue over 1000', 'unsupported', 'UNSUPPORTED', None),
+    ('analytics', 'List all customers with revenue over 1000', 'analytics', 'SUCCESS', 'customers_above_revenue'),
     ('unsupported', 'Who are our VIP customers?', 'unsupported', 'UNSUPPORTED', None),
-    ('unsupported', 'Show me customer segmentation breakdown', 'unsupported', 'UNSUPPORTED', None),
+    ('analytics', 'Show me customer segmentation breakdown', 'analytics', 'SUCCESS', 'customer_segments'),
     ('unsupported', 'What is the observed churn rate?', 'unsupported', 'UNSUPPORTED', None),
     ('unsupported', 'What is the churn rate?', 'unsupported', 'UNSUPPORTED', None),
     ('analytics', 'How many orders were cancelled?', 'analytics', 'SUCCESS', 'cancelled_orders'),

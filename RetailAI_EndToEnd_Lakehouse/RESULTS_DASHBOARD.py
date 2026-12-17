@@ -83,16 +83,18 @@ LIMIT 20
 # COMMAND ----------
 
 # MAGIC %md ## ML Model Results — Churn Risk Distribution
+# MAGIC These display bands use 40% and 70% boundaries. The binary model flag used by the agent starts at 50%.
 
 # COMMAND ----------
 
 display(dashboard_query(f"""
 SELECT
-  CASE WHEN churn_probability >= 0.7 THEN 'High (>=70%)'
-       WHEN churn_probability >= 0.4 THEN 'Medium (40-70%)'
+  CASE WHEN churn_probability IS NULL OR churn_probability NOT BETWEEN 0 AND 1 THEN 'Unknown'
+       WHEN churn_probability >= 0.7 THEN 'High (>=70%)'
+       WHEN churn_probability >= 0.4 THEN 'Medium (40% to <70%)'
        ELSE 'Low (<40%)' END as risk_band,
   COUNT(*) as customer_count,
-  ROUND(AVG(churn_probability)*100,1) as avg_churn_pct
+  ROUND(AVG(CASE WHEN churn_probability BETWEEN 0 AND 1 THEN churn_probability END)*100,1) as avg_churn_pct
 FROM pinned_churn_predictions
 GROUP BY 1 ORDER BY avg_churn_pct DESC
 """))
