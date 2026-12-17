@@ -462,3 +462,14 @@ Interrupted model registration recovers only from one matching, finished trainin
 run. Multiple candidates or incomplete inventory stop the weekly release and
 leave prior model artifacts unchanged. Unambiguous artifact and training
 failures can still use the verified earlier release through the existing fallback.
+
+### Native date diagnostics
+
+Run [check_date_boundaries.sql](../sql/check_date_boundaries.sql) in a UTC
+Databricks SQL session to exercise invalid dates, leap days, missing evidence
+and timezone crossings using only inline values. The statement raises on
+any mismatch. Run [shipment_date_evidence.sql](../sql/shipment_date_evidence.sql)
+with the deployed `target_catalog` to distinguish invalid source dates,
+missing delivery evidence, on-time deliveries and late deliveries. Invalid
+evidence takes precedence over missing optional values. This aggregate
+diagnostic preserves the nullable Silver on-time flag and its existing schema.
