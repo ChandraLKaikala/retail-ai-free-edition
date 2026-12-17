@@ -10,6 +10,14 @@ core job uses serverless compute and its existing checkpoint. The separate
 Lakeflow pipeline, Genie space, dashboard, and Databricks App have their own
 operating and verification steps.
 
+The 3,600-second job deadline caps the entire run. Individual timeouts add up
+to 5,820 seconds on the sequential path, or 10,740 seconds with configured
+retries. The job can time out before those attempts finish. Deployment checks
+reject increases above the reviewed deadline or retry path. Serverless can
+manage additional retries within the deadline. Five successful periodic runs
+on December 13–17, 2026 UTC took 426–516 seconds, so the existing cap remains
+in place. These observations do not guarantee future runtime.
+
 | Start here | What to find |
 | --- | --- |
 | [Project guide](RetailAI_EndToEnd_Lakehouse/README.md) | Notebook execution order, synthetic inputs, incremental recovery, and ML behavior |

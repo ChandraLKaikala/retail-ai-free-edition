@@ -147,3 +147,31 @@ def test_actual_reconciliation_uses_the_requested_utc_window_with_a_non_utc_driv
         _, evidence = compare_candidate_histories(history, history, start, NOW, NOW + timedelta(hours=1))
         assert evidence["comparisons"]["window"]["source_orders"] == 1
         assert evidence["comparisons"]["window"]["metric_rows"] == 1
+
+
+@pytest.mark.parametrize("driver_zone", ["UTC", "America/Chicago", "Asia/Kolkata"])
+def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, driver_zone):
+    from pyspark.sql import Row
+    from retail_stream_policy import verified_stream_attempt
+
+    # Replay the production query and collector with a synthetic SQL input.
+    # Spark creates these instants independently of the Python driver timezone.
+    sql = """SELECT 'job' workflow_run_id, repeat('a',32) invocation_id, 'SUCCEEDED' status,
+        repeat('b',32) checkpoint_id, TIMESTAMP '2026-12-14 00:00:10' started_at,
+        TIMESTAMP '2026-12-14 00:01:00' finished_at, 1 rows_written"""
+    spark.sql(sql).createOrReplaceTempView("test_stream_receipts")
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
+                                           "test_stream_receipts"), args=args)
+
+    source = (NOTEBOOKS / "07_runtime_validation.py").read_text()
+    nodes = sorted((node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assign)
+                    and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "attempts"),
+                   key=lambda node: node.lineno)
+    scope = {"spark": Session(), "workflow_id": "job", "CAT": "demo", "datetime": datetime, "Row": Row}
+    with driver_timezone(driver_zone):
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
+        attempts = scope["attempts"]
+        assert verified_stream_attempt(attempts, "b" * 32, now=NOW)
+        assert not verified_stream_attempt(attempts, "b" * 32, now=NOW - timedelta(microseconds=1))

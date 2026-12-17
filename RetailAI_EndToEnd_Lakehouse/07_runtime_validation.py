@@ -160,12 +160,21 @@ workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     try:
         attempts = spark.sql(f"""
-        SELECT invocation_id, status, checkpoint_id, started_at, finished_at, rows_written,
-               coalesce(started_at, finished_at) AS attempt_at
+        SELECT invocation_id, status, checkpoint_id, rows_written,
+               date_format(started_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS start_utc,
+               date_format(finished_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS finish_utc,
+               date_format(coalesce(started_at, finished_at), 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS attempt_at
         FROM {CAT}.retail_monitoring.stream_executions
         WHERE workflow_run_id = :id
         ORDER BY attempt_at DESC NULLS LAST LIMIT 2
         """, args={"id": workflow_id}).collect()
+        # Keep the UTC offset across collection, even on non-UTC Python drivers.
+        attempts = [Row(invocation_id=row.invocation_id, status=row.status, checkpoint_id=row.checkpoint_id,
+                        rows_written=row.rows_written,
+                        started_at=datetime.fromisoformat(row.start_utc) if row.start_utc else None,
+                        finished_at=datetime.fromisoformat(row.finish_utc) if row.finish_utc else None,
+                        attempt_at=datetime.fromisoformat(row.attempt_at) if row.attempt_at else None)
+                    for row in attempts]
         checkpoint = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
         generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64).strip()
         completed = verified_stream_attempt(attempts, generation)
