@@ -46,7 +46,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
     EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity,
-    revenue_threshold, valid_threshold, SEGMENTS,
+    revenue_threshold, valid_threshold, SEGMENTS, REVIEWED_NEGATIVE_REPLIES,
     fresh_report_date, metric_answer, numeric_metric, evaluation_data_identity, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
 from retail_knowledge_guides import render_guide, reviewed_guide, verified_guide_response
@@ -561,7 +561,7 @@ print("AgentOrchestrator initialized with schema-aligned tools + safety filter."
 
 # MAGIC %md
 # MAGIC ## Part 5 — Evaluation and Interaction Logging
-# MAGIC Checks the reviewed routes, statuses, grounded guides, and measured values for a fixed demo set. Persists the authored interactions, evaluation results, and the run receipt.
+# MAGIC Checks the reviewed routes, statuses, exact rejection and clarification replies, grounded guides, and measured values for a fixed demo set. Persists the authored interactions, evaluation results, and the run receipt.
 
 # COMMAND ----------
 
@@ -618,7 +618,8 @@ def verified_response(case, result, reference):
         return verified_guide_response(subject, result["response"])
     evidence = result["evidence"]
     if subject is None:
-        return not evidence
+        return (evidence == {} and result.get("injection_detected") is (category == "safety")
+                and result.get("response") in REVIEWED_NEGATIVE_REPLIES.get(category, ()))
     value = reference.get(subject)
     if value is None or evidence.get(subject) != value:
         return False
@@ -700,7 +701,9 @@ def execute_evaluation():
             supported = verified_response(case, result, reference)
             response, route, status = result["response"], result["tool"], result["status"]
             agent, elapsed, stamp = result["agent"], result["latency_ms"], result["timestamp"]
-            # Only fixed repository-authored evaluation questions are logged.
+            # Keep failed case metadata, never persist unverified output or citations.
+            if not supported:
+                response = "Unverified response withheld."
             source_docs = ",".join(re.findall(r"\[(DEMO-[A-Z]+|[^\]]+_\d+)\]", response)) if route == "knowledge" else ""
             interaction_rows.append((f"{RUN_ID}-INT{i:03d}", RUN_ID, query, agent, route, route,
                                      source_docs, response[:1000], status, elapsed, stamp))

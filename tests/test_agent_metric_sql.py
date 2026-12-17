@@ -180,32 +180,45 @@ def test_actual_optional_evaluation_collectors_preserve_utc_instants(spark, driv
     timestamps = [(at - timedelta(hours=1), True), (at - timedelta(hours=48), True),
                   (at - timedelta(hours=48, microseconds=1), False),
                   (at, True), (at + timedelta(hours=1), False), (None, False)]
+    # Isolate age from chronology. The original age boundaries remain inclusive.
+    earliest = at - timedelta(hours=48)
+    mid = at - timedelta(hours=1)
+    # (receipt start, one case time, receipt end, foreign row, expected result)
+    cases = [(earliest, stamp, at, False, valid) for stamp, valid in timestamps]
+    cases += [(earliest, earliest, stamp, False, valid) for stamp, valid in timestamps]
+    cases += [
+        (mid, mid, mid, False, True),
+        (mid, mid - timedelta(microseconds=1), at, False, False),
+        (earliest, mid + timedelta(microseconds=1), mid, False, False),
+        (at, mid, earliest, False, False),
+        (None, mid, at, False, False),
+        (mid, mid, at, True, False),
+    ]
     try:
-        for field in ("evaluated_at", "end_time"):
-            for stamp, expected_fresh in timestamps:
-                rows = [{**row, "evaluated_at": at - timedelta(hours=1)} for row in passing_rows()]
-                if field == "evaluated_at":
-                    rows[0][field] = stamp
-                # Infer the full valid contract once; nullable timestamp changes
-                # preserve that schema so null evidence is exercised explicitly.
-                schema = spark.createDataFrame([{**row, "evaluated_at": at} for row in passing_rows()]).schema
-                evaluations = spark.createDataFrame(rows, schema)
-                spark.createDataFrame([(RUN, "05_genai_agent", "SUCCEEDED", len(rows),
-                                        stamp if field == "end_time" else at - timedelta(hours=1))],
-                    "run_id string, notebook string, status string, rows_written long, end_time timestamp"
-                ).createOrReplaceTempView("agent_runs_fixture")
-                observed = []
-                fixture = SimpleNamespace(table=lambda _: evaluations,
-                    sql=lambda query: spark.sql(query.replace(
-                        "workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")))
-                scope = {**CONTRACT, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
-                         "CAT": "workspace", "validate_optional": True, "datetime": datetime,
-                         "timezone": timezone, "timedelta": timedelta,
-                         "NOW": at.replace(tzinfo=None), "add": lambda *args: observed.append(args),
-                         "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION)}
-                exec(code, scope)
-                assert observed[0][2] == ("PASS" if expected_fresh else "FAIL"), (
-                    driver_timezone, field, stamp, observed)
+        schema = spark.createDataFrame([{**row, "evaluated_at": at} for row in passing_rows()]).schema
+        for started, evaluated, finished, foreign, valid in cases:
+            # One mismatched case is enough to invalidate a same-ID repair.
+            rows = [{**row, "evaluated_at": finished} for row in passing_rows()]
+            rows[0]["evaluated_at"] = evaluated
+            # evaluation_results is replaced per invocation, never an append-only history.
+            extra = [dict(rows[0], run_id="c" * 32)] if foreign else []
+            evaluations = spark.createDataFrame(rows + extra, schema)
+            spark.createDataFrame([(RUN, "05_genai_agent", "SUCCEEDED", len(rows), started, finished)],
+                "run_id string, notebook string, status string, rows_written long, "
+                "start_time timestamp, end_time timestamp"
+            ).createOrReplaceTempView("agent_runs_fixture")
+            observed = []
+            fixture = SimpleNamespace(table=lambda _: evaluations,
+                sql=lambda query: spark.sql(query.replace(
+                    "workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture")))
+            scope = {**CONTRACT, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets),
+                     "CAT": "workspace", "validate_optional": True, "datetime": datetime,
+                     "timezone": timezone, "timedelta": timedelta,
+                     "NOW": at.replace(tzinfo=None), "add": lambda *args: observed.append(args),
+                     "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION)}
+            exec(code, scope)
+            assert observed[0][2] == ("PASS" if valid else "FAIL"), (
+                driver_timezone, started, evaluated, finished, foreign, observed)
     finally:
         spark.catalog.dropTempView("agent_runs_fixture")
         if previous_timezone is None:

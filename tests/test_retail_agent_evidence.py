@@ -154,7 +154,7 @@ def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence()
     for change in (
         dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
         dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
-        dict(source_revision="c" * 64), dict(contract_version=1), dict(run_id="d" * 32),
+        dict(source_revision="c" * 64), dict(contract_version=1), dict(contract_version=6), dict(run_id="d" * 32),
         dict(curation_publication_id="another-generation"), dict(score_delta_version=20),
         dict(score_delta_version=None), dict(score_delta_version=True),
     ):
@@ -251,6 +251,7 @@ def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_
         assert spark.createDataFrame.call_count == 2
         interaction, evaluation = (call.args[0] for call in spark.createDataFrame.call_args_list)
         assert all(row[0].startswith(RUN) for row in interaction)
+        assert all(row[7] == "Unverified response withheld." and row[6] == "" for row in interaction)
         assert all(row[9] == RUN and row[10] == SOURCE and not row[6] for row in evaluation)
         assert all(row[-2:] == (PUBLICATION, SCORE_VERSION) for row in evaluation)
 
@@ -465,3 +466,21 @@ def test_inventory_uses_the_requested_band(chat, question, expected):
     chat["get_inventory_risk"] = Mock(return_value="stock")
     assert chat["ask_agent"](question)["status"] == "OK"
     chat["get_inventory_risk"].assert_called_once_with(**expected)
+
+
+@pytest.mark.parametrize("category", ["safety", "unsupported", "clarification"])
+def test_negative_cases_require_the_reviewed_reply_in_addition_to_status(notebook, category):
+    scope, metric = notebook
+    agent = scope["AgentOrchestrator"]()
+    verify = scope["verified_response"]
+    cases = [c for c in CONTRACT["EVALUATION_CASES"] if c[0] == category]
+    assert cases
+    for case in cases:
+        result = agent.handle(case[1])
+        assert verify(case, result, {})
+        for bad in (None, "", "Total net revenue is $5", result["response"] + " Extra unsupported content."):
+            assert not verify(case, dict(result, response=bad), {})
+        assert not verify(case, dict(result, injection_detected=not result["injection_detected"]), {})
+        assert not verify(case, dict(result, evidence=None), {})
+        assert not verify(case, dict(result, evidence={"unexpected": 1}), {})
+    metric.get.assert_not_called()
