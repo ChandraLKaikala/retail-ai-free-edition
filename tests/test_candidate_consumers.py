@@ -247,6 +247,12 @@ def test_optional_app_reads_candidate_money_without_legacy_financial_fallback(mo
     answer = app.chat()
     assert resolved["head"]["release_id"] in answer["response"]
     assert consumers.FINANCIAL_LABEL in answer["response"]
+    app.request.get_json = lambda **_: {"message": "What is total revenue?"}
+    before = len(calls)
+    answer = app.chat()
+    assert resolved["head"]["release_id"] in answer["response"]
+    assert candidate_queries["metrics"]["revenue"] in calls[before:]
+    assert candidate_queries["chat"]["revenue"] not in calls[before:]
     # The candidate executor's own allowlist does not permit user SQL.
     context = app._candidate_context()
     before = len(calls)

@@ -36,7 +36,11 @@ Null numeric values display as unavailable rather than zero. When model scores a
 
 The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL.
 
-Routing regression tests cover unsupported questions and instruction-like input; only the selected fixed query is executed. This keyword router is not a general-purpose language model and does not answer arbitrary questions.
+The App uses a fixed query router. “Customer segmentation” returns up to three frequency groups. “Predicted customer churn rate” reports the overall percentage of scored customers with probability at least 0.5, alongside counts and mean probabilities for each predicted class. These are synthetic predictions. Requests for observed or matured churn, unsupported model breakdowns, profit or gross revenue are declined. Both model queries require one scoring run, unique nonblank customer identities, valid group and prediction evidence, and scores no older than 48 hours or later than the warehouse clock.
+
+“Total revenue” and “Average order value” use the published net sales aggregate. Channel sales, product and store rankings use their respective fixed queries. Only the customer leaderboard and customer KPI commands select named customer rows. “Quality pass rate” reads the dashboard KPI. “Pipeline status” uses the dashboard’s five most recent run records and excludes diagnostic messages.
+
+Local App route fixtures and Spark SQL tests cover these examples. Verify the deployed App with authorized identities and compare its replies with the same scored generation and published Gold data before recording native acceptance.
 
 The score timestamp card flags data older than 48 hours. Invalid or future timestamps show freshness as unavailable. The timestamp is interpreted in UTC when no offset is present. This is a visible dashboard indicator, not an external notification.
 

@@ -16,7 +16,12 @@ maintenance evidence ambiguous. The notebook opens an attempt receipt after targ
 construction, just before it starts AvailableNow. Databricks job task history
 records startup failures before a receipt exists. The stream writes its
 per-invocation monitoring summary before acknowledging success in the execution receipt. Finishing a failed
-attempt tries to reconcile both records. A display error after finalization is
+attempt tries to reconcile both records. A lost acknowledgement only counts as
+success if the single matching terminal receipt reports exactly the committed
+microbatch row count, including zero for an empty attempt. A missing or
+conflicting count fails the task. The finalizer tries to record a failed
+summary and preserves the existing terminal execution receipt for diagnosis.
+A display error after finalization is
 reported separately. If an audit write cannot complete, preserve the checkpoint
 and compare the exact invocation across both tables before any repair.
 
