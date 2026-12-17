@@ -137,3 +137,23 @@ def test_business_date_corruption_blocks_curation_without_opening_publication():
         assert begin.call_args.args[1:] == (
             "publication", "attempt", "revision", ["daily_20261212"], "previous"
         )
+
+
+def test_diagnostic_separates_missing_malformed_and_late_delivery():
+    sql = (ROOT.parent / "sql/shipment_date_evidence.sql").read_text()
+    sql = sql.replace("IDENTIFIER(:target_catalog || '.retail_bronze.shipments')", "shipments")
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("fixture_parse", 1, fixture_date)
+        db.execute("CREATE TABLE shipments(ship_date TEXT, estimated_delivery TEXT, actual_delivery TEXT)")
+        db.executemany("INSERT INTO shipments VALUES (?,?,?)", [
+            ("2026-12-01", "2026-12-02", "2026-12-02"),
+            ("2026-12-01", "2026-12-02", "2026-12-03"),
+            ("2026-12-01", "2026-12-02", None),
+            ("2026-12-01", None, "2026-12-02"),
+            ("2026-12-01", "bad", None),
+            ("2026-12-01", None, "bad"),
+            (None, None, None),
+            ("2026-12-01", "2026-12-02", "2026-11-30"),
+            ("2026-12-01", "2026-12-02", "2026-12-13"),
+        ])
+        assert dict(db.execute(portable_sql(sql))) == {"INVALID": 5, "UNKNOWN": 2, "ON_TIME": 1, "LATE": 1}

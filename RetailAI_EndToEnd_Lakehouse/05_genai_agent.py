@@ -46,6 +46,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
     EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity,
+    revenue_threshold, valid_threshold, SEGMENTS,
     fresh_report_date, metric_answer, numeric_metric, evaluation_data_identity, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
 from retail_knowledge_guides import render_guide, reviewed_guide, verified_guide_response
@@ -236,7 +237,54 @@ class MetricTool:
             FROM pinned_anomaly_scores""",
     }
 
-    def get(self, metric):
+    SEGMENT_COUNTS = """WITH inventory AS (
+            SELECT count(*) AS total, count(DISTINCT customer_id) AS entities,
+                   count(DISTINCT scoring_run_id) AS runs,
+                   count_if(scoring_run_id IS NULL OR trim(scoring_run_id) = '' OR scored_at IS NULL
+                     OR scored_at < current_timestamp() - INTERVAL 48 HOURS
+                     OR scored_at > current_timestamp()) AS invalid
+            FROM pinned_customer_segments)
+        SELECT segment_label, count(*) AS n FROM pinned_customer_segments
+        WHERE EXISTS (SELECT 1 FROM inventory WHERE total = entities AND runs = 1 AND invalid = 0)
+        GROUP BY segment_label LIMIT 4"""
+
+    # A valid inventory with no qualifying rows produces one null sentinel.
+    # Missing, duplicate, incomplete or stale inventory produces no rows.
+    REVENUE_LEADERS = f"""WITH customers AS (
+            SELECT customer_id, try_cast(total_revenue AS DECIMAL(22,2)) AS amount
+            FROM {CAT}.retail_gold.customer_kpis),
+        inventory AS (
+            SELECT count(*) AS total, count(DISTINCT customer_id) AS entities,
+                   count_if(amount IS NULL OR amount < 0 OR NOT (customer_id RLIKE '^C[0-9]{{7}}$')) AS invalid
+            FROM customers),
+        report AS (
+            SELECT max(total_customers) AS expected, max(report_date) AS reported
+            FROM {CAT}.retail_gold.executive_kpi HAVING count(*) = 1),
+        leaders AS (
+            SELECT customer_id, amount FROM customers WHERE amount > :threshold
+            ORDER BY amount DESC, customer_id LIMIT 10)
+        SELECT l.customer_id, l.amount FROM inventory i JOIN report r ON r.expected = i.total
+        LEFT JOIN leaders l ON l.amount > :threshold
+        WHERE i.total > 0 AND i.entities = i.total AND i.invalid = 0
+          AND r.reported BETWEEN date_sub(current_date(), 1) AND current_date()
+        ORDER BY l.amount DESC, l.customer_id LIMIT 10"""
+
+    def get(self, metric, threshold=None):
+        if metric in ("customer_segments", "customers_above_revenue"):
+            try:
+                if metric == "customer_segments":
+                    rows = spark.sql(self.SEGMENT_COUNTS).collect()
+                    if rows and all(r.segment_label in SEGMENTS for r in rows):
+                        return {"status":"OK","value":{r.segment_label: r.n for r in rows}}
+                elif valid_threshold(threshold):
+                    rows = spark.sql(self.REVENUE_LEADERS, args={"threshold": threshold}).collect()
+                    if rows:
+                        return {"status":"OK","value":[(r.customer_id, r.amount) for r in rows if r.customer_id]}
+                else:
+                    return {"status":"UNSUPPORTED","message":"Invalid customer revenue threshold."}
+            except Exception:
+                return {"status":"ERROR","message":"Retail customer report failed."}
+            return {"status":"UNAVAILABLE","message":"Customer evidence is missing, stale or invalid."}
         if isinstance(metric, str) and metric in GROUPED_SALES:
             table = f"{CAT}.retail_gold.daily_sales_summary"
             statement = grouped_sales_statements(table, "order_date", "total_revenue")[metric]
@@ -362,11 +410,12 @@ class AnalyticsAgent:
 
     def handle(self, query):
         metric = analytics_intent(query)
-        result = TOOLS["metric"].get(metric)
+        threshold = revenue_threshold(query)
+        result = TOOLS["metric"].get(metric, threshold) if threshold is not None else TOOLS["metric"].get(metric)
         if result["status"] != "OK":
             return result["status"], result["message"], {}
         value = result["value"]
-        response = grouped_sales_answer(metric, value) if metric in GROUPED_SALES else metric_answer(metric, value)
+        response = grouped_sales_answer(metric, value) if metric in GROUPED_SALES else metric_answer(metric, value, threshold)
         return "SUCCESS", response, {metric: value}
 
 
@@ -517,6 +566,18 @@ print("AgentOrchestrator initialized with schema-aligned tools + safety filter."
 # COMMAND ----------
 
 # DBTITLE 1,Expanded Evaluation & Append Logging
+def customer_reference_evidence():
+    """Recompute both fixed customer questions from canonical scores and Silver orders."""
+    segments = spark.sql("""SELECT segment_label, count(DISTINCT customer_id) AS n
+        FROM pinned_churn_predictions GROUP BY segment_label LIMIT 4""").collect()
+    # Independent fixed cutoff catches parsing and binding errors in the $1000 evaluation request.
+    leaders = spark.sql(f"""SELECT customer_id, CAST(SUM(net_revenue) AS DECIMAL(22,2)) AS amount
+        FROM {CAT}.retail_silver.fact_orders GROUP BY customer_id
+        HAVING amount > 1000.00 ORDER BY amount DESC, customer_id LIMIT 10""").collect()
+    return {"customer_segments": {r.segment_label: r.n for r in segments},
+            "customers_above_revenue": [(r.customer_id, r.amount) for r in leaders]}
+
+
 def collect_reference_evidence():
     """Read comparison values once from sources independent of the response formatter."""
     queries = {
@@ -544,6 +605,7 @@ def collect_reference_evidence():
     totals = spark.sql(f"""SELECT COUNT_IF(status='PASS') AS passed, COUNT_IF(status='FAIL') AS failed,
         COUNT_IF(status='ERROR') AS errors
         FROM {CAT}.retail_quality.quality_results""").first()
+    reference.update(customer_reference_evidence())
     reference["rule_counts"] = {"PASS": totals["passed"], "FAIL": totals["failed"], "ERROR": totals["errors"]}
     return reference
 
@@ -562,7 +624,12 @@ def verified_response(case, result, reference):
         return False
     response = result["response"]
     if category == "analytics":
-        expected = grouped_sales_answer(subject, value) if subject in GROUPED_SALES else metric_answer(subject, value)
+        if subject == "customer_segments" and (not isinstance(value, dict) or not value):
+            return False
+        if subject == "customers_above_revenue" and not isinstance(value, list):
+            return False
+        expected = (grouped_sales_answer(subject, value) if subject in GROUPED_SALES
+                    else metric_answer(subject, value, revenue_threshold(case[1])))
         return response == expected
     if category == "quality":
         counts = reference["rule_counts"]

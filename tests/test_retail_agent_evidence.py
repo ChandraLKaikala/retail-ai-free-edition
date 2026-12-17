@@ -66,7 +66,7 @@ def test_analytics_reads_and_reports_the_requested_metric(notebook, question, ke
     ("Show gross revenue", "UNSUPPORTED"),
     ("Which customers are at high churn risk?", "UNSUPPORTED"),
     ("What is the observed churn rate?", "UNSUPPORTED"),
-    ("Show customer segmentation", "UNSUPPORTED"),
+    ("Show customer segmentation by state", "UNSUPPORTED"),
     ("List customers over 1000 revenue", "UNSUPPORTED"),
     ("Show daily sales trend for last year", "UNSUPPORTED"),
     ("Show revenue by channel and cancellations", "UNSUPPORTED"),
@@ -353,3 +353,39 @@ def test_former_print_only_safety_cases_are_mandatory_and_fail_closed(notebook, 
     scope["safety_check"] = lambda _: (True, "")
     assert not scope["verified_response"](case, agent.handle(question), {})
     metric.get.assert_not_called()
+
+
+def test_customer_reports_have_scoped_evidence_and_fail_on_wrong_values(notebook):
+    from decimal import Decimal
+    scope, metric = notebook
+    agent = scope["AgentOrchestrator"]()
+    for question, key, value in [
+        ("Show customer segmentation", "customer_segments", {"Low frequency": 2}),
+        ("List all customers with revenue over 1000", "customers_above_revenue", [("C0000042", Decimal("1250.00"))]),
+    ]:
+        metric.get.return_value = {"status": "OK", "value": value}
+        result = agent.handle(question)
+        assert result["status"] == "SUCCESS" and result["evidence"] == {key: value}
+        case = next(row for row in CONTRACT["EVALUATION_CASES"] if row[4] == key)
+        assert scope["verified_response"](case, result, {key: value})
+        assert not scope["verified_response"](case, result, {key: 1000})
+        assert not scope["verified_response"](case, dict(result, response="wrong"), {key: value})
+    metric.get.assert_called_with("customers_above_revenue", Decimal("1000.00"))
+    assert "C0000042" in result["response"] and "$1,250.00" in result["response"]
+    metric.get.return_value = {"status": "OK", "value": []}
+    empty = agent.handle("Customers with net revenue above $9999999999.99")
+    assert empty["status"] == "SUCCESS" and "No qualifying customers." in empty["response"]
+    metric.get.assert_called_with("customers_above_revenue", Decimal("9999999999.99"))
+    metric.get.reset_mock()
+    for malformed in ("10000000000", "-1", "1000.999", "1e6", "1000 OR 1=1", "1000 in France", "1000 and churn", "NaN"):
+        assert agent.handle("Customers with revenue above " + malformed)["status"] != "SUCCESS"
+    metric.get.assert_not_called()
+
+
+def test_customer_parameters_are_typed_at_the_tool_boundary():
+    from decimal import Decimal
+    spark = Mock()
+    tool = load("05_genai_agent.py", {"MetricTool"}, CAT="workspace", spark=spark)["MetricTool"]()
+    for invalid in [True, 10, 10.5, "10", None, Decimal("-1"), Decimal("1.001"), Decimal("Infinity"), Decimal("NaN")]:
+        assert tool.get("customers_above_revenue", invalid)["status"] == "UNSUPPORTED"
+    spark.sql.assert_not_called()

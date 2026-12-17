@@ -44,6 +44,25 @@ def require_forecast_coverage(spark, operations_schema, as_of):
         raise RuntimeError("Demand baseline requires uninterrupted certified historical coverage")
 
 
+def preserve_issue(spark, table):
+    """Copy one complete Delta snapshot per origin under the job's single-writer policy."""
+    validate_table_identifier(table)
+    version = getattr(spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first(), "version", None)
+    if type(version) is not int or version < 0:
+        raise RuntimeError("Invalid published demand snapshot")
+    # Like the active table, the history is a managed Delta table. Never
+    # mutate an issued origin or fill it with products from a later revision.
+    history = table + "_issues"
+    spark.sql(f"CREATE TABLE IF NOT EXISTS {history} LIKE {table}")
+    spark.sql(f"""
+        INSERT INTO {history} BY NAME
+        SELECT issued.* FROM {table} VERSION AS OF {version} AS issued
+        WHERE issued.forecast_origin IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM {history} AS prior WHERE prior.forecast_origin = issued.forecast_origin
+        )
+    """)
+
+
 def publish_forecast(spark, table, candidate, as_of, versions, expected_publication, published_input):
     """Validate the candidate before replacing the existing managed Delta output."""
     validate_table_identifier(table)
@@ -75,7 +94,15 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
         raise RuntimeError("Curation publication changed before publishing demand baseline")
     # Recompute only from the pinned Silver snapshots. The bound daily schedule
     # serializes cooperative curation/publishing; no independent writer lock exists.
+    # Preserve an already-served origin before replacing it (including
+    # recovery after an interrupted history write). Older pre-lineage
+    # installations have no reliable origin and cannot be backfilled.
+    if spark.catalog.tableExists(table) and "forecast_origin" in spark.table(table).columns:
+        preserve_issue(spark, table)
+        if published_input() != expected_publication:
+            raise RuntimeError("Curation publication changed during forecast archival")
     candidate_frame.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(table)
+    preserve_issue(spark, table)
 
 
 def verified_forecast_product_version(spark, catalog):
