@@ -159,11 +159,17 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
     sql = """SELECT 'job' workflow_run_id, repeat('a',32) invocation_id, 'SUCCEEDED' status,
         repeat('b',32) checkpoint_id, TIMESTAMP '2026-12-14 00:00:10' started_at,
         TIMESTAMP '2026-12-14 00:01:00' finished_at, 1 rows_written"""
-    spark.sql(sql).createOrReplaceTempView("test_stream_receipts")
+    spark.sql(sql + """ UNION ALL SELECT 'job', repeat('c',32), 'SUCCEEDED', repeat('b',32),
+        TIMESTAMP '2026-12-13 00:00:10', TIMESTAMP '2026-12-13 00:01:00', 1"""
+              ).createOrReplaceTempView("test_stream_receipts")
+    summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook,
+                   status, rows_written FROM test_stream_receipts"""
+    spark.sql(summaries).createOrReplaceTempView("test_stream_summaries")
     class Session:
         def sql(self, query, args):
             return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
-                                           "test_stream_receipts"), args=args)
+                                           "test_stream_receipts").replace(
+                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries"), args=args)
 
     source = (NOTEBOOKS / "07_runtime_validation.py").read_text()
     nodes = sorted((node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assign)
@@ -175,6 +181,17 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
         attempts = scope["attempts"]
         assert verified_stream_attempt(attempts, "b" * 32, now=NOW)
         assert not verified_stream_attempt(attempts, "b" * 32, now=NOW - timedelta(microseconds=1))
+
+    # Keep the older success fully certified to catch accidental fallback.
+    if driver_zone == "UTC":
+        for bad in (summaries + " WHERE invocation_id <> repeat('a',32)",
+                    summaries + " UNION ALL " + summaries + " WHERE invocation_id = repeat('a',32)",
+                    summaries.replace("status,", "IF(invocation_id = repeat('a',32), 'FAILED', status) status,"),
+                    summaries.replace("rows_written", "IF(invocation_id = repeat('a',32), 9, 1) rows_written")):
+            spark.sql(bad).createOrReplaceTempView("test_stream_summaries")
+            exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
+            assert len(scope["attempts"]) == 2
+            assert not verified_stream_attempt(scope["attempts"], "b" * 32, now=NOW)
 
 
 def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(spark):
@@ -201,11 +218,15 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
     spark.createDataFrame(data, "workflow_run_id string, invocation_id string, checkpoint_id string, "
                           "status string, started_at timestamp, finished_at timestamp, rows_written long"
                           ).createOrReplaceTempView("test_maintenance_receipts")
+    summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written
+                   FROM test_maintenance_receipts WHERE status = 'SUCCEEDED'"""
+    spark.sql(summaries).createOrReplaceTempView("test_stream_summaries")
 
     class Session:
         def sql(self, query, args):
             return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
-                                           "test_maintenance_receipts"), args=args)
+                                           "test_maintenance_receipts").replace(
+                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries"), args=args)
 
     result = production_assignments("09_maintenance.py", {"active_attempts"},
                                     scope={"spark": Session(), "CAT": "demo", "generation": generation},
@@ -218,3 +239,13 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
                                     scope={"spark": Session(), "CAT": "demo", "generation": generation},
                                     function="streaming_recovery_eligible")
     assert result["active_attempts"] == 0
+
+    for invalid in (summaries + " AND FALSE", summaries + " UNION ALL " + summaries,
+                    summaries.replace("06_realtime_streaming", "other"),
+                    summaries.replace("status,", "'FAILED' status,"),
+                    summaries.replace("rows_written", "3 rows_written")):
+        spark.sql(invalid).createOrReplaceTempView("test_stream_summaries")
+        result = production_assignments("09_maintenance.py", {"active_attempts"},
+                                        scope={"spark": Session(), "CAT": "demo", "generation": generation},
+                                        function="streaming_recovery_eligible")
+        assert result["active_attempts"] == 1

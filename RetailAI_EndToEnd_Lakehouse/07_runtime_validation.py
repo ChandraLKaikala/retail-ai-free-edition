@@ -171,6 +171,7 @@ workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     try:
         attempts = spark.sql(f"""
+        WITH recent AS (
         SELECT invocation_id, status, checkpoint_id, rows_written,
                date_format(started_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS start_utc,
                date_format(finished_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS finish_utc,
@@ -178,6 +179,20 @@ if workflow_id:
         FROM {CAT}.retail_monitoring.stream_executions
         WHERE workflow_run_id = :id
         ORDER BY attempt_at DESC NULLS LAST LIMIT 2
+        ), summaries AS (
+            SELECT run_id, MAX(rows_written) AS confirmed_rows
+            FROM {CAT}.retail_monitoring.pipeline_runs
+            WHERE notebook = '06_realtime_streaming'
+            GROUP BY run_id
+            HAVING COUNT(*) = 1 AND MAX(status) = 'SUCCEEDED'
+        )
+        -- Keep a contradictory latest attempt in the result. Filtering it out
+        -- would allow an older successful invocation to certify this workflow.
+        SELECT invocation_id, checkpoint_id, rows_written, start_utc, finish_utc, attempt_at,
+               CASE WHEN status = 'SUCCEEDED' AND confirmed_rows = rows_written
+                    THEN 'SUCCEEDED' ELSE 'UNVERIFIED' END AS status
+        FROM recent LEFT JOIN summaries ON invocation_id = run_id
+        ORDER BY attempt_at DESC NULLS LAST
         """, args={"id": workflow_id}).collect()
         # Keep the UTC offset across collection, even on non-UTC Python drivers.
         attempts = [Row(invocation_id=row.invocation_id, status=row.status, checkpoint_id=row.checkpoint_id,
