@@ -94,14 +94,29 @@ def streaming_recovery_eligible():
               AND s.status = 'SUCCEEDED' AND s.batch_finished_at > f.batch_finished_at
           )
         """, args={"generation": generation}).first()["count"]
+        # A scheduled retry can supersede a stranded attempt only with an
+        # unambiguous terminal receipt. Never infer an interactive session ended.
         active_attempts = spark.sql(f"""
+        WITH attempts AS (
+            SELECT workflow_run_id, invocation_id, status, started_at, finished_at, rows_written,
+                   MAX(started_at) OVER (PARTITION BY workflow_run_id) AS latest_start,
+                   COUNT(*) OVER (PARTITION BY workflow_run_id, started_at) AS same_start,
+                   COUNT(*) OVER (PARTITION BY invocation_id) AS same_id
+            FROM {CAT}.retail_monitoring.stream_executions
+            WHERE checkpoint_id = :generation
+        )
         SELECT COUNT(*) AS count
-        FROM {CAT}.retail_monitoring.stream_executions a
-        WHERE a.checkpoint_id = :generation AND a.status = 'RUNNING'
+        FROM attempts a
+        WHERE a.status = 'RUNNING'
           AND NOT EXISTS (
-            SELECT 1 FROM {CAT}.retail_monitoring.stream_executions b
-            WHERE b.checkpoint_id = a.checkpoint_id AND b.workflow_run_id = a.workflow_run_id
-              AND b.workflow_run_id <> '' AND b.status = 'SUCCEEDED' AND b.started_at > a.started_at
+            SELECT 1 FROM attempts b
+            WHERE b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[0-9]+$'
+              AND a.same_id = 1 AND a.invocation_id RLIKE '^[0-9a-f]{{32}}$'
+              AND b.same_id = 1 AND b.invocation_id RLIKE '^[0-9a-f]{{32}}$'
+              AND b.invocation_id <> a.invocation_id AND b.started_at > a.started_at
+              AND b.started_at = b.latest_start AND b.same_start = 1
+              AND b.status = 'SUCCEEDED' AND b.rows_written >= 0
+              AND b.finished_at BETWEEN b.started_at AND current_timestamp()
           )
         """, args={"generation": generation}).first()["count"]
         landed = {entry.name for entry in dbutils.fs.ls(incoming)}

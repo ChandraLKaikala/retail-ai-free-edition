@@ -175,3 +175,46 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
         attempts = scope["attempts"]
         assert verified_stream_attempt(attempts, "b" * 32, now=NOW)
         assert not verified_stream_attempt(attempts, "b" * 32, now=NOW - timedelta(microseconds=1))
+
+
+def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(spark):
+    # Each workflow has a stalled attempt. Only workflow 1 has an unambiguous
+    # later success. An interactive attempt has no workflow to certify a retry.
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    t1, t2 = base + timedelta(seconds=1), base + timedelta(seconds=2)
+    generation = "b" * 32
+    data = []
+    for i, workflow in enumerate(("1", "2", "3", "4", "5", "6", "7", "", "9", "10", "11", "12")):
+        original, retry = f"{i*2:032x}", f"{i*2+1:032x}"
+        data.append((workflow, original, generation, "RUNNING", base, None, None))
+        outcome = (workflow, original if workflow == "2" else retry, generation, "SUCCEEDED",
+                   base if workflow == "10" else t1,
+                   {"3": None, "4": base, "5": datetime(2199, 1, 1, tzinfo=timezone.utc)}.get(workflow, t2),
+                   {"6": -1, "7": None}.get(workflow, 0))
+        data.append(outcome)
+        if workflow == "9":
+            data.append(outcome)
+        if workflow in {"11", "12"}:
+            data.append((workflow, "f" * 31 + workflow[-1], generation,
+                         "FAILED" if workflow == "11" else "SUCCEEDED",
+                         t2 if workflow == "11" else t1, t2, 0))
+    spark.createDataFrame(data, "workflow_run_id string, invocation_id string, checkpoint_id string, "
+                          "status string, started_at timestamp, finished_at timestamp, rows_written long"
+                          ).createOrReplaceTempView("test_maintenance_receipts")
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
+                                           "test_maintenance_receipts"), args=args)
+
+    result = production_assignments("09_maintenance.py", {"active_attempts"},
+                                    scope={"spark": Session(), "CAT": "demo", "generation": generation},
+                                    function="streaming_recovery_eligible")
+    assert result["active_attempts"] == 11
+    # A valid retry must clear its own attempt, even if no rows were written.
+    spark.table("test_maintenance_receipts").where("workflow_run_id = '1'").createOrReplaceTempView(
+        "test_maintenance_receipts")
+    result = production_assignments("09_maintenance.py", {"active_attempts"},
+                                    scope={"spark": Session(), "CAT": "demo", "generation": generation},
+                                    function="streaming_recovery_eligible")
+    assert result["active_attempts"] == 0
