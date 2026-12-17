@@ -1134,7 +1134,14 @@ def test_stream_attempt_replay_and_maintenance_contract():
     assert "b._microbatch_id = :batch AND b._checkpoint_id = :checkpoint" in stream
     assert stream.index("INSERT INTO {executions_table}") < stream.index("query.awaitTermination()")
     assert "AND status = 'RUNNING'" in stream
-    assert "return finish_stream_receipt(\"FAILED\").status" in stream
+    # The failure path must preserve the full readback, including row counts.
+    node = next(n for n in ast.parse(stream).body
+                if isinstance(n, ast.FunctionDef) and n.name == "mark_stream_failed")
+    receipt, calls = object(), []
+    scope = {"finish_stream_receipt": lambda status: calls.append(status) or receipt}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<stream-failure-receipt>", "exec"), scope)
+    assert scope["mark_stream_failed"]() is receipt
+    assert calls == ["FAILED"]
     assert "UPDATE SET *" not in stream and "THEN INSERT *" not in stream
     maintenance = read_notebook("09_maintenance.py")
     assert "latest_readback.name == latest_commit.name" in maintenance

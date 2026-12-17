@@ -327,3 +327,37 @@ def test_actual_dashboard_bands_separate_model_flag_from_display_and_unknown(spa
     assert actual == {"Unknown": (5, None), "Low (<40%)": (1, 39.0),
                       "Medium (40% to <70%)": (3, 50.0), "High (>=70%)": (2, 85.0)}
     spark.catalog.dropTempView("pinned_churn_predictions")
+
+
+@pytest.mark.parametrize("fault", [None, "mixed", "duplicate", "bad_flag", "stale"])
+def test_app_chat_aggregates_only_one_valid_scored_population(spark, monkeypatch, fault):
+    from test_app_rendering import load_retail_app
+
+    app = load_retail_app(monkeypatch)
+    now = datetime.now(timezone.utc)
+    data = [("A", "run", now, "Low frequency", 0, 0.05),
+            ("B", "run", now, "Low frequency", 0, 0.45),
+            ("C", "run", now, "High frequency", 1, 0.75)]
+    if fault == "mixed":
+        data[0] = ("A", "other", now, "Low frequency", 0, 0.05)
+    elif fault == "duplicate":
+        data.append(data[0])
+    elif fault == "bad_flag":
+        data[0] = ("A", "run", now, "Low frequency", 1, 0.05)
+    elif fault == "stale":
+        data[0] = ("A", "run", now - timedelta(hours=49), "Low frequency", 0, 0.05)
+    spark.createDataFrame(data, "customer_id string, scoring_run_id string, scored_at timestamp, "
+                          "segment_label string, churn_predicted int, churn_probability double").createTempView("app_scores")
+    try:
+        def query(name):
+            return spark.sql(app.QUERIES[name].replace(f"{app.CATALOG}.retail_ml.churn_predictions", "app_scores")).collect()
+        churn = query("churn")
+        segments = query("segment")
+        if fault:
+            assert not churn and not segments
+        else:
+            assert {row.predicted_churn_rate_pct for row in churn} == {33.33}
+            assert {row.churn_predicted: row["count"] for row in churn} == {0: 2, 1: 1}
+            assert {row.segment_label: row["count"] for row in segments} == {"Low frequency": 2, "High frequency": 1}
+    finally:
+        spark.catalog.dropTempView("app_scores")

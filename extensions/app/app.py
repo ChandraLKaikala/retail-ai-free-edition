@@ -232,7 +232,7 @@ METRIC_QUERIES = {
 
 
 CURATED_METRICS = {"revenue", "customers", "quality", "channels"}
-CURATED_CHAT = {"revenue", "customers", "quality", "products", "stores"}
+CURATED_CHAT = {"total_revenue", "revenue", "customers", "quality", "pass_rate", "products", "stores"}
 
 
 def read_publication():
@@ -344,12 +344,9 @@ def collect_metrics(candidate=None):
 # ---------- Chat Agent ----------
 
 ROUTING = {
-    "revenue": ["revenue", "sales", "money", "income", "gross"],
-    "customers": ["customer", "customers", "client", "clients"],
-    "quality": ["quality", "dq", "rule", "rules", "pass rate", "fail"],
+    "revenue": ["revenue", "sales", "money", "income"],
+    "quality": ["quality", "dq", "rule", "rules", "fail"],
     "anomaly": ["anomaly", "anomalies", "outlier", "unusual", "fraud"],
-    "churn": ["churn", "attrition", "retention", "leaving"],
-    "segment": ["segment", "segmentation", "cluster", "group"],
     "status": ["status", "pipeline", "run", "running", "executed"],
     "validation": ["validation", "validate", "check", "checks", "verify"],
     "streaming": ["streaming", "realtime", "real-time", "stream", "live"],
@@ -357,7 +354,26 @@ ROUTING = {
     "stores": ["store", "stores", "location", "locations"],
 }
 
+# Keep scored populations separate from the named customer leaderboard.
+# Class and segment output cardinalities follow the reviewed model contract.
+SCORE_INVENTORY = f"""
+    WITH population AS (
+        SELECT COUNT(*) AS size, SUM(churn_predicted) AS churn_count
+        FROM {CATALOG}.retail_ml.churn_predictions
+        HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT customer_id)
+           AND COUNT(DISTINCT scoring_run_id) = 1
+           AND COUNT_IF(customer_id IS NULL OR trim(customer_id) = ''
+               OR scoring_run_id IS NULL OR trim(scoring_run_id) = ''
+               OR scored_at IS NULL OR scored_at < current_timestamp() - INTERVAL 48 HOURS
+               OR scored_at > current_timestamp()
+               OR segment_label IS NULL OR segment_label NOT IN ('Low frequency','Medium frequency','High frequency')
+               OR churn_probability IS NULL OR churn_probability NOT BETWEEN 0 AND 1
+               OR NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END)) = 0
+    )
+"""
+
 QUERIES = {
+    "total_revenue": METRIC_QUERIES["revenue"],
     "revenue": f"""
         SELECT channel,
                ROUND(SUM(total_revenue), 2) AS revenue,
@@ -371,6 +387,7 @@ QUERIES = {
         FROM {CATALOG}.retail_gold.customer_kpis
         ORDER BY total_revenue DESC LIMIT 10
     """,
+    "pass_rate": METRIC_QUERIES["quality"],
     "quality": f"""
         SELECT rule_id, dataset, severity, status, failed_records, failure_pct
         FROM {CATALOG}.retail_quality.quality_results
@@ -381,22 +398,19 @@ QUERIES = {
                ROUND(AVG(anomaly_score_raw), 4) AS avg_score
         FROM {CATALOG}.retail_ml.churn_predictions WHERE is_anomaly = 1
     """,
-    "churn": f"""
+    "churn": f"""{SCORE_INVENTORY}
         SELECT churn_predicted, COUNT(*) AS count,
-               ROUND(AVG(churn_probability), 4) AS avg_probability
-        FROM {CATALOG}.retail_ml.churn_predictions
-        GROUP BY churn_predicted ORDER BY churn_predicted DESC
+               ROUND(AVG(churn_probability), 4) AS avg_probability,
+               ROUND(100.0D * MAX(churn_count) / MAX(size), 2) AS predicted_churn_rate_pct
+        FROM {CATALOG}.retail_ml.churn_predictions CROSS JOIN population
+        GROUP BY churn_predicted ORDER BY churn_predicted DESC LIMIT 2
     """,
-    "segment": f"""
+    "segment": f"""{SCORE_INVENTORY}
         SELECT segment_label, COUNT(*) AS count
-        FROM {CATALOG}.retail_ml.churn_predictions
-        GROUP BY segment_label ORDER BY count DESC
+        FROM {CATALOG}.retail_ml.churn_predictions CROSS JOIN population
+        GROUP BY segment_label ORDER BY count DESC, segment_label LIMIT 3
     """,
-    "status": f"""
-        SELECT notebook, status, start_time, end_time, error_message
-        FROM {CATALOG}.retail_monitoring.pipeline_runs
-        ORDER BY start_time DESC LIMIT 5
-    """,
+    "status": METRIC_QUERIES["pipeline_runs"],
     "validation": f"""
         SELECT check_name, category, status, actual_value, expected_value
         FROM {CATALOG}.retail_monitoring.validation_results_latest
@@ -423,11 +437,13 @@ QUERIES = {
 APPROVED_QUERIES = frozenset(METRIC_QUERIES.values()) | frozenset(QUERIES.values())
 
 AGENT_DESCRIPTIONS = {
-    "revenue": "Revenue & Sales Analytics",
+    "total_revenue": "Total net revenue and order metrics",
+    "revenue": "Net revenue and sales by channel",
     "customers": "Customer Insights",
     "quality": "Data Quality Agent",
+    "pass_rate": "Data quality pass rate",
     "anomaly": "Anomaly Detection Agent",
-    "churn": "Churn Analysis Agent",
+    "churn": "Predicted churn (overall rate, counts and mean probabilities by predicted class)",
     "segment": "Customer Segmentation Agent",
     "status": "Pipeline Status Agent",
     "validation": "Runtime Validation Agent",
@@ -435,6 +451,40 @@ AGENT_DESCRIPTIONS = {
     "products": "Product Performance Agent",
     "stores": "Store Performance Agent",
 }
+
+
+def chat_route(message):
+    """Reserve model, customer and monetary questions before keyword routing."""
+    topic = " ".join(message.split()).rstrip("?.!")
+    topic = re.sub(r"^(?:show(?: me)?|what(?: is| are|'s)|give me|display) ", "", topic)
+    topic = re.sub(r"^(?:the|our) ", "", topic)
+    if re.search(r"\b(?:gross|profits?|profitable)\b", topic):
+        return None
+    if re.fullmatch(r"(?:(?:customer|client) )?(?:segments?|segmentation|clusters?|groups?)(?: distribution| counts?)?", topic):
+        return "segment"
+    if re.fullmatch(r"(?:(?:customer|client) )?(?:predicted )?(?:(?:customer|client) )?"
+                    r"(?:churn|attrition)(?: rate(?: and class counts)?| predictions?(?: and rates)?| counts?)?", topic):
+        return "churn"
+    if re.search(r"\b(?:churn\w*|attrition|retention|leaving|segment\w*|clusters?|groups?)\b", topic):
+        return None
+    # Only explicit leaderboard and KPI requests may read named customer rows.
+    if re.fullmatch(r"(?:top (?:10 )?(?:customers|clients)(?: by (?:net )?(?:revenue|sales))?|"
+                    r"(?:customer|client) kpis?(?: and top customers)?|customers|clients)", topic):
+        return "customers"
+    if re.search(r"\b(?:customers?|clients?)\b", topic):
+        return None
+    if re.fullmatch(r"(?:total (?:net )?(?:revenue|sales)|average order value|aov)", topic):
+        return "total_revenue"
+    if re.fullmatch(r"(?:(?:data )?quality(?: results and)? |dq )?pass rate", topic):
+        return "pass_rate"
+    if re.search(r"\b(?:products?|stores?)\b", topic) and re.search(r"\b(?:sales|revenue)\b", topic):
+        match = re.fullmatch(r"(?:(?:top (?:10 )?)?(products|stores) by (?:net )?(?:revenue|sales)|"
+                             r"(?:net )?(?:revenue|sales) by (product|store))", topic)
+        return (match[1] or match[2] + "s") if match else None
+    for agent, keywords in ROUTING.items():
+        if any(re.search(rf"\b{re.escape(keyword)}\b", topic) for keyword in keywords):
+            return agent
+    return None
 
 
 @app.route("/api/chat", methods=["POST"])
@@ -456,7 +506,7 @@ def chat():
                        "• Customer KPIs and top customers\n"
                        "• Data quality results and pass rate\n"
                        "• Anomaly detection results\n"
-                       "• Churn predictions and rates\n"
+                       "• Predicted churn rate and class counts\n"
                        "• Customer segmentation\n"
                        "• Pipeline run status\n"
                        "• Runtime validation results\n"
@@ -466,13 +516,7 @@ def chat():
                        "\nTry: 'What is total revenue?' or 'Show me anomalies' or 'Pipeline status'"
         })
 
-    # Route to the right agent
-    matched = None
-    for agent, keywords in ROUTING.items():
-        if any(kw in user_query for kw in keywords):
-            matched = agent
-            break
-
+    matched = chat_route(user_query)
     if not matched:
         return jsonify({
             "response": "I couldn't route your query to a specific agent. Try asking about revenue, customers, quality, anomalies, churn, segments, pipeline status, validation, streaming, products, or stores."
@@ -482,10 +526,13 @@ def chat():
     if not sql:
         return jsonify({"response": f"Agent '{matched}' has no query defined."})
 
-    if CANDIDATE_CATALOG is not None and matched in MONEY_CHAT:
+    # Reuse the already reviewed candidate dashboard aggregate for totals.
+    money_query = CANDIDATE_CATALOG is not None and (matched == "total_revenue" or matched in MONEY_CHAT)
+    if money_query:
         try:
             candidate = _candidate_context()
-            rows = candidate["execute"](candidate["queries"]["chat"][matched])
+            group, key = ("metrics", "revenue") if matched == "total_revenue" else ("chat", matched)
+            rows = candidate["execute"](candidate["queries"][group][key])
             candidate["finish"]()
         except Exception as exc:
             app.logger.warning("Candidate chat release unavailable (%s)", type(exc).__name__)
@@ -499,6 +546,11 @@ def chat():
             return jsonify({"response": "Published Retail data changed during this request. Try again shortly."}), 503
     else:
         rows = run_sql(sql)
+    if matched == "total_revenue" and not (rows and "error" in rows[0]):
+        if len(rows) != 1 or rows[0].get("total_revenue") is None:
+            return jsonify({"response": "The published revenue total is unavailable."})
+    if not rows and matched in {"segment", "churn"}:
+        return jsonify({"response": "A complete, recent customer scoring population is unavailable."})
     if not rows:
         return jsonify({"response": f"No data found. Make sure the E2E job has been run to populate {CATALOG}.{matched} tables."})
 
@@ -508,7 +560,7 @@ def chat():
     # Format response
     agent_name = AGENT_DESCRIPTIONS.get(matched, matched)
     response_lines = [f"**{agent_name}**"]
-    if CANDIDATE_CATALOG is not None and matched in MONEY_CHAT:
+    if money_query:
         response_lines.append(FINANCIAL_LABEL + "; release " + candidate["resolution"]["head"]["release_id"])
     if not rows:
         response_lines.append("No results found.")

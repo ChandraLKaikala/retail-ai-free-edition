@@ -16,6 +16,8 @@
 # MAGIC 
 # MAGIC The job uses a stable UTC date for its landing file. Interactive runs may provide a batch ID to replay that file, or omit it to simulate new orders. The separate Lakeflow pipeline can be run on demand.
 # MAGIC
+# MAGIC An AvailableNow completion receipt must match the committed microbatch row count even after a lost acknowledgement. Investigate mismatches with the summary and per-invocation metrics before repair.
+# MAGIC
 # MAGIC **Versioned migration boundary:** this active notebook retains the v1 monetary/status contract and its checkpoint. The shared v2 candidate uses retained Bronze history, exact Decimal USD amounts and explicit non-Cancelled pre-refund measures. Run the separate read-only `retail_stream_reconciliation.prepare_stream_candidate` plan and obtain native preparation/cutover approval as described in `docs/RETAIL_REALTIME_PARITY.md`; this notebook does not switch readers or repair historical sinks automatically.
 
 # COMMAND ----------
@@ -512,7 +514,7 @@ def mark_stream_succeeded(rows):
 
 
 def mark_stream_failed():
-    return finish_stream_receipt("FAILED").status
+    return finish_stream_receipt("FAILED")
 
 
 def run_and_finalize():
@@ -532,7 +534,9 @@ def run_and_finalize():
             # An acknowledged SQL exception may arrive after the Delta write.
             # The conditional update never overwrites a terminal success.
             actual = mark_stream_failed()
-            if finalizing and actual == "SUCCEEDED":
+            # A terminal success can only reconcile this summary when its
+            # row count also matches the persisted microbatch evidence.
+            if finalizing and actual.status == "SUCCEEDED" and actual.rows_written == rows:
                 return
             write_stream_summary("FAILED", rows)
         except Exception as audit_error:

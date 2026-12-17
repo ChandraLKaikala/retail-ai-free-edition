@@ -40,6 +40,7 @@ def test_finalization_never_leaves_a_failed_attempt_or_summary_successful(failed
     def failed():
         events.append("failed")
         status["stream_receipt"] = "FAILED"
+        return SimpleNamespace(status="FAILED", rows_written=None)
     execute = load_finalizer(run, report, finish, failed)
     if failed_phase:
         with pytest.raises(RuntimeError):
@@ -57,7 +58,7 @@ def test_recovery_preserves_successful_receipt_when_ack_is_lost():
         raise RuntimeError("lost completion acknowledgement")
     def failed():
         # The real UPDATE only matches RUNNING and readback returns the exact terminal state.
-        return store["value"]
+        return SimpleNamespace(status=store["value"], rows_written=42)
     records = []
     execute = load_finalizer(lambda: None, lambda state, _: records.append(state), finish, failed)
     execute()
@@ -76,7 +77,7 @@ def test_stream_start_receipt_write_acknowledgement_loss_is_reconciled():
     def failed():
         assert status["stream_receipt"] == "RUNNING"
         status["stream_receipt"] = "FAILED"
-        return status["stream_receipt"]
+        return SimpleNamespace(status=status["stream_receipt"], rows_written=None)
 
     stream, finish = Mock(), Mock()
     execute = load_finalizer(stream, summary, finish, failed, start)
@@ -103,3 +104,30 @@ def test_target_setup_failure_does_not_open_a_stream_receipt():
     with pytest.raises(PermissionError, match="streaming target"):
         exec(compile(ast.Module(body=nodes[start:end], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
     assert len(calls) == 1 and "CREATE TABLE" in calls[0]
+
+
+@pytest.mark.parametrize("expected, reported", [(42, 40), (42, None), (0, 1), (0, 0), (42, 42)])
+@pytest.mark.parametrize("lost_ack", [False, True])
+def test_terminal_success_must_match_committed_rows_even_after_lost_ack(expected, reported, lost_ack):
+    functions = {"mark_stream_succeeded", "mark_stream_failed", "run_and_finalize"}
+    nodes = [node for node in ast.parse(NOTEBOOK.read_text()).body
+             if isinstance(node, ast.FunctionDef) and node.name in functions]
+    summaries = []
+
+    def finish(status, rows=None):
+        if status == "SUCCEEDED" and lost_ack:
+            raise RuntimeError("lost completion acknowledgement")
+        # A terminal record cannot be overwritten by the guarded FAILED update.
+        return SimpleNamespace(status="SUCCEEDED", rows_written=reported)
+
+    scope = dict(start_stream_receipt=lambda: None, run_available_now=lambda: None,
+                 collect_committed_stream_rows=lambda: expected, finish_stream_receipt=finish,
+                 write_stream_summary=lambda status, count: summaries.append((status, count)))
+    exec(compile(ast.Module(nodes, type_ignores=[]), str(NOTEBOOK), "exec"), scope)
+    if reported == expected:
+        scope["run_and_finalize"]()
+        assert summaries == [("SUCCEEDED", expected)]
+    else:
+        with pytest.raises(RuntimeError):
+            scope["run_and_finalize"]()
+        assert summaries == [("SUCCEEDED", expected), ("FAILED", expected)]
