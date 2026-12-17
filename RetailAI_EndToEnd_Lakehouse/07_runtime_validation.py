@@ -98,6 +98,11 @@ try:
     customers=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers"); scored=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_ml.churn_predictions")
     add("ml_customer_coverage","ml","PASS" if customers>0 and customers==scored else "FAIL",scored,customers)
 except Exception as e: add("ml_customer_coverage","ml","FAIL","ERROR","customer count",type(e).__name__)
+try:
+    evaluation_data_identity(spark, CAT)
+    add("score_curation_lineage", "ml", "PASS", True, True)
+except Exception as error:
+    add("score_curation_lineage", "ml", "FAIL", False, True, type(error).__name__)
 dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
 validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:

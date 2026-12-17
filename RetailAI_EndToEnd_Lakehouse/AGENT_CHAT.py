@@ -102,18 +102,18 @@ def get_customer_360(customer_id):
             f"- Days since last order: {r.days_since_last_order}\n"
             f"- Recency Risk: **{r.recency_risk}** | CLV Tier: **{r.clv_tier}**")
 
-def get_inventory_risk(limit=15, out_of_stock=False):
+def get_inventory_risk(limit=15, out_of_stock=False, *, level=None):
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("Reader limit must be 1 to 100")
-    if type(out_of_stock) is not bool:
+    if type(out_of_stock) is not bool or level not in (None, "Critical", "Low") or (out_of_stock and level):
         raise ValueError("Invalid inventory filter")
     rows = spark.sql(f"""
         SELECT product_name, warehouse_id, current_stock, stock_status
         FROM {CAT}.retail_gold.inventory_health
         WHERE stock_status IN ('Out of Stock','Critical','Low')
-          AND (NOT :out_of_stock OR stock_status = 'Out of Stock')
+          AND (:level IS NULL OR stock_status = :level)
         ORDER BY current_stock ASC NULLS LAST, product_id, warehouse_id LIMIT {limit}""",
-        args={"out_of_stock": out_of_stock}).collect()
+        args={"level": "Out of Stock" if out_of_stock else level}).collect()
     if not rows: return None
     lines = ["| Product | Warehouse | Stock | Status |", "|---------|-----------|-------|--------|"]
     for r in rows:
@@ -318,7 +318,7 @@ ROUTES = (
 
 
 def route(query):
-    q = query.casefold()
+    q = " ".join(query.casefold().split())
     if re.search(r"\b(?:forecast(?:s|ing)?|projected|prediction for|next \d+ (?:days?|weeks?))\b", q):
         return "unsupported"
     if re.search(r"\b(?:churn rate|observed churn|actual churn|gross revenue|profit|top products)\b", q):
@@ -330,6 +330,19 @@ def route(query):
         return "knowledge"
     if len(candidates) > 1:
         return "clarification"
+    if candidates == ["inventory"]:
+        if guide and guide[0] == "DEMO-INVENTORY" and re.search(r"\b(?:guidance|thresholds?|management|best practices|how (?:to|do|should))\b", q):
+            return "knowledge"
+        request = r"(?:please )?(?:(?:show(?: me)?|list|which|what) )?"
+        stock = r"(?:low|critical|out of) stock"
+        topic = rf"(?:inventory(?: risk)?|stock levels?|{stock}(?: products?)?|products (?:are |with )?{stock})"
+        if not re.fullmatch(rf"{request}{topic}[?.!]?", q):
+            return "unsupported"
+    if candidates == ["realtime"]:
+        request = r"(?:please )?(?:(?:show(?: me)?|what is) )?(?:the )?(?:latest )?"
+        topic = r"(?:live sales(?: stream)?|real-?time(?: sales)?(?: status)?|(?:sales )?stream(?:ing)?(?: status)?)"
+        if not re.fullmatch(rf"{request}{topic}[?.!]?", q):
+            return "unsupported"
     if candidates == ["churn"]:
         # A ranked list cannot answer a count, percentage, or filtered request.
         request = r"(?:please )?(?:(?:show(?: me)?|list|which|who are(?: the)?) )?"
@@ -402,7 +415,7 @@ def ask_agent(query):
             if publication is None or publication.status != "PUBLISHED":
                 return {"tool": tool, "answer": "Retail curation is not published. Retry after its quality checks finish.", "status": "UNAVAILABLE"}
         if tool in {"churn", "anomaly", "ml"}:
-            pin_score_views(spark, CAT)
+            pin_score_views(spark, CAT, expected_publication=publication.publication_id)
         if tool == "knowledge":
             guide = reviewed_guide(query)
             if guide:
@@ -418,7 +431,11 @@ def ask_agent(query):
         elif tool == "kpi":
             answer = get_executive_kpi()
         elif tool == "inventory":
-            answer = get_inventory_risk(out_of_stock="out of stock" in query.casefold())
+            scope = " ".join(query.casefold().split())
+            if "critical stock" in scope or "low stock" in scope:
+                answer = get_inventory_risk(level="Critical" if "critical stock" in scope else "Low")
+            else:
+                answer = get_inventory_risk(out_of_stock="out of stock" in scope)
         elif tool == "churn":
             answer = get_high_churn_customers()
         elif tool == "anomaly":
@@ -430,8 +447,6 @@ def ask_agent(query):
         elif tool == "ml":
             answer = get_ml_model_summary()
         elif tool == "realtime":
-            if re.search(r"\b(?:channel|web|mobile|store|day|days|week|weeks|yesterday|today)\b", query.casefold()):
-                return {"tool": tool, "answer": "Live sales offers only the latest combined view.", "status": "UNSUPPORTED"}
             answer = get_realtime_status()
         elif tool == "customer":
             answer = get_customer_360(customer_id)

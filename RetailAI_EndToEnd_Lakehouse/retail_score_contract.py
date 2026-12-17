@@ -24,7 +24,8 @@ def output_queries(scores):
     }
 
 
-def pin_score_views(spark, catalog):
+def verified_score_identity(spark, catalog):
+    """Require one scored run for the current published Silver/Gold generation."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid score catalog")
     source = f"{catalog}.retail_ml.churn_predictions"
@@ -32,6 +33,28 @@ def pin_score_views(spark, catalog):
     version = getattr(history, "version", None)
     if type(version) is not int or version < 0:
         raise ValueError("Missing or invalid Delta score version")
+    from retail_publication import read_publication
+
+    marker = f"{catalog}.retail_monitoring.curation_publication"
+    publication = read_publication(spark, marker)
+    if publication is None or publication.status != "PUBLISHED":
+        raise RuntimeError("Scores require a completed Retail publication.")
+    rows = spark.sql(f"""
+        SELECT DISTINCT scoring_publication_id, scoring_run_id
+        FROM {source} VERSION AS OF {version} LIMIT 2
+    """).collect()
+    if (len(rows) != 1 or rows[0].scoring_publication_id != publication.publication_id
+            or not isinstance(rows[0].scoring_run_id, str) or not rows[0].scoring_run_id.strip()
+            or read_publication(spark, marker) != publication):
+        raise RuntimeError("Missing, mixed or outdated Retail score generation.")
+    return publication.publication_id, version
+
+
+def pin_score_views(spark, catalog, *, expected_publication=None):
+    identity, version = verified_score_identity(spark, catalog)
+    if expected_publication is not None and expected_publication != identity:
+        raise RuntimeError("Retail publication changed before pinning scores.")
+    source = f"{catalog}.retail_ml.churn_predictions"
     spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_churn_predictions AS SELECT * FROM {source} VERSION AS OF {version}")
     for name, query in output_queries("pinned_churn_predictions").items():
         spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_{name} AS {query}")
