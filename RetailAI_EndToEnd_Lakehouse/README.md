@@ -285,6 +285,8 @@ The runtime validator reads AvailableNow attempt timestamps with explicit UTC of
 
 Maintenance treats a checkpoint receipt as evidence only when its decoded path belongs to the configured incoming-orders directory. A same-named file elsewhere cannot satisfy the backlog gate.
 
+A stranded `RUNNING` stream receipt blocks streaming maintenance. For scheduled runs, only the same workflow’s latest unambiguous, successful retry on the same checkpoint generation can clear the block. Both invocations need distinct, unique identities. The retry requires an ordered, completed time window and a nonnegative row count. A successful zero-row replay qualifies. An interactive run has no workflow identity. Keep maintenance deferred until an operator can independently establish that the session ended and reconcile its receipts. Age alone cannot establish that a writer stopped.
+
 The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. Formatted landing files must have receipts in the committed source checkpoint, including files already landed when the previous stream stopped. The other owned tables can be maintained independently. VACUUM is skipped by default, even on the weekly run. Set `verified_consumer_retention=true` only on a controlled run after checking each reader, rollback window and pinned Delta version can recover within seven days and no conflicting writer is active. The flag records the operator's confirmation for that invocation. The notebook does not discover reader pins, check rollback requirements, or retain proof of that review. Compaction still runs when eligible. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
 
 - Bronze: `retail_bronze.customers`, `orders`, `order_items`, `products`
@@ -294,7 +296,7 @@ The final job task performs maintenance after validation on Sundays in America/C
 
 `sql/maintenance.sql` inspects ten nonstreaming tables using the `target_catalog` parameter on the existing SQL warehouse. It contains no executable OPTIMIZE or VACUUM statement. Use the maintenance notebook for a separately authorized mutation after reviewing writer, checkpoint, reader and retention evidence.
 
-Use `maintenance_mode=inspect` for file and checkpoint diagnostics without table writes. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
+Use `maintenance_mode=inspect` for Delta file diagnostics without table writes. This mode skips checkpoint eligibility checks. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 
 **Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The maintenance notebook deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
