@@ -74,7 +74,8 @@ def certified_checkpoint_end(commits, offsets):
 def receipt_time(value):
     if not isinstance(value, datetime):
         return None
-    # Spark returns a naive datetime for the notebook's UTC session.
+    # Naive values are supported only for legacy callers already using UTC.
+    # The managed reader preserves an explicit SQL offset across collection.
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
