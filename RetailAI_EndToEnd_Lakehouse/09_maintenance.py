@@ -97,7 +97,13 @@ def streaming_recovery_eligible():
         # A scheduled retry can supersede a stranded attempt only with an
         # unambiguous terminal receipt. Never infer an interactive session ended.
         active_attempts = spark.sql(f"""
-        WITH attempts AS (
+        WITH summaries AS (
+            SELECT run_id, MAX(rows_written) AS confirmed_rows
+            FROM {CAT}.retail_monitoring.pipeline_runs
+            WHERE notebook = '06_realtime_streaming'
+            GROUP BY run_id
+            HAVING COUNT(*) = 1 AND MAX(status) = 'SUCCEEDED'
+        ), attempts AS (
             SELECT workflow_run_id, invocation_id, status, started_at, finished_at, rows_written,
                    MAX(started_at) OVER (PARTITION BY workflow_run_id) AS latest_start,
                    COUNT(*) OVER (PARTITION BY workflow_run_id, started_at) AS same_start,
@@ -110,6 +116,7 @@ def streaming_recovery_eligible():
         WHERE a.status = 'RUNNING'
           AND NOT EXISTS (
             SELECT 1 FROM attempts b
+            JOIN summaries s ON s.run_id = b.invocation_id AND s.confirmed_rows = b.rows_written
             WHERE b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[0-9]+$'
               AND a.same_id = 1 AND a.invocation_id RLIKE '^[0-9a-f]{{32}}$'
               AND b.same_id = 1 AND b.invocation_id RLIKE '^[0-9a-f]{{32}}$'
