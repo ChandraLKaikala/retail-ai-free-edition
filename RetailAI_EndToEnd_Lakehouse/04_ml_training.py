@@ -531,7 +531,8 @@ predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("scoring_customers_version", F.lit(source_versions["dim_customers"]).cast("long"))
                .withColumn("actual_churn", F.lit(None).cast("int"))
                .withColumn("scored_at", F.current_timestamp()))
-from retail_score_contract import output_queries, publish_scores
+from retail_score_contract import output_queries, publish_scores, verified_summary_count
+from retail_candidate_release import table_pin
 
 labels = F.create_map(*[F.lit(v) for k,label in release["labels"].items() for v in (int(k),label)])
 candidate = (predictions.withColumn("segment_label",labels[F.col("cluster")])
@@ -540,11 +541,13 @@ stage_table = f"{ML}.score_staging"
 active_table = f"{ML}.churn_predictions"
 
 def stage_scores():
-    # One private Delta commit. No user-facing query uses score_staging.
+    # One shared staging commit. Pin it before any reconciliation or publication.
     candidate.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(stage_table)
+    return table_pin(spark, stage_table)
 
-def reconcile_stage():
-    stage = spark.table(stage_table)
+def reconcile_stage(stage_pin):
+    stage_source = f"{stage_table} VERSION AS OF {stage_pin['version']}"
+    stage = spark.sql(f"SELECT customer_id FROM {stage_source}")
     counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
@@ -557,7 +560,7 @@ def reconcile_stage():
       OR NOT (model_version <=> :churn_version) OR NOT (segmentation_version <=> :segment_version)
       OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
       OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
-      FROM {stage_table}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
+      FROM {stage_source}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
       "churn_version":release["churn_model"]["version"],"segment_version":release["segmentation_model"]["version"],
       "cutoff":as_of,"publication":publication_id,"orders_version":source_versions["fact_orders"],
       "customers_version":source_versions["dim_customers"]}).first()
@@ -568,7 +571,12 @@ def reconcile_stage():
     if expected.subtract(actual).take(1) or actual.subtract(expected).take(1):
         raise ValueError("Staged customer keys differ from the eligible customer population")
 
-def commit_stage():
+    return counts.n
+
+def commit_stage(stage_pin):
+    if table_pin(spark, stage_table) != stage_pin:
+        raise RuntimeError("Score staging changed during reconciliation")
+    stage_source = f"{stage_table} VERSION AS OF {stage_pin['version']}"
     if published_input()!=(curation_version,publication_id):
         raise RuntimeError("Curation publication changed before scoring publication")
     if spark.catalog.tableExists(active_table):
@@ -578,11 +586,18 @@ def commit_stage():
         missing = [f"{name} {kind}" for name,kind in additions.items() if name not in columns]
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
-        spark.sql(f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_table}")
+        spark.sql(f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}")
     else:
-        spark.sql(f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_table}")
+        spark.sql(f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_source}")
 
-publish_scores(stage_scores, reconcile_stage, commit_stage)
+expected_rows = publish_scores(stage_scores, reconcile_stage, commit_stage)
+active_pin = table_pin(spark, active_table)
+score_source = f"{active_table} VERSION AS OF {active_pin['version']}"
+active = spark.sql(f"""SELECT count(*) AS n,
+ count_if(NOT(scoring_run_id <=> :run)) AS foreign_rows
+ FROM {score_source}""", args={"run":RUN_ID}).first()
+if active.n != expected_rows or active.foreign_rows:
+    raise RuntimeError("Published score generation differs from the reconciled stage")
 for name, query in output_queries(active_table).items():
     output_schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
     spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
@@ -665,7 +680,7 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.churn_monitor_sample (
  predicted INT, actual INT, observed_through DATE) USING DELTA""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted
- FROM {ML}.churn_predictions ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
+ FROM {score_source} ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
  WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
@@ -677,16 +692,16 @@ spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  SELECT s.feature_cutoff,s.model_version,s.customer_id,
  IF(max(c.feature_cutoff) IS NULL,NULL,CAST(count(o.order_id)=0 AS INT)) AS actual
  FROM {ML}.churn_monitor_sample s LEFT JOIN complete c USING(feature_cutoff)
- LEFT JOIN {CAT}.retail_silver.fact_orders o
+ LEFT JOIN ml_input_fact_orders o
  ON c.feature_cutoff IS NOT NULL AND o.customer_id=s.customer_id AND o.order_date>s.feature_cutoff AND o.order_date<=date_add(s.feature_cutoff,30)
  GROUP BY s.feature_cutoff,s.model_version,s.customer_id) obs
  ON t.feature_cutoff=obs.feature_cutoff AND t.model_version=obs.model_version AND t.customer_id=obs.customer_id
  WHEN MATCHED AND NOT (t.actual <=> obs.actual) THEN UPDATE SET actual=obs.actual,observed_through=IF(obs.actual IS NULL,NULL,date_add(obs.feature_cutoff,30))""")
 spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH current_metrics AS (SELECT
- model_version,model_run_id,max(feature_cutoff) AS feature_cutoff,max(scored_at) AS scored_at,count(*) AS scored_customers,
+ scoring_run_id,model_version,model_run_id,max(feature_cutoff) AS feature_cutoff,max(scored_at) AS scored_at,count(*) AS scored_customers,
  datediff(current_date(),max(feature_cutoff)) AS source_age_days,avg(churn_probability) AS mean_churn_probability,
  (avg(orders_90d)-:baseline)/nullif(:sd,0) AS orders_mean_shift_sd,:f1 AS held_out_f1,:ap AS held_out_pr_auc
- FROM {ML}.churn_predictions GROUP BY model_version,model_run_id), observed AS (
+ FROM {score_source} GROUP BY scoring_run_id,model_version,model_run_id), observed AS (
  SELECT model_version,feature_cutoff,COUNT(*) AS matured_sample_size,
   2.0*COUNT_IF(actual=1 AND predicted=1)/
    nullif(SUM(actual)+SUM(predicted),0) AS matured_f1
@@ -694,15 +709,24 @@ spark.sql(f"""CREATE OR REPLACE TABLE {CAT}.retail_gold.model_monitoring AS WITH
  SELECT c.*,coalesce(o.matured_sample_size,0) AS matured_sample_size,o.matured_f1
  FROM current_metrics c LEFT JOIN observed o USING(model_version,feature_cutoff)""",
  args={"baseline": release["baseline_orders_90d"],"sd":release["baseline_sd_orders_90d"],"f1":release["f1"],"ap":release["pr_auc"]})
+summary_table = f"{CAT}.retail_gold.model_monitoring"
+summary_pin = table_pin(spark, summary_table)
+summary_source = f"{summary_table} VERSION AS OF {summary_pin['version']}"
+scored_rows = verified_summary_count(
+    spark.sql(f"SELECT scoring_run_id, model_version, model_run_id, feature_cutoff, scored_customers FROM {summary_source} LIMIT 2").collect(),
+    RUN_ID, release["churn_model"], as_of, expected_rows,
+)
 # Daily feature-cutoff metrics survive a model change. Delayed labels can
 # subsequently update an earlier cohort without overwriting its original scores.
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.model_monitor_history
- USING DELTA AS SELECT *,CAST(NULL AS STRING) AS fallback_reason FROM {CAT}.retail_gold.model_monitoring WHERE false""")
+ USING DELTA AS SELECT model_version,model_run_id,feature_cutoff,scored_at,scored_customers,source_age_days,
+ mean_churn_probability,orders_mean_shift_sd,held_out_f1,held_out_pr_auc,matured_sample_size,matured_f1,
+ CAST(NULL AS STRING) AS fallback_reason FROM {summary_source} WHERE false""")
 spark.sql(f"""MERGE INTO {ML}.model_monitor_history t USING
  (SELECT model_version,model_run_id,feature_cutoff,scored_at,scored_customers,source_age_days,
          mean_churn_probability,orders_mean_shift_sd,held_out_f1,held_out_pr_auc,
          matured_sample_size,matured_f1,CAST(:reason AS STRING) AS fallback_reason
-  FROM {CAT}.retail_gold.model_monitoring) s
+  FROM {summary_source}) s
  ON t.model_version=s.model_version AND t.feature_cutoff=s.feature_cutoff
  WHEN NOT MATCHED THEN INSERT (
   model_version,model_run_id,feature_cutoff,scored_at,scored_customers,source_age_days,
@@ -730,10 +754,20 @@ profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature
  percentile_approx(active_days_90d,array(.1,.5,.9)) AS active_days_p10_p50_p90,
  percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90,
  IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90
- FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
+ FROM {score_source} GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
  args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
-profile.write.format("delta").mode("append").option("mergeSchema","true").saveAsTable(f"{ML}.scoring_feature_profiles")
-scored_rows = spark.table(f"{CAT}.retail_gold.model_monitoring").first().scored_customers
+# Repeating the write after a lost acknowledgement preserves the first profile.
+profile.createOrReplaceTempView("ml_scoring_profile")
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.scoring_feature_profiles
+ USING DELTA AS SELECT * FROM ml_scoring_profile WHERE false""")
+if "tenure_days_p10_p50_p90" not in spark.table(f"{ML}.scoring_feature_profiles").columns:
+    spark.sql(f"ALTER TABLE {ML}.scoring_feature_profiles ADD COLUMNS (tenure_days_p10_p50_p90 ARRAY<BIGINT>)")
+spark.sql(f"""MERGE INTO {ML}.scoring_feature_profiles t USING ml_scoring_profile s
+ ON t.scoring_run_id=s.scoring_run_id
+ WHEN NOT MATCHED THEN INSERT *""")
+if (table_pin(spark, active_table) != active_pin or table_pin(spark, summary_table) != summary_pin
+        or published_input() != (curation_version, publication_id)):
+    raise RuntimeError("Scoring or curation generation changed before completion")
 spark.sql(f"""INSERT INTO {OPS}.pipeline_runs VALUES (:id,'04_ml_training','ml','SUCCEEDED',:rows,
  :started,current_timestamp(),:duration,'weekly-temporal-v2','free-edition',CAST(:reason AS STRING))""",
  args={"id":RUN_ID,"reason":fallback_reason,"rows":scored_rows,"started":started,"duration":(datetime.now(timezone.utc)-started).total_seconds()})

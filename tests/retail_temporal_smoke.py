@@ -31,7 +31,7 @@ def check(sql, catalog):
     outcomes = outcomes.replace(coverage, days).replace(catalog+".retail_ml.churn_monitor_sample",
         """(SELECT * FROM VALUES (DATE '2024-06-01','1','a'),(DATE '2024-06-05','1','b'),
         (DATE '2024-06-01','1','c') AS ss(feature_cutoff,model_version,customer_id))""")
-    outcomes = outcomes.replace(catalog+".retail_silver.fact_orders",
+    outcomes = outcomes.replace("ml_input_fact_orders",
         "(SELECT * FROM VALUES ('a','A1',DATE '2024-06-28') AS oo(customer_id,order_id,order_date))")
     assert sql("SELECT customer_id,actual FROM ("+outcomes+") ORDER BY customer_id") == [["a","0"],["b",None],["c","1"]]
 

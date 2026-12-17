@@ -40,6 +40,20 @@ def pin_score_views(spark, catalog):
 
 def publish_scores(stage, reconcile, commit):
     """The sole operation affecting public rows is the last Delta commit."""
-    stage()
-    reconcile()
-    commit()
+    pin = stage()
+    rows = reconcile(pin)
+    commit(pin)
+    return rows
+
+
+def verified_summary_count(rows, run_id, model, cutoff, expected_rows):
+    """Only one summary from this exact scoring generation can certify success."""
+    if len(rows) != 1:
+        raise RuntimeError("Expected exactly one scoring summary")
+    row = rows[0]
+    if (row.scoring_run_id != run_id or row.model_version != model["version"]
+            or row.model_run_id != model["run_id"] or row.feature_cutoff != cutoff
+            or type(row.scored_customers) is not int or row.scored_customers <= 0
+            or row.scored_customers != expected_rows):
+        raise RuntimeError("Scoring summary does not match the published generation")
+    return row.scored_customers
