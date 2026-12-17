@@ -649,17 +649,8 @@ for name, query in output_queries(active_table).items():
     spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
 
 # One statement computes all dashboard score metrics from one canonical Delta snapshot.
-spark.sql(f"""CREATE VIEW IF NOT EXISTS {CAT}.retail_gold.active_model_monitoring AS
- SELECT s.scoring_run_id,s.model_version,s.source_age_days,
- TRY_CAST(get_json_object(r.payload,'$.pr_auc') AS DOUBLE) AS held_out_pr_auc,
- (s.recent_orders-TRY_CAST(get_json_object(r.payload,'$.baseline_orders_90d') AS DOUBLE))/
- nullif(TRY_CAST(get_json_object(r.payload,'$.baseline_sd_orders_90d') AS DOUBLE),0) AS orders_mean_shift_sd
- FROM (SELECT scoring_run_id,model_version,model_run_id,datediff(current_date(),max(feature_cutoff)) AS source_age_days,
- avg(orders_90d) AS recent_orders FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id) s
- LEFT JOIN (SELECT payload FROM {ML}.verified_releases QUALIFY row_number() OVER (
- PARTITION BY get_json_object(payload,'$.churn_model.run_id'),get_json_object(payload,'$.churn_model.version')
- ORDER BY published_at DESC)=1) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
- AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')""")
+from retail_score_contract import ensure_monitoring_view
+ensure_monitoring_view(spark, CAT)
 
 # COMMAND ----------
 
