@@ -470,6 +470,12 @@ class AgentOrchestrator:
         candidates = [agent for agent, pattern in self.ROUTING.items() if re.search(pattern, q)]
         if metric != "unsupported":
             candidates.append("analytics")
+        elif reviewed_guide(query) and re.match(r"^(?:how (?:do|can|should|to)|what is the (?:return|refund) policy)", q):
+            return "clarification" if any(x != "knowledge" for x in candidates) else "knowledge"
+        elif re.search(r"\b(?:sales|revenue|orders?|aov|churn)\b", q):
+            # Unsupported qualifiers must not fall through to a guide or
+            # unrelated operational result just because a word overlaps.
+            return "clarification" if candidates else "unsupported"
         if reviewed_guide(query) is not None and ("knowledge" in candidates or not candidates):
             candidates = list(dict.fromkeys([*candidates, "knowledge"]))
         if len(candidates) > 1:

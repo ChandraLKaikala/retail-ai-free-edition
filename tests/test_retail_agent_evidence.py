@@ -291,3 +291,50 @@ def test_enabled_optional_validation_fails_for_missing_lakeflow_outputs():
     assert add.call_count == 3
     assert all(call.args[2] == "FAIL" for call in add.call_args_list)
     spark.sql.assert_not_called()
+
+
+@pytest.mark.parametrize("query", [
+    "Web revenue", "Mobile sales", "Store revenue", "How many orders shipped?",
+    "Revenue in France", "Sales excluding returns", "Sales in December",
+    "How many orders were returned?", "Orders on Monday", "Average mobile order value",
+    "What is revenue growth?", "Sales vs plan", "Revenue in USD for 2025",
+])
+def test_unreviewed_scopes_cannot_be_reported_as_company_totals(notebook, query):
+    scope, metric = notebook
+    result = scope["AgentOrchestrator"]().handle(query)
+    assert result["status"] == "UNSUPPORTED"
+    metric.get.assert_not_called()
+
+
+@pytest.mark.parametrize("query", [
+    "Sales by product", "Revenue in Canada", "Sales except web", "Online sales",
+    "Store sales vs mobile", "Sales for the last 2 weeks excluding returns",
+    "Revenue growth", "Gross sales", "Sales – March", "Sales this quarter",
+    "Revenue before refunds", "Sales excluding mobile channel", "Sales prior to Christmas",
+    "Orders last 3 days cancelled",
+])
+def test_chat_never_silently_discards_sales_qualifiers(chat, query):
+    assert chat["ask_agent"](query)["status"] in {"UNSUPPORTED", "REJECTED"}
+    chat["read_publication"].assert_not_called()
+    chat["get_sales_summary"].assert_not_called()
+
+
+@pytest.mark.parametrize(("query", "days", "channel"), [
+    ("What were sales last 30 days?", 30, None),
+    ("Show me revenue for the last 14 days", 14, None),
+    ("Show net revenue on the mobile channel", 7, "mobile"),
+    ("Web sales over the last 2 weeks", 14, "web"),
+    ("Show store sales for the last 90 days", 90, "store"),
+])
+def test_scoped_sales_preserve_reviewed_windows_and_channels(chat, query, days, channel):
+    assert chat["ask_agent"](query)["status"] == "OK"
+    chat["get_sales_summary"].assert_called_once_with(days, channel)
+
+
+def test_reviewed_order_guidance_and_recognized_order_count_remain_available(notebook):
+    scope, metric = notebook
+    router = scope["AgentOrchestrator"]()
+    assert router.route("How do I return an order?") == "knowledge"
+    metric.get.return_value = {"status": "OK", "value": 4}
+    assert router.handle("How many non-cancelled orders do we have?")["evidence"] == {"total_orders": 4}
+    metric.get.assert_called_once_with("total_orders")

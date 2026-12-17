@@ -336,7 +336,7 @@ def route(query):
 def sales_request(query):
     q = " ".join(query.casefold().split())
     window = list(re.finditer(r"\blast\s+([0-9]{1,3})\s+(days?|weeks?)\b", q))
-    date_cues = r"\b(?:last|since|until|between|from|today|yesterday|tomorrow|through|previous|month|months|year|years|week|weeks|day|days)\b"
+    date_cues = r"\b(?:last|since|until|between|from|today|yesterday|tomorrow|previous|month|months|year|years|week|weeks|day|days)\b"
     remainder = q
     if window:
         match = window[0]
@@ -353,8 +353,17 @@ def sales_request(query):
         raise ValueError("Specify one channel, web, mobile or store, or leave it out for the combined total.")
     if re.search(r"\bchannels?\b", q) and not matches:
         raise ValueError("Supported sales channels are web, mobile and store.")
-    if re.search(r"\b(?:on|for|via|through) (?!the last|last|the (?:web|mobile|store)|(?:web|mobile|store))\w+", q):
-        raise ValueError("Use a supported rolling interval and channel.")
+    # Match the whole question. A channel name alone cannot establish
+    # whether the user wanted to include, exclude or compare that channel.
+    scope = r"(?:the )?(?:web|mobile|store)(?: channel)?"
+    interval = r"(?:(?:for|over|in|during) (?:the )?)?last [0-9]{1,3} (?:days?|weeks?)"
+    metric = r"(?:net )?(?:sales|revenue)|orders?"
+    prefix = r"(?:please )?(?:(?:show|give)(?: me)?|what (?:is|are|was|were)|what's|how much)?"
+    topic = rf"(?:the )?(?:daily )?(?:{scope} )?(?:{metric})(?: summary)?"
+    channel = rf"(?:on|for|via|through|in) {scope}"
+    suffix = rf"(?: {channel})?(?: {interval})?| {interval} {channel}"
+    if not re.fullmatch(rf"{prefix} ?{topic}(?:{suffix})[?.!]?", q):
+        raise ValueError("Use a sales summary, optionally with one channel and one rolling interval.")
     return days, next(iter(matches), None)
 
 

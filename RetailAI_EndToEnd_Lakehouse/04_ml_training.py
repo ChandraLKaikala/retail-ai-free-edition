@@ -254,6 +254,20 @@ def verified_version(name, uri, example):
             raise ValueError("Invalid registered class probabilities")
     return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
+def rejection_scope(previous):
+    # Bind the decision to the policy and exact incumbent, not daily Delta versions.
+    identity = [CAT, week.isoformat(), CONFIG_DIGEST, previous]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def rejection_code(message):
+    return {
+        "Candidate failed the held-out prevalence/positive detection gate": "prevalence",
+        "Candidate failed held-out two-class detection": "two_class",
+        "Candidate regressed more than 0.02 against the previous release": "regression",
+    }.get(message)
+
+
 def train_release(as_of, previous, report_only=False):
     splits = dict(zip(("train","validation","gate","final"), TRAIN_CONFIG["cutoffs_days"]))
     train, validation, gate = [sample(as_of - timedelta(days=splits[name]),name)
@@ -302,6 +316,10 @@ def train_release(as_of, previous, report_only=False):
                     "curation_version":curation_version, "publication_id":publication_id,
                 }, "evaluation/gate_rejection.json")
                 mlflow.set_tag("promotion_gate","rejected")
+                code = rejection_code(gate_reason)
+                if previous is not None and code is not None:
+                    mlflow.set_tag("rejection_code", code)
+                    mlflow.set_tag("weekly_rejection", rejection_scope(previous))
             raise
     # The gate decision is frozen before the final window is evaluated.
     test = sample(as_of - timedelta(days=splits["final"]),"final")
@@ -459,6 +477,27 @@ def finished_training_candidate(experiment_id):
     return run_id
 
 
+def weekly_rejection(experiment_id, previous):
+    key = rejection_scope(previous)
+    runs = registry.search_runs([experiment_id],
+        filter_string=f"tags.weekly_rejection = '{key}' AND attributes.status = 'FINISHED'",
+        max_results=2, order_by=["attributes.start_time DESC"])
+    if len(runs) > 1 or getattr(runs, "token", None):
+        raise AmbiguousTrainingCandidate("Ambiguous weekly quality decisions")
+    if not runs:
+        return None
+    info, tags = runs[0].info, runs[0].data.tags
+    monday = (started - timedelta(days=started.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    code = tags.get("rejection_code")
+    if (info.status != "FINISHED" or not isinstance(info.run_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", info.run_id)
+            or type(info.start_time) is not int or type(info.end_time) is not int
+            or not int(monday.timestamp()*1000) <= info.start_time <= info.end_time <= int(started.timestamp()*1000)
+            or tags.get("weekly_rejection") != key or tags.get("promotion_gate") != "rejected"
+            or code not in ("prevalence", "two_class", "regression")):
+        raise AmbiguousTrainingCandidate("Invalid weekly quality decision")
+    return f"Candidate failed weekly gate ({code}, run {info.run_id})"
+
+
 def get_or_train():
     if current_row is not None:
         return verified_week_payload(current_row)
@@ -466,8 +505,15 @@ def get_or_train():
         raise ValueError("No uninterrupted 210-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
     run_id = finished_training_candidate(experiment.experiment_id)
+    previous = previous_release()
+    if previous is not None:
+        decision = weekly_rejection(experiment.experiment_id, previous)
+        if decision:
+            if run_id is not None:
+                raise AmbiguousTrainingCandidate("Conflicting approved and rejected training decisions")
+            raise ValueError(decision)
     if run_id is None:
-        run_id = train_release(bounds.train_through, previous_release())
+        run_id = train_release(bounds.train_through, previous)
     if published_input() != (curation_version,publication_id):
         raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
