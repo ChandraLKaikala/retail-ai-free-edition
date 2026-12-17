@@ -222,6 +222,31 @@ class LiveJobExecutionContractTests(unittest.TestCase):
             "parameters": [{"name": "marketplace_use_authorized", "default": "false"}],
         }
 
+    def test_identically_invalid_graph_cannot_pass_by_matching_itself(self):
+        for parents in (["validate"], ["unknown"], ["ingest"], ["validate", "validate"], [""]):
+            with self.subTest(parents=parents):
+                job = copy.deepcopy(self.settings)
+                job["tasks"][0]["depends_on"] = [{"task_key": key} for key in parents]
+                with self.assertRaises(SystemExit):
+                    check_job_timeouts(job, copy.deepcopy(job), "jobs.retail_ai_e2e_job")
+
+    def test_reviewed_deadline_and_retry_envelope(self):
+        job = self.settings
+        # Longest branch takes 900 + ceil(9239001/1000) + 600 = 10740s.
+        job["timeout_seconds"] = 3600
+        job["tasks"][0]["min_retry_interval_millis"] = 9239001
+        job["tasks"].append({"task_key": "parallel", "timeout_seconds": 600,
+                             "depends_on": [{"task_key": "ingest"}]})
+        check_job_timeouts(job, copy.deepcopy(job), "jobs.retail_ai_e2e_job")
+        for field, value in (("timeout_seconds", 3601), ("min_retry_interval_millis", 9240001),
+                             ("max_retries", 2)):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(job)
+                target = changed if field == "timeout_seconds" else changed["tasks"][0]
+                target[field] = value
+                with self.assertRaises(SystemExit):
+                    check_job_timeouts(changed, copy.deepcopy(changed), "jobs.retail_ai_e2e_job")
+
     def test_exact_graph_accepts_reordered_tasks_and_explicit_defaults(self):
         live = copy.deepcopy(self.settings)
         live["tasks"].reverse()

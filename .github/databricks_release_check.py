@@ -165,6 +165,43 @@ def databricks_get(kind, identity):
     return data
 
 
+def check_configured_budget(indexed, deadline, resource):
+    """Bound configured attempts along dependencies, excluding managed retries."""
+    parents, paths, visiting = {}, {}, set()
+    for key, task in indexed.items():
+        deps = task.get("depends_on", [])
+        if (not isinstance(deps, list) or any(
+                not isinstance(dep, dict) or set(dep) != {"task_key"}
+                or not isinstance(dep["task_key"], str) or dep["task_key"] not in indexed
+                for dep in deps)):
+            sys.exit(f"Invalid task dependencies: {resource}/{key}")
+        parents[key] = [dep["task_key"] for dep in deps]
+        if len(set(parents[key])) != len(parents[key]):
+            sys.exit(f"Duplicate task dependencies: {resource}/{key}")
+        if any(field in task for field in ("for_each_task", "condition_task", "run_job_task")):
+            sys.exit(f"Unsupported task shape for timeout validation: {resource}/{key}")
+
+    def duration(key):
+        if key in visiting:
+            sys.exit(f"Cycle in task dependencies: {resource}/{key}")
+        if key not in paths:
+            visiting.add(key)
+            task = indexed[key]
+            timeout = task["timeout_seconds"]
+            # Retry intervals are start-to-start. A task can fail just before timeout.
+            interval = (task.get("min_retry_interval_millis", 0) + 999) // 1000
+            cost = timeout + task.get("max_retries", 0) * max(timeout, interval)
+            paths[key] = cost + max((duration(parent) for parent in parents[key]), default=0)
+            visiting.remove(key)
+        return paths[key]
+
+    envelope = max(duration(key) for key in indexed)
+    if resource == "jobs.retail_ai_e2e_job":
+        if deadline > 3600 or envelope > 10740:
+            sys.exit(f"Job timeout or retry path exceeds reviewed Retail limits: {resource}")
+        print(f"Verified {resource} deadline {deadline}s and configured retry path {envelope}s.")
+
+
 def check_job_timeouts(live, expected, resource):
     """Reject drift in the bound job's execution contract, not just its schedule."""
     def positive_timeout(settings):
@@ -196,13 +233,8 @@ def check_job_timeouts(live, expected, resource):
     if actual_tasks.keys() != expected_tasks.keys():
         sys.exit(f"Live task graph or timeout contract differs from the deployment target: {resource}")
 
-    def dependencies(task):
-        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
-
     for key, task in expected_tasks.items():
         actual = actual_tasks[key]
-        if dependencies(actual) != dependencies(task) or actual.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS"):
-            sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
         if actual.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
         if actual.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
@@ -227,6 +259,16 @@ def check_job_timeouts(live, expected, resource):
             actual_policy = actual.get("disable_auto_optimization", False)
             if type(target_policy) is not bool or type(actual_policy) is not bool or actual_policy != target_policy:
                 sys.exit(f"Live task retry optimization policy differs from the deployment target: {resource}/{key}")
+    check_configured_budget(expected_tasks, expected["timeout_seconds"], resource)
+    check_configured_budget(actual_tasks, live["timeout_seconds"], resource)
+
+    def parents(item):
+        return sorted(dep["task_key"] for dep in item.get("depends_on", []))
+
+    for key, task in expected_tasks.items():
+        actual = actual_tasks[key]
+        if parents(actual) != parents(task) or actual.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS"):
+            sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
     # The provider job's explicit authorization flag is part of its safety contract.
     expected_flags = [p.get("default") for p in expected.get("parameters", [])
                       if p.get("name") == "marketplace_use_authorized"]
