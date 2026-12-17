@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 07 · End-to-End Runtime Validation — Free Edition E2E v4.0
-# MAGIC Run after the core tasks to verify objects, reconciliation, data quality, ML, AvailableNow, and the Unity Catalog volume. With optional validation enabled, also require the specified GenAI evaluation and all three managed Lakeflow outputs.
+# MAGIC Run after the core tasks to verify objects, reconciliation, data quality, ML, AvailableNow, and the Unity Catalog volume. With optional validation enabled, require the complete GenAI snapshot within its successful attempt window and all three managed Lakeflow outputs.
 
 # COMMAND ----------
 
@@ -114,8 +114,9 @@ if validate_optional:
             dbutils.widgets.get("evaluation_run_id").strip(),
         )
         data_identity = evaluation_data_identity(spark, CAT)
+        # 05 replaces this snapshot as one invocation. Filtering by run ID
+        # here would hide extraneous rows from the bounded completeness check.
         evaluations = (spark.table(f"{CAT}.retail_genai.evaluation_results")
-                       .where(f"run_id = '{evaluation_run_id}'")
                        .selectExpr("*", "date_format(evaluated_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS evaluated_at_utc")
                        .limit(len(EVALUATION_CASES) + 1).collect())
         # Preserve an explicit offset through classic Spark's Python boundary;
@@ -124,17 +125,22 @@ if validate_optional:
                         if row.evaluated_at_utc is not None else None} for row in evaluations]
         receipts = spark.sql(f"""
             SELECT status, rows_written,
+                   date_format(start_time, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS start_time_utc,
                    date_format(end_time, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS end_time_utc
             FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE run_id = '{evaluation_run_id}' AND notebook = '05_genai_agent'
             LIMIT 2
         """).collect()
+        receipt = receipts[0] if len(receipts) == 1 else None
+        started = datetime.fromisoformat(receipt.start_time_utc) if receipt and receipt.start_time_utc else None
+        finished = datetime.fromisoformat(receipt.end_time_utc) if receipt and receipt.end_time_utc else None
         passed = (
-            len(receipts) == 1 and receipts[0]["status"] == "SUCCEEDED"
-            and receipts[0]["rows_written"] == len(EVALUATION_CASES)
-            and fresh(datetime.fromisoformat(receipts[0]["end_time_utc"])
-                      if receipts[0]["end_time_utc"] is not None else None, NOW)
+            receipt is not None and receipt.status == "SUCCEEDED"
+            and receipt.rows_written == len(EVALUATION_CASES)
+            and started is not None and fresh(finished, NOW)
             and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id, *data_identity)
+            # A same-ID repair must not inherit cases from an earlier attempt.
+            and all(started <= row["evaluated_at"] <= finished for row in evaluations)
             and evaluation_data_identity(spark, CAT) == data_identity
         )
         add("agent_routing_eval", "genai", "PASS" if passed else "FAIL", passed, True,
