@@ -78,3 +78,27 @@ def test_score_source_and_scenario_date():
         with pytest.raises(ValueError):
             guard("retail_demo_test",day,False)
     guard("retail_demo_test","2026-12-10",False)
+
+
+@pytest.mark.parametrize("options,expected", [
+    ({}, None), ({"level":"Low"}, "Low"), ({"level":"Critical"}, "Critical"),
+    ({"out_of_stock":True}, "Out of Stock"),
+])
+def test_inventory_reader_binds_only_the_selected_band(options, expected):
+    import sqlite3
+    spark = Mock()
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE inventory(product_name,warehouse_id,current_stock,stock_status,product_id)")
+        db.executemany("INSERT INTO inventory VALUES ('Synthetic','W1',?,?,1)",
+                       [(0,"Out of Stock"),(3,"Critical"),(13,"Low"),(100,"Normal")])
+        def sql(statement, args):
+            query = statement.replace("workspace.retail_gold.inventory_health", "inventory")
+            rows = [NS(product_name=p,warehouse_id=w,current_stock=n,stock_status=s)
+                    for p,w,n,s in db.execute(query,args)]
+            return NS(collect=lambda: rows)
+        spark.sql.side_effect = sql
+        result = load("get_inventory_risk", spark)(**options)
+        assert result.count("Synthetic") == (1 if expected else 3)
+        assert "Normal" not in result
+        if expected:
+            assert f"**{expected}**" in result

@@ -439,3 +439,29 @@ def test_both_chat_entry_points_reject_invalid_input_before_reading(chat, notebo
     chat["read_publication"].assert_not_called()
     chat["search_knowledge"].assert_not_called()
     assert not metric.mock_calls
+
+
+@pytest.mark.parametrize("question", [
+    "Show critical stock in Canada", "How many products are out of stock?",
+    "Show inventory except low stock", "Show out of stock products for warehouse W1",
+    "Compare live sales and total revenue", "Live sales for last month",
+])
+def test_inventory_and_live_lists_do_not_silently_drop_scope(chat, question):
+    chat["get_inventory_risk"] = Mock(return_value="inventory")
+    chat["get_realtime_status"] = Mock(return_value="live")
+    assert chat["ask_agent"](question)["status"] in {"UNSUPPORTED", "CLARIFICATION"}
+    chat["get_inventory_risk"].assert_not_called()
+    chat["get_realtime_status"].assert_not_called()
+    chat["read_publication"].assert_not_called()
+
+
+@pytest.mark.parametrize("question,expected", [
+    ("Show critical stock", {"level": "Critical"}),
+    ("List products with low stock", {"level": "Low"}),
+    ("Which products are out   of stock?", {"out_of_stock": True}),
+    ("Show inventory risk", {"out_of_stock": False}),
+])
+def test_inventory_uses_the_requested_band(chat, question, expected):
+    chat["get_inventory_risk"] = Mock(return_value="stock")
+    assert chat["ask_agent"](question)["status"] == "OK"
+    chat["get_inventory_risk"].assert_called_once_with(**expected)

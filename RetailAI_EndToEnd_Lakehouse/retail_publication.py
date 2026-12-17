@@ -48,7 +48,7 @@ def read_publication(spark, table):
     return Publication(row.publication_id, row.status, row.published_version, batches, row.candidate_version)
 
 
-def published_frame(spark, table, statement, row_limit=1000):
+def published_frame(spark, table, statement, row_limit=1000, *, expected_publication=None):
     """Materialize a bounded notebook result within one cooperative publication.
 
     Collect before the second marker read: returning a lazy source DataFrame
@@ -60,6 +60,8 @@ def published_frame(spark, table, statement, row_limit=1000):
     before = read_publication(spark, table)
     if before is None or before.status != "PUBLISHED":
         raise RuntimeError("Retail notebook requires a completed curation publication.")
+    if expected_publication is not None and before.publication_id != expected_publication:
+        raise RuntimeError("Curation changed since the dashboard pinned its scores. Rerun the churn risk cell.")
     frame = spark.sql(statement)
     rows = frame.limit(row_limit + 1).collect()
     if len(rows) > row_limit:

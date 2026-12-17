@@ -325,14 +325,5 @@ def verified_evaluation_rows(rows, now, source_revision, run_id, expected_public
 
 def evaluation_data_identity(spark, catalog):
     """Read the committed curation and physical score snapshot used by the evaluation."""
-    from retail_publication import read_publication, validate_table_identifier
-
-    validate_table_identifier(catalog)
-    publication = read_publication(spark, f"{catalog}.retail_monitoring.curation_publication")
-    if publication is None or publication.status != "PUBLISHED":
-        raise RuntimeError("Agent evaluation requires completed Retail curation.")
-    history = spark.sql(f"DESCRIBE HISTORY {catalog}.retail_ml.churn_predictions LIMIT 1").first()
-    score_version = getattr(history, "version", None)
-    if type(score_version) is not int or score_version < 0:
-        raise RuntimeError("Agent evaluation requires a valid scoring Delta version.")
-    return publication.publication_id, score_version
+    from retail_score_contract import verified_score_identity
+    return verified_score_identity(spark, catalog)

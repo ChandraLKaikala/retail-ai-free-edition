@@ -22,8 +22,19 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
-from retail_publication import published_frame
-score_snapshot_version = pin_score_views(spark,CAT)
+from retail_publication import published_frame, read_publication
+
+def setup_score_views():
+    marker = read_publication(spark, f"{CAT}.retail_monitoring.curation_publication")
+    if marker is None or marker.status != "PUBLISHED":
+        raise RuntimeError("Publish Retail curation before reading scores.")
+    pin_score_views(spark, CAT, expected_publication=marker.publication_id)
+    return marker.publication_id
+
+def score_query(statement):
+    return published_frame(spark, f"{CAT}.retail_monitoring.curation_publication", statement,
+                           expected_publication=score_publication_id)
+
 
 def dashboard_query(statement):
     return published_frame(spark, f"{CAT}.retail_monitoring.curation_publication", statement)
@@ -87,7 +98,8 @@ LIMIT 20
 
 # COMMAND ----------
 
-display(dashboard_query(f"""
+score_publication_id = setup_score_views()
+display(score_query(f"""
 SELECT
   CASE WHEN churn_probability IS NULL OR churn_probability NOT BETWEEN 0 AND 1 THEN 'Unknown'
        WHEN churn_probability >= 0.7 THEN 'High (>=70%)'
@@ -105,7 +117,7 @@ GROUP BY 1 ORDER BY avg_churn_pct DESC
 
 # COMMAND ----------
 
-display(dashboard_query(f"""
+display(score_query(f"""
 SELECT s.segment_label,
   COUNT(*) as customers,
   ROUND(AVG(c.total_revenue),2) as avg_revenue,
@@ -123,7 +135,7 @@ ORDER BY avg_revenue DESC
 
 # COMMAND ----------
 
-display(dashboard_query(f"""
+display(score_query(f"""
 SELECT a.entity_id as customer_id, c.customer_segment, c.country,
   ROUND(a.anomaly_score,4) as anomaly_score,
   ROUND(a.churn_probability,4) as churn_probability,
