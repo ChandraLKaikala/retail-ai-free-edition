@@ -477,3 +477,20 @@ with the deployed `target_catalog` to distinguish invalid source dates,
 missing delivery evidence, on-time deliveries and late deliveries. Invalid
 evidence takes precedence over missing optional values. This aggregate
 diagnostic preserves the nullable Silver on-time flag and its existing schema.
+
+### Issued demand forecasts
+
+The daily writer keeps the active forecast and a managed Delta table named
+`retail_ml.demand_forecast_issues`. The first retained snapshot for an origin
+is inserted as a complete product cohort. Before replacing the active table,
+the writer preserves the current dated snapshot. It also archives the
+replacement after publication. A failed second write can be retried from
+the active output before the next replacement. The two writes are separate
+transactions. Keep the scheduled job as the sole writer. Do not mix products
+from a later revision into an earlier issue or update forecasts with outcomes.
+
+Tracking starts with the dated snapshot available at upgrade. It cannot
+recover earlier overwritten issues or prove the pre-upgrade snapshot was
+the first one. For prospective evaluation require issuance before the target
+window and separately certified coverage through its end. Retain issues for
+audit and outcome reconciliation. No automatic deletion is enabled.

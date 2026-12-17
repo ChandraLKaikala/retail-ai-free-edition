@@ -62,8 +62,11 @@ def test_missing_certified_date_aborts_zero_filling():
     (dict(total=0, unique_products=0, forecasts=0, products=0, invalid=0), COMMITTED, "incomplete"),
     (dict(total=2, unique_products=2, forecasts=2, products=2, invalid=0), ("v4", "NEW"), "changed"),
 ])
-def test_check_candidate_before_overwriting_existing_forecast(observations, current, error):
+def test_check_candidate_before_overwriting_existing_forecast(observations, current, error, monkeypatch):
+    archive = Mock()
+    monkeypatch.setattr(forecast, "preserve_issue", archive)
     spark, candidate = Mock(), Mock()
+    spark.catalog.tableExists.return_value = False
     spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(**observations))]
     args = (spark, "workspace.retail_ml.demand_forecast", "reviewed query", ORIGIN, VERSIONS, COMMITTED, lambda: current)
     writer = candidate.write.format.return_value.mode.return_value.option.return_value
@@ -71,9 +74,11 @@ def test_check_candidate_before_overwriting_existing_forecast(observations, curr
         with pytest.raises(RuntimeError, match=error):
             forecast.publish_forecast(*args)
         writer.saveAsTable.assert_not_called()
+        archive.assert_not_called()
     else:
         forecast.publish_forecast(*args)
         writer.saveAsTable.assert_called_once_with("workspace.retail_ml.demand_forecast")
+        archive.assert_called_once_with(spark, "workspace.retail_ml.demand_forecast")
     assert spark.sql.call_args_list[0].kwargs["args"] == {
         "as_of": ORIGIN,
         "orders_version": 8,
@@ -103,3 +108,43 @@ def test_runtime_rejects_mixed_stale_or_invalid_forecast_lineage(monkeypatch):
     readback.side_effect = [publication, SimpleNamespace(status="VERIFYING")]
     with pytest.raises(RuntimeError, match="changed"):
         forecast.verified_forecast_product_version(spark, "workspace")
+
+
+def test_first_issue_is_preserved_before_replacing_active_and_after_success(monkeypatch):
+    events = []
+    table = "workspace.retail_ml.demand_forecast"
+    spark, candidate = Mock(), Mock()
+    spark.table.return_value.columns = ["forecast_origin"]
+    spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(
+        total=2, unique_products=2, forecasts=2, products=2, invalid=0))]
+    candidate.write.format.return_value.mode.return_value.option.return_value.saveAsTable.side_effect = (
+        lambda name: events.append(("publish", name)))
+    monkeypatch.setattr(forecast, "preserve_issue", lambda _, name: events.append(("retain", name)))
+    forecast.publish_forecast(spark, table, "candidate", ORIGIN, VERSIONS, COMMITTED, lambda: COMMITTED)
+    assert events == [("retain", table), ("publish", table), ("retain", table)]
+
+
+def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence():
+    import sqlite3
+    spark = Mock()
+    spark.sql.return_value.first.return_value = SimpleNamespace(version=3)
+    table = "workspace.retail_ml.demand_forecast"
+    forecast.preserve_issue(spark, table)
+    statement = spark.sql.call_args.args[0]
+    assert statement.lstrip().startswith("INSERT INTO")
+    statement = statement.replace(" BY NAME", "").replace(table+"_issues", "issues").replace(table+" VERSION AS OF 3", "active")
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE active(product_id, forecast_origin, predicted_units)")
+        db.execute("CREATE TABLE issues AS SELECT * FROM active")
+        db.executemany("INSERT INTO active VALUES (?,1,10)", [("a",), ("b",)])
+        db.execute(statement)
+        db.execute("UPDATE active SET predicted_units=20")
+        db.execute("INSERT INTO active VALUES ('c',1,30)")
+        db.execute(statement)
+        assert db.execute("SELECT predicted_units FROM issues").fetchall() == [(10,), (10,)]
+        db.execute("UPDATE active SET forecast_origin=2")
+        db.execute(statement)
+        assert db.execute("SELECT COUNT(*) FROM issues").fetchone()[0] == 5
+    spark.sql.return_value.first.return_value = SimpleNamespace(version=-1)
+    with pytest.raises(RuntimeError, match="snapshot"):
+        forecast.preserve_issue(spark, table)
