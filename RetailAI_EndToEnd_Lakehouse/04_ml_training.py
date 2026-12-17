@@ -723,12 +723,23 @@ publish_forecast(
 # Do not assign a label until 30 subsequent calendar days are observable.
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.churn_monitor_sample (
  feature_cutoff DATE, model_version STRING, customer_id STRING,
- predicted INT, actual INT, observed_through DATE) USING DELTA""")
+ predicted INT, actual INT, observed_through DATE,
+ scoring_run_id STRING, model_run_id STRING, scoring_publication_id STRING) USING DELTA""")
+# Only the first published prediction per customer, version and cutoff is
+# eligible for delayed evaluation. Legacy rows have no recoverable run identity.
+sample_lineage = ("scoring_run_id", "model_run_id", "scoring_publication_id")
+sample_columns = spark.table(f"{ML}.churn_monitor_sample").columns
+additions = [f"{name} STRING" for name in sample_lineage if name not in sample_columns]
+if additions:
+    spark.sql(f"ALTER TABLE {ML}.churn_monitor_sample ADD COLUMNS ({','.join(additions)})")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
- SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted
+ SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted,
+        scoring_run_id,model_run_id,scoring_publication_id
  FROM {score_source} ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
- WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
+ WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through,
+   scoring_run_id,model_run_id,scoring_publication_id) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL,
+   s.scoring_run_id,s.model_run_id,s.scoring_publication_id)""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  WITH cutoffs AS (SELECT DISTINCT feature_cutoff FROM {ML}.churn_monitor_sample
  WHERE date_add(feature_cutoff,30)<=current_date()), complete AS (
