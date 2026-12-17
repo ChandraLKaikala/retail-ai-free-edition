@@ -254,6 +254,20 @@ def verified_version(name, uri, example):
             raise ValueError("Invalid registered class probabilities")
     return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
+def rejection_scope(previous):
+    # Bind the decision to the policy and exact incumbent, not daily Delta versions.
+    identity = [CAT, week.isoformat(), CONFIG_DIGEST, previous]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def rejection_code(message):
+    return {
+        "Candidate failed the held-out prevalence/positive detection gate": "prevalence",
+        "Candidate failed held-out two-class detection": "two_class",
+        "Candidate regressed more than 0.02 against the previous release": "regression",
+    }.get(message)
+
+
 def train_release(as_of, previous, report_only=False):
     splits = dict(zip(("train","validation","gate","final"), TRAIN_CONFIG["cutoffs_days"]))
     train, validation, gate = [sample(as_of - timedelta(days=splits[name]),name)
@@ -302,6 +316,10 @@ def train_release(as_of, previous, report_only=False):
                     "curation_version":curation_version, "publication_id":publication_id,
                 }, "evaluation/gate_rejection.json")
                 mlflow.set_tag("promotion_gate","rejected")
+                code = rejection_code(gate_reason)
+                if previous is not None and code is not None:
+                    mlflow.set_tag("rejection_code", code)
+                    mlflow.set_tag("weekly_rejection", rejection_scope(previous))
             raise
     # The gate decision is frozen before the final window is evaluated.
     test = sample(as_of - timedelta(days=splits["final"]),"final")
@@ -459,6 +477,27 @@ def finished_training_candidate(experiment_id):
     return run_id
 
 
+def weekly_rejection(experiment_id, previous):
+    key = rejection_scope(previous)
+    runs = registry.search_runs([experiment_id],
+        filter_string=f"tags.weekly_rejection = '{key}' AND attributes.status = 'FINISHED'",
+        max_results=2, order_by=["attributes.start_time DESC"])
+    if len(runs) > 1 or getattr(runs, "token", None):
+        raise AmbiguousTrainingCandidate("Ambiguous weekly quality decisions")
+    if not runs:
+        return None
+    info, tags = runs[0].info, runs[0].data.tags
+    monday = (started - timedelta(days=started.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    code = tags.get("rejection_code")
+    if (info.status != "FINISHED" or not isinstance(info.run_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", info.run_id)
+            or type(info.start_time) is not int or type(info.end_time) is not int
+            or not int(monday.timestamp()*1000) <= info.start_time <= info.end_time <= int(started.timestamp()*1000)
+            or tags.get("weekly_rejection") != key or tags.get("promotion_gate") != "rejected"
+            or code not in ("prevalence", "two_class", "regression")):
+        raise AmbiguousTrainingCandidate("Invalid weekly quality decision")
+    return f"Candidate failed weekly gate ({code}, run {info.run_id})"
+
+
 def get_or_train():
     if current_row is not None:
         return verified_week_payload(current_row)
@@ -466,8 +505,15 @@ def get_or_train():
         raise ValueError("No uninterrupted 210-day interval for temporal training")
     experiment = registry.get_experiment_by_name(dbutils.widgets.get("mlflow_experiment"))
     run_id = finished_training_candidate(experiment.experiment_id)
+    previous = previous_release()
+    if previous is not None:
+        decision = weekly_rejection(experiment.experiment_id, previous)
+        if decision:
+            if run_id is not None:
+                raise AmbiguousTrainingCandidate("Conflicting approved and rejected training decisions")
+            raise ValueError(decision)
     if run_id is None:
-        run_id = train_release(bounds.train_through, previous_release())
+        run_id = train_release(bounds.train_through, previous)
     if published_input() != (curation_version,publication_id):
         raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
@@ -603,17 +649,8 @@ for name, query in output_queries(active_table).items():
     spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
 
 # One statement computes all dashboard score metrics from one canonical Delta snapshot.
-spark.sql(f"""CREATE VIEW IF NOT EXISTS {CAT}.retail_gold.active_model_monitoring AS
- SELECT s.scoring_run_id,s.model_version,s.source_age_days,
- TRY_CAST(get_json_object(r.payload,'$.pr_auc') AS DOUBLE) AS held_out_pr_auc,
- (s.recent_orders-TRY_CAST(get_json_object(r.payload,'$.baseline_orders_90d') AS DOUBLE))/
- nullif(TRY_CAST(get_json_object(r.payload,'$.baseline_sd_orders_90d') AS DOUBLE),0) AS orders_mean_shift_sd
- FROM (SELECT scoring_run_id,model_version,model_run_id,datediff(current_date(),max(feature_cutoff)) AS source_age_days,
- avg(orders_90d) AS recent_orders FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id) s
- LEFT JOIN (SELECT payload FROM {ML}.verified_releases QUALIFY row_number() OVER (
- PARTITION BY get_json_object(payload,'$.churn_model.run_id'),get_json_object(payload,'$.churn_model.version')
- ORDER BY published_at DESC)=1) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
- AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')""")
+from retail_score_contract import ensure_monitoring_view
+ensure_monitoring_view(spark, CAT)
 
 # COMMAND ----------
 
@@ -677,12 +714,23 @@ publish_forecast(
 # Do not assign a label until 30 subsequent calendar days are observable.
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.churn_monitor_sample (
  feature_cutoff DATE, model_version STRING, customer_id STRING,
- predicted INT, actual INT, observed_through DATE) USING DELTA""")
+ predicted INT, actual INT, observed_through DATE,
+ scoring_run_id STRING, model_run_id STRING, scoring_publication_id STRING) USING DELTA""")
+# Only the first published prediction per customer, version and cutoff is
+# eligible for delayed evaluation. Legacy rows have no recoverable run identity.
+sample_lineage = ("scoring_run_id", "model_run_id", "scoring_publication_id")
+sample_columns = spark.table(f"{ML}.churn_monitor_sample").columns
+additions = [f"{name} STRING" for name in sample_lineage if name not in sample_columns]
+if additions:
+    spark.sql(f"ALTER TABLE {ML}.churn_monitor_sample ADD COLUMNS ({','.join(additions)})")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
- SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted
+ SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted,
+        scoring_run_id,model_run_id,scoring_publication_id
  FROM {score_source} ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
- WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL)""")
+ WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through,
+   scoring_run_id,model_run_id,scoring_publication_id) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL,
+   s.scoring_run_id,s.model_run_id,s.scoring_publication_id)""")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  WITH cutoffs AS (SELECT DISTINCT feature_cutoff FROM {ML}.churn_monitor_sample
  WHERE date_add(feature_cutoff,30)<=current_date()), complete AS (

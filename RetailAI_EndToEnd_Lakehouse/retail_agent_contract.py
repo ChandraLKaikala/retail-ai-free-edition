@@ -40,6 +40,8 @@ def analytics_intent(query):
         r"over|under|above|below|forecast|projected)\b|[<>]", q
     ):
         return "unsupported"
+    if re.fullmatch(r"(?:how many |show |what is )?(?:the )?(?:total )?non[- ]cancel(?:l)?ed orders?(?: do we have)?[?.!]?", q):
+        return "total_orders"
     intents = []
     if re.search(r"\b(?:aov|average order value|avg(?:\.)? order value)\b", q):
         intents.append("avg_order_value")
@@ -64,7 +66,25 @@ def analytics_intent(query):
             intents.append("high_churn_risk")
     if len(intents) > 1:
         return "clarification"
-    return intents[0] if intents else "unsupported"
+    if not intents:
+        return "unsupported"
+    # These metrics have no date, region, product, channel or customer
+    # parameters. Accept only complete reviewed requests for their scope.
+    patterns = {
+        "total_revenue": r"(?:total )?(?:net )?(?:revenue|sales)(?: summary)?",
+        "avg_order_value": r"(?:aov|(?:average|avg\.?) order value)",
+        "total_orders": r"(?:(?:total|recognized) )?(?:orders?|order count|number of orders)",
+        "cancelled_orders": r"(?:(?:total )?(?:cancellations|cancelled orders?|canceled orders?)(?: count)?|orders (?:were |are )?cancelled|orders (?:were |are )?canceled)",
+        "active_customers": r"(?:total )?active customers?(?: count)?",
+        "high_churn_risk": r"(?:customers (?:are )?(?:predicted )?at high churn risk|(?:predicted )?high churn risk(?: customers?)?(?: count)?)",
+    }
+    # AOV detection above removes the phrase to avoid matching order count.
+    question = " ".join(query.casefold().split())
+    prefix = r"(?:please )?(?:show (?:me )?|give me |what (?:is|are|was|were) |what's |how many |how much )?(?:the |our )?"
+    metric = intents[0]
+    if re.fullmatch(rf"{prefix}{patterns[metric]}(?: do we have)?[?.!]?", question):
+        return metric
+    return "unsupported"
 
 
 def fresh(timestamp, now):

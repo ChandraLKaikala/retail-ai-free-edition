@@ -57,3 +57,53 @@ def verified_summary_count(rows, run_id, model, cutoff, expected_rows):
             or row.scored_customers != expected_rows):
         raise RuntimeError("Scoring summary does not match the published generation")
     return row.scored_customers
+
+
+def monitoring_queries(catalog):
+    """Return the exact deployed legacy SQL and its reviewed, tie-safe revision."""
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
+        raise ValueError("Invalid score catalog")
+    ML = f"{catalog}.retail_ml"
+    previous = f"""SELECT s.scoring_run_id,s.model_version,s.source_age_days,
+ TRY_CAST(get_json_object(r.payload,'$.pr_auc') AS DOUBLE) AS held_out_pr_auc,
+ (s.recent_orders-TRY_CAST(get_json_object(r.payload,'$.baseline_orders_90d') AS DOUBLE))/
+ nullif(TRY_CAST(get_json_object(r.payload,'$.baseline_sd_orders_90d') AS DOUBLE),0) AS orders_mean_shift_sd
+ FROM (SELECT scoring_run_id,model_version,model_run_id,datediff(current_date(),max(feature_cutoff)) AS source_age_days,
+ avg(orders_90d) AS recent_orders FROM {ML}.churn_predictions GROUP BY scoring_run_id,model_version,model_run_id) s
+ LEFT JOIN (SELECT payload FROM {ML}.verified_releases QUALIFY row_number() OVER (
+ PARTITION BY get_json_object(payload,'$.churn_model.run_id'),get_json_object(payload,'$.churn_model.version')
+ ORDER BY published_at DESC)=1) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
+ AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')"""
+    # Preserve the scored generation even when a release cannot certify
+    # the held-out metrics. Only a unique newest receipt can supply them.
+    current = previous.split(" LEFT JOIN (", 1)[0] + f""" LEFT JOIN (
+   SELECT payload FROM (
+     SELECT payload, published_at,
+       dense_rank() OVER (PARTITION BY get_json_object(payload,'$.churn_model.run_id'),
+         get_json_object(payload,'$.churn_model.version') ORDER BY published_at DESC) AS recency,
+       count(*) OVER (PARTITION BY get_json_object(payload,'$.churn_model.run_id'),
+         get_json_object(payload,'$.churn_model.version'), published_at) AS copies
+     FROM {ML}.verified_releases
+   ) WHERE recency = 1 AND copies = 1 AND published_at IS NOT NULL
+ ) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
+ AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')"""
+    return previous, current
+
+
+def ensure_monitoring_view(spark, catalog):
+    previous, current = monitoring_queries(catalog)
+    view = f"{catalog}.retail_gold.active_model_monitoring"
+    if not spark.catalog.tableExists(view):
+        spark.sql(f"CREATE VIEW IF NOT EXISTS {view} AS " + current)
+        return
+    observed = spark.sql(f"""SELECT v.view_definition AS definition, t.table_owner=current_user() AS owned
+        FROM {catalog}.information_schema.views v
+        JOIN {catalog}.information_schema.tables t USING(table_catalog,table_schema,table_name)
+        WHERE v.table_schema='retail_gold' AND v.table_name='active_model_monitoring'
+        LIMIT 2""").collect()
+    if len(observed) == 1 and observed[0].definition == current:
+        return
+    if len(observed) == 1 and observed[0].owned is True and observed[0].definition == previous:
+        spark.sql(f"ALTER VIEW {view} AS " + current)
+        return
+    print("Monitor view differs from the reviewed owner or definition. Preserved for manual review.")
