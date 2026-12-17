@@ -7,7 +7,7 @@
 # MAGIC - What is the return policy?
 # MAGIC - Show me revenue for the last 7 days
 # MAGIC - Which products are out of stock?
-# MAGIC - Tell me about the loyalty program
+# MAGIC - How do I handle a delayed shipment?
 # MAGIC - Show data quality results
 # MAGIC - Which customers are at high churn risk?
 # MAGIC - What is the pipeline status?
@@ -131,7 +131,7 @@ def get_high_churn_customers(limit=10):
         WHERE m.churn_predicted = 1
         ORDER BY m.churn_probability DESC, c.customer_id LIMIT {limit}""").collect()
     if not rows: return None
-    lines = ["Predicted churn risk of at least 50% among scored customers.", "",
+    lines = [f"Showing up to {limit} scored customers with predicted churn risk of at least 50%, highest first.", "",
              "| Customer | Segment | Churn Prob | Revenue | Days Inactive |",
              "|----------|---------|------------|---------|---------------|"]
     for r in rows:
@@ -330,6 +330,12 @@ def route(query):
         return "knowledge"
     if len(candidates) > 1:
         return "clarification"
+    if candidates == ["churn"]:
+        # A ranked list cannot answer a count, percentage, or filtered request.
+        request = r"(?:please )?(?:(?:show(?: me)?|list|which|who are(?: the)?) )?"
+        population = r"(?:customers (?:are )?at (?:high )?churn risk|(?:high churn risk|high risk|at risk) customers)"
+        if not re.fullmatch(rf"{request}{population}[?.!]?", " ".join(q.split())):
+            return "unsupported"
     return candidates[0] if candidates else "unsupported"
 
 
@@ -489,7 +495,7 @@ else:
 # MAGIC | Category | Example Question |
 # MAGIC |----------|-----------------|
 # MAGIC | Policy | `What is the return policy?` |
-# MAGIC | Policy | `Tell me about the loyalty program` |
+# MAGIC | Policy | `How do I handle a delayed shipment?` |
 # MAGIC | Sales | `Show me revenue for the last 14 days` |
 # MAGIC | Sales | `What were sales last 30 days?` |
 # MAGIC | Platform KPI | `Show executive dashboard` |

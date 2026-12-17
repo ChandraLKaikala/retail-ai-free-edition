@@ -389,3 +389,53 @@ def test_customer_parameters_are_typed_at_the_tool_boundary():
     for invalid in [True, 10, 10.5, "10", None, Decimal("-1"), Decimal("1.001"), Decimal("Infinity"), Decimal("NaN")]:
         assert tool.get("customers_above_revenue", invalid)["status"] == "UNSUPPORTED"
     spark.sql.assert_not_called()
+
+
+def test_interactive_examples_call_the_documented_readers(chat):
+    examples = (NOTEBOOKS / "AGENT_CHAT.py").read_text(encoding="utf-8")
+    rows = re.findall(r"^# MAGIC \| ([^|]+?) \| `([^`]+)`", examples, re.MULTILINE)
+    assert len(rows) >= 14
+    chat["pin_score_views"] = Mock()
+    readers = {
+        "Sales": "get_sales_summary", "Platform KPI": "get_executive_kpi",
+        "Inventory": "get_inventory_risk", "Churn": "get_high_churn_customers",
+        "Anomaly": "get_anomaly_details", "Quality": "get_data_quality_results",
+        "Pipeline": "get_pipeline_status", "Real-time": "get_realtime_status",
+        "ML Models": "get_ml_model_summary", "Customer": "get_customer_360",
+    }
+    for category, question in rows:
+        if category in readers:
+            chat[readers[category]] = Mock(return_value=category)
+        result = chat["ask_agent"](question)
+        if category == "Safety Test":
+            assert result["status"] == "REJECTED"
+        else:
+            assert result["status"] == "OK", question
+            if category == "Policy":
+                assert "Retail demo guide [DEMO-" in result["answer"]
+            else:
+                assert result["answer"] == category
+    chat["get_inventory_risk"].assert_called_once_with(out_of_stock=True)
+    chat["get_customer_360"].assert_called_once_with("C0000042")
+
+
+def test_interactive_does_not_substitute_a_customer_list_for_a_count_or_filter(chat):
+    chat["pin_score_views"] = Mock()
+    chat["get_high_churn_customers"] = Mock(return_value="customer list")
+    for query in ("How many customers are at high churn risk?", "Show high churn risk customers in Canada",
+                  "What percentage of customers are at high churn risk?", "Show high churn risk customers above 80%"):
+        assert chat["ask_agent"](query)["status"] == "UNSUPPORTED", query
+    chat["get_high_churn_customers"].assert_not_called()
+    chat["pin_score_views"].assert_not_called()
+    assert chat["ask_agent"]("Which customers are at high churn risk?")["answer"] == "customer list"
+
+
+@pytest.mark.parametrize("question", [None, 1, {}, "", "   ", "x" * 2001])
+def test_both_chat_entry_points_reject_invalid_input_before_reading(chat, notebook, question):
+    scope, metric = notebook
+    for result in (chat["ask_agent"](question), scope["AgentOrchestrator"]().handle(question)):
+        assert result["status"] == "REJECTED"
+        assert result["tool"] == "input_validation"
+    chat["read_publication"].assert_not_called()
+    chat["search_knowledge"].assert_not_called()
+    assert not metric.mock_calls
