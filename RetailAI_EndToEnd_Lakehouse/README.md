@@ -285,7 +285,7 @@ The runtime validator reads AvailableNow attempt timestamps with explicit UTC of
 
 Maintenance treats a checkpoint receipt as evidence only when its decoded path belongs to the configured incoming-orders directory. A same-named file elsewhere cannot satisfy the backlog gate.
 
-A stranded `RUNNING` stream receipt blocks streaming maintenance. For scheduled runs, only the same workflow’s latest unambiguous, successful retry on the same checkpoint generation can clear the block. Both invocations need distinct, unique identities. The retry requires an ordered, completed time window and a nonnegative row count. Both runtime validation and retry clearance require exactly one matching `06_realtime_streaming` summary in `pipeline_runs` with status `SUCCEEDED` and the same committed row count as the execution receipt. A successful zero-row replay qualifies. A missing, duplicate or conflicting summary cannot certify a retry or expose an older success in its place. An interactive run has no workflow identity. Keep maintenance deferred until an operator can independently establish that the session ended and reconcile its receipts. Age alone cannot establish that a writer stopped.
+A stranded `RUNNING` stream receipt blocks streaming maintenance. For scheduled runs, only the same workflow’s latest unambiguous, successful retry on the same checkpoint generation can clear the block. Both invocations need distinct, unique identities. The retry requires an ordered, completed time window and a nonnegative row count. Both runtime validation and retry clearance require exactly one matching `06_realtime_streaming` summary in `pipeline_runs` with status `SUCCEEDED` and the same committed row count as the execution receipt. A successful zero-row replay qualifies. A missing, duplicate or conflicting summary cannot certify a retry or expose an older success in its place. An interactive run has no workflow identity. Keep maintenance deferred until an operator can independently establish that the session ended and reconcile its receipts. Age alone cannot establish that a writer stopped. See [interrupted interactive starts](#interrupted-interactive-starts) for the narrower case with neither a summary nor microbatch evidence.
 
 The final job task performs maintenance after validation on Sundays in America/Chicago. It checks the AvailableNow checkpoint for a committed batch and uses `DESCRIBE DETAIL` to report Delta file counts and sizes before working. The task compacts tables with at least eight files and an average file size of at most 32 MiB. Streaming Gold maintenance additionally requires a recent checkpoint, no offset or landing backlog, and no unresolved failed microbatch. Formatted landing files must have receipts in the committed source checkpoint, including files already landed when the previous stream stopped. The other owned tables can be maintained independently. VACUUM is skipped by default, even on the weekly run. Set `verified_consumer_retention=true` only on a controlled run after checking each reader, rollback window and pinned Delta version can recover within seven days and no conflicting writer is active. The flag records the operator's confirmation for that invocation. The notebook does not discover reader pins, check rollback requirements, or retain proof of that review. Compaction still runs when eligible. Raw landing files and Lakeflow checkpoints remain available for the separate Lakeflow consumer.
 
@@ -498,3 +498,24 @@ recover earlier overwritten issues or prove the pre-upgrade snapshot was
 the first one. For prospective evaluation require issuance before the target
 window and separately certified coverage through its end. Retain issues for
 audit and outcome reconciliation. No automatic deletion is enabled.
+
+## Interrupted interactive starts
+
+Use `retail_stream_recovery.reconcile_interrupted_start` only for a manually started notebook 06 session that stopped before it recorded any metrics or summary. Notebook 06 prints its invocation and checkpoint generation before inserting a manual receipt. Keep that output with your incident record. Scheduled runs follow their existing retry path.
+
+1. Independently verify that the specific interactive session and its stream ended. Retain the session identifier, invocation, checkpoint generation, authoritative termination timestamp with UTC offset, and termination evidence in a restricted incident record. A later job, silence or receipt age alone provides no such proof. If termination cannot be established, stop.
+2. Verify the latest scheduled AvailableNow invocation succeeded on the same checkpoint after termination. Use its invocation identifier from `retail_monitoring.stream_executions`, and verify the workflow against Jobs. Confirm no conflicting sessions or maintenance writers are active and exclude new writers through readback. These checks are operator responsibilities. A reference or flag cannot authenticate a session or acquire a lock.
+3. In a serverless Python notebook with this bundle's module directory on the import path, preview using the actual reviewed values.
+
+```python
+from retail_stream_recovery import reconcile_interrupted_start
+
+inputs = dict(catalog=catalog, generation=checkpoint_generation,
+              interrupted=interactive_invocation_id, replay=scheduled_invocation_id,
+              stopped_at=verified_termination_datetime, termination_reference=incident_id)
+preview = reconcile_interrupted_start(spark, dbutils.fs, **inputs)
+```
+
+4. Match the preview to the incident record and store the exact preview there before approving any change. The incident ID is a non-secret identifier of 6–80 letters, digits, underscores or hyphens. If the checkpoint, execution, replay, summary or metric evidence is missing, ambiguous or inconsistent, leave maintenance deferred.
+5. Only during that exclusive window, pass the separately reviewed preview back with `reviewed=preview, exclusive_window=True, apply=True` and the same inputs. Save the returned confirmation in the incident record. The only write conditionally changes the original `RUNNING` receipt to `ABANDONED` with the verified termination time. It leaves the row count unknown and preserves the replay, checkpoints, metrics and summaries. It grants no maintenance approval.
+6. If acknowledgment or readback fails, inspect the exact invocation and generation in `stream_executions` before considering another review. A terminal receipt cannot be applied twice. Do not synthesize a completion or reset the checkpoint. Use maintenance inspection to check the independent backlog, file and retention safeguards.

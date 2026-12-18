@@ -1,0 +1,107 @@
+"""Operator-only reconciliation of interrupted, pre-metric interactive starts."""
+
+from datetime import datetime, timezone
+import re
+
+
+def _eligible(schema):
+    # The replay must be the unique latest attempt. Count identities before
+    # filtering by checkpoint so reuse across generations is also rejected.
+    return f"""
+    WITH attempts AS (
+        SELECT *, count(*) OVER (PARTITION BY invocation_id) AS copies,
+               count_if(status = 'RUNNING') OVER (PARTITION BY checkpoint_id) AS running,
+               count_if(started_at IS NULL) OVER (PARTITION BY checkpoint_id) AS undated,
+               max(started_at) OVER (PARTITION BY checkpoint_id) AS latest,
+               count(*) OVER (PARTITION BY checkpoint_id, started_at) AS same_start
+        FROM {schema}.stream_executions
+        WHERE checkpoint_id = :generation OR invocation_id IN (:interrupted, :replay)
+    ), replay_summary AS (
+        SELECT run_id, max(rows_written) AS committed
+        FROM {schema}.pipeline_runs
+        WHERE notebook = '06_realtime_streaming' AND run_id = :replay
+        GROUP BY run_id HAVING count(*) = 1 AND max(status) = 'SUCCEEDED'
+    )
+    SELECT a.invocation_id, a.checkpoint_id, unix_micros(a.started_at) AS start_us,
+           b.invocation_id AS replay_id, b.workflow_run_id,
+           unix_micros(b.started_at) AS replay_start_us, unix_micros(b.finished_at) AS end_us,
+           b.rows_written AS replay_rows
+    FROM attempts a JOIN attempts b ON a.checkpoint_id = b.checkpoint_id
+    JOIN replay_summary s ON b.invocation_id = s.run_id AND b.rows_written = s.committed
+    WHERE a.invocation_id = :interrupted AND a.workflow_run_id = '' AND a.copies = 1
+      AND a.checkpoint_id = :generation AND a.status = 'RUNNING' AND a.running = 1
+      AND a.finished_at IS NULL AND a.rows_written IS NULL AND a.started_at < :stopped
+      AND b.invocation_id = :replay AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
+      AND b.copies = 1 AND b.undated = 0 AND b.same_start = 1
+      AND b.started_at = b.latest AND b.started_at > :stopped
+      AND b.status = 'SUCCEEDED' AND b.finished_at BETWEEN b.started_at AND current_timestamp()
+      AND b.rows_written >= 0
+      AND NOT EXISTS (SELECT 1 FROM {schema}.pipeline_runs
+                      WHERE run_id = :interrupted AND notebook = '06_realtime_streaming')
+      AND NOT EXISTS (SELECT 1 FROM {schema}.streaming_metrics WHERE invocation_id = :interrupted)
+      AND b.rows_written = (
+          SELECT CASE WHEN count(*) = count(DISTINCT microbatch_id)
+                         AND count_if(stream_name = 'retail_orders_available_now'
+                                      AND checkpoint_id = :generation AND status = 'SUCCEEDED'
+                                      AND microbatch_id >= 0 AND bronze_rows >= 0) = count(*)
+                      THEN coalesce(sum(bronze_rows), 0) END
+          FROM {schema}.streaming_metrics WHERE invocation_id = :replay
+      )
+    """
+
+
+def reconcile_interrupted_start(spark, fs, *, catalog, generation, interrupted, replay,
+                                stopped_at, termination_reference, reviewed=None,
+                                exclusive_window=False, apply=False):
+    """Preview by default. The operator independently verifies termination and exclusive access."""
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
+        raise ValueError("Invalid catalog")
+    if interrupted == replay or not all(isinstance(v, str) and re.fullmatch(r"[a-f0-9]{32}", v)
+                                        for v in (generation, interrupted, replay)):
+        raise ValueError("Invalid checkpoint or invocation identity")
+    if not isinstance(termination_reference, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,80}", termination_reference):
+        raise ValueError("Supply the external termination record identifier")
+    if not isinstance(stopped_at, datetime) or stopped_at.utcoffset() is None:
+        raise ValueError("An independently verified termination instant with timezone is required")
+    if type(apply) is not bool or (apply and (exclusive_window is not True or type(reviewed) is not dict)):
+        raise ValueError("Apply requires a reviewed preview and an exclusive writer window")
+    schema = f"{catalog}.retail_monitoring"
+    marker = f"/Volumes/{catalog}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4/_retail_generation"
+    if fs.head(marker, 64) != generation:
+        raise RuntimeError("Checkpoint generation changed")
+    stopped = stopped_at.astimezone(timezone.utc)
+    args = dict(interrupted=interrupted, replay=replay, generation=generation, stopped=stopped)
+    eligible = _eligible(schema)
+    matches = spark.sql(eligible, args=args).limit(2).collect()
+    if len(matches) != 1:
+        raise RuntimeError("No unique, replayed interactive start without completion evidence")
+    plan = dict(matches[0].asDict(), catalog=catalog, stopped_at=stopped.isoformat(),
+                termination_reference=termination_reference)
+    if not apply:
+        return plan
+    if reviewed != plan or fs.head(marker, 64) != generation:
+        raise RuntimeError("Recovery evidence changed after review")
+    # Re-evaluate the guards in the write. Do not insert, change a terminal
+    # result, infer output counts, or assign credit for the scheduled replay.
+    spark.sql(f"""
+        MERGE INTO {schema}.stream_executions t USING ({eligible}) s
+        ON t.invocation_id = s.invocation_id AND t.checkpoint_id = s.checkpoint_id
+        WHEN MATCHED AND t.status = 'RUNNING' AND t.workflow_run_id = ''
+          AND t.finished_at IS NULL AND t.rows_written IS NULL
+          AND unix_micros(t.started_at) = :start_us AND s.start_us = :start_us
+          AND s.workflow_run_id = :workflow AND s.replay_start_us = :replay_start_us
+          AND s.end_us = :end_us AND s.replay_rows = :replay_rows
+        THEN UPDATE SET status = 'ABANDONED', finished_at = :stopped
+    """, args=dict(args, start_us=plan["start_us"], workflow=plan["workflow_run_id"],
+                   replay_start_us=plan["replay_start_us"], end_us=plan["end_us"],
+                   replay_rows=plan["replay_rows"])).collect()
+    result = spark.sql(f"""
+        SELECT count(*) AS copies, count_if(checkpoint_id = :generation AND workflow_run_id = ''
+            AND unix_micros(started_at) = :start_us AND status = 'ABANDONED'
+            AND finished_at = :stopped AND rows_written IS NULL) AS confirmed
+        FROM {schema}.stream_executions WHERE invocation_id = :interrupted
+    """, args=dict(interrupted=interrupted, generation=generation, start_us=plan["start_us"],
+                   stopped=stopped)).first()
+    if result.copies != 1 or result.confirmed != 1 or fs.head(marker, 64) != generation:
+        raise RuntimeError("Unconfirmed recovery. Inspect the receipts before any further action.")
+    return dict(plan, status="ABANDONED")

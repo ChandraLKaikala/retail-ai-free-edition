@@ -25,6 +25,7 @@ in place. These observations do not guarantee future runtime.
 | [Demo walkthrough](docs/DEMO_WALKTHROUGH.md) | Core outputs, dashboard, Genie, and optional App entry points |
 | [Data dictionary](docs/DATA_DICTIONARY.md) | Dataset grains, keys, refresh, and model lineage |
 | [Streaming parity](docs/RETAIL_REALTIME_PARITY.md) | Compare AvailableNow and Lakeflow on the same closed interval |
+| [Interrupted interactive starts](RetailAI_EndToEnd_Lakehouse/README.md#interrupted-interactive-starts) | Review a stopped manual AvailableNow invocation before any receipt repair |
 | [Monetary migration](docs/MONETARY_MIGRATION.md) | USD Decimal v2 inventory, read-only historical comparison, isolated preparation and approved reader migration |
 | [Candidate readers](docs/CANDIDATE_CONSUMERS.md) | Version-pinned App readers and review-only dashboard/Genie migration artifacts |
 | [Release bundle](databricks.yml) | Target settings and the existing resource definitions |
