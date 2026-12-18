@@ -447,6 +447,8 @@ def process_microbatch(batch_df, batch_id):
 # COMMAND ----------
 
 def start_stream_receipt():
+    if not WORKFLOW_RUN_ID:
+        print(f"Interactive AvailableNow invocation={RUN_ID} checkpoint_generation={CHECKPOINT_ID}")
     spark.sql(f"""
         INSERT INTO {executions_table} (workflow_run_id, invocation_id, checkpoint_id, status, started_at)
         VALUES (:workflow, :invocation, :checkpoint, 'RUNNING', current_timestamp())
