@@ -13,6 +13,12 @@ The [workflow run for commit `114440b`](https://github.com/ChandraLKaikala/retai
 
 The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle, saved plan, and live pipeline readback. A missing channel uses the Databricks CURRENT default.
 
+## Credential scan
+
+CI retries the pinned Gitleaks download up to twice for transient HTTP failures,
+timeouts or refused connections. A failed download or checksum mismatch blocks
+validation. Both Git history and the current checkout must pass the scan.
+
 ## One-time setup
 
 1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
