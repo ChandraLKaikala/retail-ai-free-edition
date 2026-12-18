@@ -5,7 +5,8 @@ umask 077
 scan_dir=$(mktemp -d "$RUNNER_TEMP/credential-scan.XXXXXX")
 trap 'rm -rf -- "$scan_dir"' EXIT
 archive="$scan_dir/gitleaks.tar.gz"
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 60 \
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --proto-redir '=https' \
+  --connect-timeout 10 --max-time 25 --retry 2 --retry-connrefused --retry-delay 1 --retry-max-time 60 \
   https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
   --output "$archive"
 printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" |
