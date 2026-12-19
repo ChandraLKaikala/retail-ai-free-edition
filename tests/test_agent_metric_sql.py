@@ -390,3 +390,33 @@ def test_app_chat_aggregates_only_one_valid_scored_population(spark, monkeypatch
             assert {row.segment_label: row["count"] for row in segments} == {"Low frequency": 2, "High frequency": 1}
     finally:
         spark.catalog.dropTempView("app_scores")
+
+
+def test_app_quality_rejects_ambiguous_stale_and_inconsistent_receipts(spark, monkeypatch):
+    from test_app_rendering import load_retail_app
+    app = load_retail_app(monkeypatch)
+    statement = app.METRIC_QUERIES["quality"]
+    assert statement == app.QUERIES["pass_rate"]
+    source = f"{app.CATALOG}.retail_gold.data_quality_kpi"
+    cutoff = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+    query = statement.replace(source, "quality_receipts").replace(
+        "current_timestamp()", "TIMESTAMP '2026-12-19 12:00:00'")
+    good = (cutoff.date(), cutoff, "run-a", "PASSED", 16, 13, 3, 0, 81.3)
+    schema = ("report_date date, evaluated_at timestamp, evaluation_run_id string, quality_gate_status string, "
+              "total_rules long, total_passed long, total_failed long, total_errors long, overall_pass_rate_pct double")
+
+    def observed(*receipts):
+        spark.createDataFrame(list(receipts), schema).createOrReplaceTempView("quality_receipts")
+        return spark.sql(query).collect()
+
+    try:
+        assert observed(good)[0].overall_pass_rate_pct == 81.3
+        assert not observed(good, good)
+        assert not observed(good, (*good[:2], "run-b", *good[3:]))
+        for index, value in [(1, cutoff + timedelta(microseconds=1)), (1, cutoff - timedelta(hours=49)),
+                             (2, " "), (2, "\t\n"), (3, "PENDING"), (4, 0), (5, None), (6, 2), (7, -1), (8, 81.2)]:
+            assert not observed((*good[:index], value, *good[index+1:])), (index, value)
+        assert not observed((good[0], cutoff, "run", "PASSED", 1, 0, 0, 1, 0.0))
+        assert observed((good[0], cutoff - timedelta(hours=48), "run", "FAILED", 1, 0, 0, 1, 0.0))[0].total_passed == 0
+    finally:
+        spark.catalog.dropTempView("quality_receipts")

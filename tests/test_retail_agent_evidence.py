@@ -484,3 +484,52 @@ def test_negative_cases_require_the_reviewed_reply_in_addition_to_status(noteboo
         assert not verify(case, dict(result, evidence=None), {})
         assert not verify(case, dict(result, evidence={"unexpected": 1}), {})
     metric.get.assert_not_called()
+
+
+@pytest.mark.parametrize("question", [
+    "How many anomalies?", "Show anomalies for Canada", "Show the top 2 outliers",
+    "Pipeline status yesterday", "List failed notebook runs", "Show job runs in progress",
+    "What are the data quality results for orders?", "How many DQ checks failed?",
+    "Show ML model summary for mobile", "What is the ML model accuracy?",
+    "Show executive dashboard for June", "Show platform KPIs excluding store",
+    "Show me customer C0000042 as of yesterday", "Hide the profile of C0000042",
+])
+def test_chat_fixed_reports_never_discard_requested_scope(chat, question):
+    readers = ("get_anomaly_details", "get_pipeline_status", "get_data_quality_results",
+               "get_ml_model_summary", "get_executive_kpi", "get_customer_360")
+    for name in readers:
+        chat[name] = Mock(return_value="unfiltered report")
+    chat["pin_score_views"] = Mock()
+    result = chat["ask_agent"](question)
+    assert result["status"] == "UNSUPPORTED"
+    assert "unfiltered report" not in result["answer"]
+    for name in (*readers, "pin_score_views", "read_publication"):
+        chat[name].assert_not_called()
+
+
+@pytest.mark.parametrize("question,reader", [
+    ("Show anomaly details", "get_anomaly_details"),
+    ("List outliers", "get_anomaly_details"),
+    ("What is the pipeline status?", "get_pipeline_status"),
+    ("Please show me the recent notebook runs.", "get_pipeline_status"),
+    ("Show data quality results", "get_data_quality_results"),
+    ("Show ML model summary", "get_ml_model_summary"),
+    ("What are the platform KPIs?", "get_executive_kpi"),
+    ("Show the customer profile for c0000042", "get_customer_360"),
+    ("Look up customer ID C0000042", "get_customer_360"),
+])
+def test_chat_fixed_reports_accept_reviewed_requests(chat, question, reader):
+    chat["pin_score_views"] = Mock()
+    chat[reader] = Mock(return_value="requested report")
+    result = chat["ask_agent"](question)
+    assert result["status"] == "OK" and result["answer"] == "requested report"
+    if reader == "get_customer_360":
+        chat[reader].assert_called_once_with("C0000042")
+    else:
+        chat[reader].assert_called_once_with()
+
+
+def test_chat_fixed_reports_preserve_multi_topic_clarification(chat):
+    result = chat["ask_agent"]("Show anomalies and data quality results")
+    assert result["status"] == "CLARIFICATION"
+    chat["read_publication"].assert_not_called()

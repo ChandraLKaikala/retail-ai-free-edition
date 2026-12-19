@@ -3,6 +3,9 @@
 # MAGIC # RetailHub AI Agent — Interactive Chat
 # MAGIC **No app needed.** Type your question in the widget below and run the cell.
 # MAGIC
+# MAGIC Ask for one report at a time. Anomaly details list up to ten customers.
+# MAGIC Pipeline status lists the latest recorded runs. These reports decline extra filters or counts.
+# MAGIC
 # MAGIC **Example questions:**
 # MAGIC - What is the return policy?
 # MAGIC - Show me revenue for the last 7 days
@@ -330,6 +333,19 @@ def route(query):
         return "knowledge"
     if len(candidates) > 1:
         return "clarification"
+    # A keyword selects a possible report. Match the whole request before
+    # reading a fixed report so a count or filter cannot become a customer list.
+    reports = {
+        "anomaly": r"anomal(?:y|ies)(?: details| detection results)?|suspicious customer activity|outliers?",
+        "pipeline": r"pipeline status|(?:recent )?(?:job|notebook) runs",
+        "quality": r"(?:data quality|dq)(?: results| checks| rules| summary)?|quality (?:results|checks|rules)",
+        "kpi": r"executive (?:dashboard|summary|kpis?)|(?:platform )?kpis?|platform overview",
+        "ml": r"(?:(?:ml|machine learning) )?model (?:summary|summaries)|(?:ml|machine learning) models?",
+    }
+    if candidates and candidates[0] in reports:
+        request = r"(?:please )?(?:(?:show(?: me)?|give me|list|what is|what are|what's) )?(?:the |our )?(?:latest )?"
+        if not re.fullmatch(rf"{request}(?:{reports[candidates[0]]})[?.!]?", q):
+            return "unsupported"
     if candidates == ["inventory"]:
         if guide and guide[0] == "DEMO-INVENTORY" and re.search(r"\b(?:guidance|thresholds?|management|best practices|how (?:to|do|should))\b", q):
             return "knowledge"
@@ -407,7 +423,12 @@ def ask_agent(query):
         ids = set(re.findall(r"\bC[0-9]{7}\b", query.upper()))
         if len(ids) != 1:
             return {"tool": tool, "answer": "Provide one customer ID in the form C0000042.", "status": "CLARIFICATION"}
+        request = r"(?:please )?(?:(?:show(?: me)?|look up|give me|what is) )?(?:the )?"
+        profile = r"(?:customer(?: profile| 360| id)?|profile)(?: for)? "
         customer_id = ids.pop()
+        normalized = " ".join(query.casefold().split())
+        if not re.fullmatch(rf"{request}(?:{profile})?{customer_id.casefold()}[?.!]?", normalized):
+            return {"tool": "unsupported", "answer": "This question has no reviewed Retail operation.", "status": "UNSUPPORTED"}
     try:
         publication = None
         if tool in {"sales", "kpi", "inventory", "churn", "anomaly", "ml", "customer"}:

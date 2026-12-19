@@ -68,3 +68,9 @@ See [candidate consumer preparation, acceptance and rollback](../../docs/CANDIDA
 The generated App package includes the exact shared helper modules; deploying
 only `app.py` is insufficient for the opt-in mode. Enabling it or changing any
 live resource/permission still requires separate approval and native acceptance.
+
+### Quality evidence and App availability
+
+The pass-rate card and the chat pass-rate answer share one read-only query. It requires exactly one terminal quality receipt with a nonblank run ID and an evaluation timestamp within the last 48 hours. Rule outcomes must add up to the total, and the percentage must agree with the passing count at one decimal place. A valid failed gate remains visible. Missing, duplicate or inconsistent evidence withholds the quality metric.
+
+[Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) can stop an App after up to 24 hours of runtime. If the App is stopped, start the existing **retail-ai-platform** in Compute → Apps and confirm the deployment is running before opening the dashboard. A successful data job alone does not start App compute.

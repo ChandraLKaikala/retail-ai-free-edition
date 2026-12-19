@@ -194,9 +194,19 @@ METRIC_QUERIES = {
             FROM {CATALOG}.retail_gold.customer_kpis
         """,
         "quality": f"""
-            SELECT overall_pass_rate_pct, total_rules, total_passed, total_failed
-            FROM {CATALOG}.retail_gold.data_quality_kpi
-            ORDER BY report_date DESC LIMIT 1
+            SELECT overall_pass_rate_pct, total_rules, total_passed, total_failed,
+                   total_errors, quality_gate_status
+            FROM (
+                SELECT *, COUNT(*) OVER () AS receipt_count
+                FROM {CATALOG}.retail_gold.data_quality_kpi
+            ) AS receipt
+            WHERE receipt_count = 1 AND evaluation_run_id RLIKE r'[^\\s]'
+              AND quality_gate_status IN ('PASSED', 'FAILED')
+              AND (quality_gate_status <> 'PASSED' OR total_errors = 0)
+              AND evaluated_at BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp()
+              AND total_rules > 0 AND total_passed >= 0 AND total_failed >= 0 AND total_errors >= 0
+              AND total_passed + total_failed + total_errors = total_rules
+              AND overall_pass_rate_pct = ROUND(total_passed * 100.0 / NULLIF(total_rules, 0), 1)
         """,
         "scores": f"""
             SELECT scoring_run_id, segment_label, GROUPING(segment_label) AS is_total,
@@ -549,6 +559,8 @@ def chat():
     if matched == "total_revenue" and not (rows and "error" in rows[0]):
         if len(rows) != 1 or rows[0].get("total_revenue") is None:
             return jsonify({"response": "The published revenue total is unavailable."})
+    if matched == "pass_rate" and not rows:
+        return jsonify({"response": "A single recent, reconciled quality result is unavailable."})
     if not rows and matched in {"segment", "churn"}:
         return jsonify({"response": "A complete, recent customer scoring population is unavailable."})
     if not rows:
@@ -707,7 +719,10 @@ async function loadMetrics() {
       grid.append(card('Customers', displayValue(data.customers.customer_count), 'Avg revenue: ' + displayValue(data.customers.avg_revenue, '$')));
     }
     if (data.quality) {
-      grid.append(card('DQ Pass Rate', displayValue(data.quality.overall_pass_rate_pct, '', '%'), displayValue(data.quality.total_rules, '', ' rules checked')));
+      const gate = ['PASSED', 'FAILED'].includes(data.quality.quality_gate_status)
+        ? data.quality.quality_gate_status : 'Unavailable';
+      grid.append(card('DQ Pass Rate', displayValue(data.quality.overall_pass_rate_pct, '', '%'),
+        displayValue(data.quality.total_rules, '', ' rules checked') + ' · Gate ' + gate));
     }
     if (data.anomaly) {
       grid.append(card('Anomalies', displayValue(data.anomaly.anomaly_count), displayValue(data.anomaly.anomaly_rate_pct, '', '% of customers')));
