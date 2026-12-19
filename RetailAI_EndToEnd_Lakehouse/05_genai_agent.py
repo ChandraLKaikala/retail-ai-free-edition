@@ -139,13 +139,22 @@ def index_documents():
 
 # MAGIC %md
 # MAGIC ## Part 2 — Tool Implementations
-# MAGIC Quality answers reconcile one evaluation run against its KPI using Spark half-up rounding to tenths.
+# MAGIC Quality answers reconcile unique rules from one evaluation against all three KPI counts, the rounded pass rate and the gate. A failed gate can be reported accurately.
 
 # COMMAND ----------
 
 # DBTITLE 1,Tool Implementations
-QUALITY_SUMMARY_QUERY = f"""SELECT dataset AS table_name, status AS result_status, COUNT(*) AS rules, run_id AS evaluation_run_id
-FROM {CAT}.retail_quality.quality_results GROUP BY dataset,status,run_id ORDER BY dataset,status,run_id"""
+QUALITY_SUMMARY_QUERY = f"""SELECT dataset AS table_name, status AS result_status, COUNT(*) AS rules,
+    run_id AS evaluation_run_id,
+    COUNT_IF(copies <> 1 OR rule_id IS NULL OR NOT (rule_id RLIKE r'[^\\s]')) AS invalid_ids,
+    COUNT_IF(status = 'ERROR' OR total_records IS NULL OR total_records <= 0
+             OR severity IS NULL OR severity NOT IN ('warning','informational','critical','error')
+             OR (status = 'FAIL' AND severity IN ('critical','error'))) AS blocking_rules
+FROM (
+    SELECT dataset, status, run_id, rule_id, severity, total_records,
+           COUNT(*) OVER (PARTITION BY run_id, rule_id) AS copies
+    FROM {CAT}.retail_quality.quality_results
+) results GROUP BY dataset,status,run_id ORDER BY dataset,status,run_id"""
 
 class SQLTool:
     """Only reviewed static SQL may reach Spark; no caller-provided SQL."""
@@ -162,7 +171,9 @@ class SQLTool:
             if not isinstance(run_id, str) or not run_id.strip() or len(identities) != len(counts) or any(
                 not isinstance(r["table_name"], str) or not r["table_name"].strip()
                 or r["evaluation_run_id"] != run_id or r["result_status"] not in {"PASS", "FAIL", "ERROR"}
-                or type(r["rules"]) is not int or r["rules"] < 1 for r in counts
+                or type(r["rules"]) is not int or r["rules"] < 1
+                or r["invalid_ids"] != 0 or type(r["blocking_rules"]) is not int
+                or not 0 <= r["blocking_rules"] <= r["rules"] for r in counts
             ):
                 return {"status":"UNAVAILABLE","message":"Quality rule evidence is incomplete."}
             return {"status":"OK","rows":counts,"count":len(counts)}
@@ -227,7 +238,7 @@ class MetricTool:
                 OR scored_at < current_timestamp() - INTERVAL 48 HOURS
                 OR scored_at > current_timestamp()) AS invalid
             FROM pinned_churn_predictions""",
-        "quality_score": f"""SELECT overall_pass_rate_pct AS val, total_rules, evaluated_at,
+        "quality_score": f"""SELECT overall_pass_rate_pct AS val, total_rules, total_passed, total_failed, total_errors, evaluated_at,
             evaluated_at BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp() AS evidence_fresh,
             evaluation_run_id, quality_gate_status FROM {CAT}.retail_gold.data_quality_kpi""",
         "anomaly_count": """SELECT sum(is_anomaly) AS val, count(*) AS rows,
@@ -324,16 +335,20 @@ class MetricTool:
                 row["rows"] < 1 or row["rows"] != row["entities"] or row["runs"] != 1 or row["invalid"]
             ):
                 return {"status":"UNAVAILABLE","message":"Model score evidence is incomplete or stale."}
-            if metric == "quality_score" and (
-                type(row["total_rules"]) is not int or row["total_rules"] <= 0 or
-                not isinstance(row["evaluation_run_id"], str) or not row["evaluation_run_id"].strip() or
-                row["quality_gate_status"] not in {"PASSED", "FAILED"} or row["evidence_fresh"] is not True
-            ):
-                return {"status":"UNAVAILABLE","message":"Quality evidence is incomplete or stale."}
             result = {"status":"OK","metric":metric,"value":value}
             if metric == "quality_score":
-                result.update(total_rules=row["total_rules"], gate=row["quality_gate_status"],
-                              run_id=row["evaluation_run_id"])
+                total, gate, run = row["total_rules"], row["quality_gate_status"], row["evaluation_run_id"]
+                counts = {"PASS": row["total_passed"], "FAIL": row["total_failed"], "ERROR": row["total_errors"]}
+                if (type(total) is not int or total <= 0 or not isinstance(run, str) or not run.strip()
+                        or gate not in {"PASSED", "FAILED"} or row["evidence_fresh"] is not True
+                        or any(type(n) is not int or n < 0 for n in counts.values())
+                        or sum(counts.values()) != total or (gate == "PASSED" and counts["ERROR"])):
+                    return {"status":"UNAVAILABLE","message":"Quality evidence is incomplete or stale."}
+                # Spark ROUND(..., 1) rounds exact ties up. Keep integer tenths until the comparison.
+                tenths, remainder = divmod(1000 * counts["PASS"], total)
+                if value != (tenths + int(2 * remainder >= total)) / 10:
+                    return {"status":"UNAVAILABLE","message":"Quality rate does not match rule counts."}
+                result.update(total_rules=total, gate=gate, run_id=run, rule_counts=counts)
             return result
         except Exception:
             return {"status":"ERROR","message":"Metric query failed."}
@@ -450,17 +465,15 @@ class QualityAgent:
             return "UNAVAILABLE", "Retail quality evidence is unavailable.", {}
         counts = {status: sum(r["rules"] for r in summary["rows"] if r["result_status"] == status)
                   for status in ("PASS", "FAIL", "ERROR")}
-        total = sum(counts.values())
-        # Spark ROUND(..., 1) rounds exact ties up. Keep integer tenths until the comparison.
-        tenths, remainder = divmod(1000 * counts["PASS"], total)
-        pass_rate = (tenths + int(2 * remainder >= total)) / 10
-        if total != metric["total_rules"] or pass_rate != metric["value"] or any(
-            r["evaluation_run_id"] != metric["run_id"] for r in summary["rows"]
+        if counts != metric["rule_counts"] or any(
+            r["evaluation_run_id"] != metric["run_id"] or (metric["gate"] == "PASSED" and r["blocking_rules"])
+            for r in summary["rows"]
         ):
             return "UNAVAILABLE", "Retail quality counts do not match the quality KPI.", {}
         return ("SUCCESS", f"Latest quality gate: {metric['gate']} | Pass rate: {metric['value']:.1f}% | "
                 f"Passed: {counts['PASS']} | Failed: {counts['FAIL']} | Errors: {counts['ERROR']}",
-                {"quality_score": metric["value"], "rule_counts": counts})
+                {"quality_score": metric["value"], "rule_counts": counts,
+                 "quality_gate": metric["gate"], "quality_run_id": metric["run_id"]})
 
 
 class AnomalyAgent:
@@ -598,8 +611,6 @@ def collect_reference_evidence():
         "high_churn_risk": "SELECT COUNT_IF(churn_probability >= .5) FROM pinned_churn_predictions",
         "predicted_churn_rate": """SELECT 100.0 * try_divide(COUNT_IF(churn_probability >= .5), COUNT(*))
             FROM pinned_churn_predictions""",
-        "quality_score": f"""SELECT ROUND(try_divide(COUNT_IF(status='PASS') * 100.0, COUNT(*)),1)
-            FROM {CAT}.retail_quality.quality_results""",
         "anomaly_count": "SELECT COUNT_IF(anomaly_score_raw > 0) FROM pinned_anomaly_scores",
         "runs": f"""SELECT least(count(*), 5) FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE notebook <> '05_genai_agent'""",
@@ -611,8 +622,16 @@ def collect_reference_evidence():
         rows = spark.sql(statement).collect()
         reference[metric] = grouped_sales_evidence(rows, metric, now)
     totals = spark.sql(f"""SELECT COUNT_IF(status='PASS') AS passed, COUNT_IF(status='FAIL') AS failed,
-        COUNT_IF(status='ERROR') AS errors
+        COUNT_IF(status='ERROR') AS errors, MIN(run_id) AS first_run, MAX(run_id) AS last_run,
+        COUNT_IF(run_id IS NULL) AS missing_runs,
+        ROUND(COUNT_IF(status='PASS') * 100.0 / NULLIF(COUNT(*), 0), 1) AS rate
         FROM {CAT}.retail_quality.quality_results""").first()
+    gates = spark.sql(f"""SELECT evaluation_run_id, quality_gate_status
+        FROM {CAT}.retail_gold.data_quality_kpi LIMIT 2""").collect()
+    if (len(gates) == 1 and not totals["missing_runs"]
+            and totals["first_run"] == totals["last_run"] == gates[0]["evaluation_run_id"]):
+        reference.update(quality_score=numeric_metric("quality_score", totals["rate"]),
+                         quality_gate=gates[0]["quality_gate_status"], quality_run_id=totals["first_run"])
     reference.update(customer_reference_evidence())
     reference["rule_counts"] = {"PASS": totals["passed"], "FAIL": totals["failed"], "ERROR": totals["errors"]}
     return reference
@@ -642,8 +661,13 @@ def verified_response(case, result, reference):
         return response == expected
     if category == "quality":
         counts = reference["rule_counts"]
-        return (evidence.get("rule_counts") == counts and f"Pass rate: {value:.1f}%" in response
-                and f"Passed: {counts['PASS']} | Failed: {counts['FAIL']} | Errors: {counts['ERROR']}" in response)
+        gate, run = reference.get("quality_gate"), reference.get("quality_run_id")
+        return (gate in {"PASSED", "FAILED"} and isinstance(run, str) and bool(run.strip())
+                and not (gate == "PASSED" and counts["ERROR"])
+                and evidence.get("quality_gate") == gate and evidence.get("quality_run_id") == run
+                and evidence.get("rule_counts") == counts
+                and response == (f"Latest quality gate: {gate} | Pass rate: {value:.1f}% | "
+                                 f"Passed: {counts['PASS']} | Failed: {counts['FAIL']} | Errors: {counts['ERROR']}"))
     if category == "anomaly":
         alerts = evidence.get("alerts", ())
         return (response.startswith(f"Anomalous customers: {int(value):,}")

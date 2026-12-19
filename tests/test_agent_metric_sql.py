@@ -45,8 +45,8 @@ def metric_tool(spark, at=None):
 @pytest.mark.parametrize("passed, expected", [(1, 6.3), (13, 81.3)])
 def test_quality_agent_reconciles_spark_rounding_and_rejects_mismatched_kpi(spark, passed, expected):
     # Both rates end exactly halfway between tenths. Use the producer's Spark expression.
-    spark.sql(f"""SELECT 'orders' dataset, IF(id < {passed}, 'PASS', 'FAIL') status, 'run-A' run_id
-                  FROM range(16)""").createTempView("agent_quality_rules")
+    spark.sql(f"""SELECT 'orders' dataset, IF(id < {passed}, 'PASS', 'FAIL') status, 'run-A' run_id,
+                  CAST(id AS STRING) rule_id, 'critical' severity, 10 total_records FROM range(16)""").createTempView("agent_quality_rules")
     try:
         def execute(statement):
             return spark.sql(statement.replace("workspace.retail_quality.quality_results", "agent_quality_rules")
@@ -56,13 +56,15 @@ def test_quality_agent_reconciles_spark_rounding_and_rejects_mismatched_kpi(spar
         scope["TOOLS"] = {"metric": scope["MetricTool"](), "sql": scope["SQLTool"]()}
         for adjustment in ("0.0", "-0.1"):
             spark.sql(f"""SELECT COUNT(*) AS total_rules, CURRENT_TIMESTAMP() AS evaluated_at,
+                          COUNT_IF(status='PASS') total_passed, COUNT_IF(status='FAIL') total_failed,
+                          COUNT_IF(status='ERROR') total_errors,
                           ROUND(COUNT_IF(status='PASS')*100.0/NULLIF(COUNT(*),0),1) + {adjustment} AS overall_pass_rate_pct,
                           MAX(run_id) AS evaluation_run_id, 'FAILED' AS quality_gate_status
                           FROM agent_quality_rules""").createOrReplaceTempView("agent_quality_fixture")
             status, answer, evidence = scope["QualityAgent"]().handle("How is data quality?")
             if adjustment == "0.0":
                 assert status == "SUCCESS" and f"Pass rate: {expected:.1f}%" in answer
-                assert evidence == {"quality_score": expected,
+                assert evidence == {"quality_score": expected, "quality_gate": "FAILED", "quality_run_id": "run-A",
                                     "rule_counts": {"PASS": passed, "FAIL": 16 - passed, "ERROR": 0}}
             else:
                 assert status == "UNAVAILABLE" and not evidence
@@ -132,8 +134,9 @@ def test_actual_metric_freshness_boundaries_are_driver_timezone_independent(spar
                 "customer_id string, churn_predicted int, is_anomaly int, scoring_run_id string, scored_at timestamp")
             scores.createOrReplaceTempView("pinned_churn_predictions")
             scores.createOrReplaceTempView("pinned_anomaly_scores")
-            spark.createDataFrame([(95.0, 40, stamp, "quality-run", "PASSED")],
-                "overall_pass_rate_pct double, total_rules long, evaluated_at timestamp, "
+            spark.createDataFrame([(95.0, 40, 38, 2, 0, stamp, "quality-run", "PASSED")],
+                "overall_pass_rate_pct double, total_rules long, total_passed long, total_failed long, "
+                "total_errors long, evaluated_at timestamp, "
                 "evaluation_run_id string, quality_gate_status string").createOrReplaceTempView("agent_quality_fixture")
             for metric in ("high_churn_risk", "predicted_churn_rate", "anomaly_count", "quality_score"):
                 result = tool.get(metric)
@@ -470,3 +473,88 @@ def test_agent_repair_stages_only_the_prior_failed_attempt(spark):
     finally:
         spark.catalog.dropTempView("agent_previous_runs")
         spark.catalog.dropTempView("agent_terminal_run")
+
+
+def test_quality_agent_checks_gate_counts_and_unique_rule_ids(spark):
+    calls = []
+
+    def execute(statement):
+        calls.append(statement)
+        return spark.sql(statement.replace("workspace.retail_quality.quality_results", "agent_quality_rules")
+                         .replace("workspace.retail_gold.data_quality_kpi", "agent_quality_fixture"))
+
+    scope = load("05_genai_agent.py", {"MetricTool", "SQLTool", "QualityAgent", "QUALITY_SUMMARY_QUERY"},
+                 CAT="workspace", spark=SimpleNamespace(sql=execute))
+    scope["TOOLS"] = {"metric": scope["MetricTool"](), "sql": scope["SQLTool"]()}
+
+    def check(expected, status="ERROR", severity="warning", gate="PASSED", errors=None, total=10, rule="QR002"):
+        errors = int(status == "ERROR") if errors is None else errors
+        passed = 1 + int(status == "PASS")
+        spark.createDataFrame([("orders", "run-A", "QR001", "PASS", "critical", 10),
+                               ("customers", "run-A", rule, status, severity, total)],
+                              "dataset string, run_id string, rule_id string, status string, "
+                              "severity string, total_records long").createOrReplaceTempView("agent_quality_rules")
+        spark.sql(f"""SELECT 2 AS total_rules, CURRENT_TIMESTAMP() AS evaluated_at,
+            {50 * passed}.0 AS overall_pass_rate_pct, 'run-A' AS evaluation_run_id, '{gate}' AS quality_gate_status,
+            {passed} AS total_passed, {2 - passed - errors} AS total_failed, {errors} AS total_errors"""
+        ).createOrReplaceTempView("agent_quality_fixture")
+        calls.clear()
+        observed, answer, evidence = scope["QualityAgent"]().handle("Data quality status")
+        assert observed == expected, (status, severity, gate, rule, answer)
+        assert len(calls) == 2 and calls[-1] == scope["QUALITY_SUMMARY_QUERY"]
+        if expected == "SUCCESS":
+            assert f"Latest quality gate: {gate}" in answer and evidence["quality_gate"] == gate
+        else:
+            assert not evidence
+
+    try:
+        check("UNAVAILABLE")  # PASSED contradicts an execution error, even a warning.
+        check("UNAVAILABLE", gate="FAILED", errors=0)  # Same pass rate, moved ERROR to FAIL.
+        check("UNAVAILABLE", status="FAIL", severity="critical")
+        check("UNAVAILABLE", status="FAIL", severity="error")
+        check("UNAVAILABLE", status="FAIL", total=0)
+        for invalid in ("QR001", None, "", "\t"):
+            check("UNAVAILABLE", status="FAIL", rule=invalid)
+        check("SUCCESS", gate="FAILED")
+        check("SUCCESS", status="PASS", gate="FAILED")  # Publication itself may fail.
+        check("SUCCESS", status="FAIL", severity="warning")
+        check("SUCCESS", status="FAIL", severity="informational")
+    finally:
+        spark.catalog.dropTempView("agent_quality_fixture")
+        spark.catalog.dropTempView("agent_quality_rules")
+
+
+def test_quality_reference_uses_singleton_gate_for_exact_rule_run(spark):
+    statements = []
+
+    def execute(statement):
+        if "retail_quality.quality_results" in statement:
+            relation = "(SELECT 'run-A' run_id, 'PASS' status FROM range(3))"
+            source = "workspace.retail_quality.quality_results"
+        elif "retail_gold.data_quality_kpi" in statement:
+            relation = "reference_gate"
+            source = "workspace.retail_gold.data_quality_kpi"
+        else:
+            return SimpleNamespace(first=lambda: (1,))  # Unrelated agent metrics.
+        statements.append(statement)
+        return spark.sql(statement.replace(source, relation))
+
+    scope = load("05_genai_agent.py", {"collect_reference_evidence"},
+                 CAT="workspace", spark=SimpleNamespace(sql=execute),
+                 grouped_sales_statements=lambda *_: {}, customer_reference_evidence=lambda: {})
+    gate = ("run-A", "FAILED")
+    try:
+        for receipts in ([gate], [], [gate, gate], [("run-B", "FAILED")]):
+            spark.createDataFrame(receipts, "evaluation_run_id string, quality_gate_status string"
+                                  ).createOrReplaceTempView("reference_gate")
+            statements.clear()
+            reference = scope["collect_reference_evidence"]()
+            assert len(statements) == 2
+            assert reference["rule_counts"] == {"PASS": 3, "FAIL": 0, "ERROR": 0}
+            if receipts == [gate]:
+                assert reference["quality_gate"] == "FAILED" and reference["quality_run_id"] == "run-A"
+                assert reference["quality_score"] == 100.0
+            else:
+                assert "quality_score" not in reference
+    finally:
+        spark.catalog.dropTempView("reference_gate")

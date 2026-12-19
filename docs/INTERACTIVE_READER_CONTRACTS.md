@@ -39,3 +39,20 @@ and answers. Summary rows may appear in recent notebook history. Only the exact
 32-hex ID and notebook qualify for the optional acceptance check in
 `07_runtime_validation`. Earlier interactions and case details for the same ID
 can still be replaced. This does not recover failures already overwritten.
+
+## Manual agent quality evidence
+
+Notebook `05_genai_agent` uses two bounded results for a quality answer. The
+single fresh KPI and the reviewed rule summary must agree on the run, the PASS,
+FAIL and ERROR counts, and the pass percentage rounded to tenths. Repeated or
+blank rule IDs invalidate the summary even across different datasets. A
+`PASSED` gate cannot contain execution errors, critical or error-level failures,
+or empty datasets. Warning and informational failures can be nonblocking.
+
+`SUCCESS` means the agent answered accurately. The reported gate can be
+`FAILED` even at 100% because publication can fail after rule evaluation.
+Contradictory evidence returns `UNAVAILABLE`. The evaluator compares the
+reported gate and run with the KPI and recomputes the counts and rate from
+rule results. Contract version 8 checks the exact response text. Existing
+interactions stay in place. Optional acceptance in `07_runtime_validation`
+requires a fresh evaluation of the updated source when requested.

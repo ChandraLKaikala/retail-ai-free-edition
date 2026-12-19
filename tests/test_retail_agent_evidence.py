@@ -154,7 +154,8 @@ def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence()
     for change in (
         dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
         dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
-        dict(source_revision="c" * 64), dict(contract_version=1), dict(contract_version=6), dict(run_id="d" * 32),
+        dict(source_revision="c" * 64), dict(contract_version=1), dict(contract_version=6), dict(contract_version=7),
+        dict(run_id="d" * 32),
         dict(curation_publication_id="another-generation"), dict(score_delta_version=20),
         dict(score_delta_version=None), dict(score_delta_version=True),
     ):
@@ -533,3 +534,19 @@ def test_chat_fixed_reports_preserve_multi_topic_clarification(chat):
     result = chat["ask_agent"]("Show anomalies and data quality results")
     assert result["status"] == "CLARIFICATION"
     chat["read_publication"].assert_not_called()
+
+
+def test_quality_evaluation_requires_exact_gate_and_run(notebook):
+    scope, _ = notebook
+    case = next(c for c in CONTRACT["EVALUATION_CASES"] if c[0] == "quality")
+    verify = scope["verified_response"]
+    ref = dict(quality_score=100.0, quality_run_id="run-A", quality_gate="FAILED",
+               rule_counts={"PASS": 3, "FAIL": 0, "ERROR": 0})
+    text = "Latest quality gate: FAILED | Pass rate: 100.0% | Passed: 3 | Failed: 0 | Errors: 0"
+    answer = dict(tool="quality", status="SUCCESS", response=text, evidence=ref)
+    assert verify(case, answer, ref)
+    for bad in (text.replace("FAILED", "PASSED"), text + " Gate passed.", "Pass rate: 100.0%"):
+        assert not verify(case, dict(answer, response=bad), ref)
+    for change in (dict(quality_gate="PASSED"), dict(quality_run_id="run-B")):
+        assert not verify(case, dict(answer, evidence=dict(ref, **change)), ref)
+        assert not verify(case, answer, dict(ref, **change))
