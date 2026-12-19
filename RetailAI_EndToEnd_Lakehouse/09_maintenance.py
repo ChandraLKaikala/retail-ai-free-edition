@@ -6,6 +6,7 @@
 # MAGIC # 09 · Weekly maintenance of owned Delta tables
 # MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
 # MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
+# MAGIC Streaming maintenance defers ambiguous workflow retries and unresolved AvailableNow microbatch failures.
 
 # COMMAND ----------
 
@@ -91,7 +92,12 @@ def streaming_recovery_eligible():
           AND NOT EXISTS (
             SELECT 1 FROM {CAT}.retail_monitoring.streaming_metrics s
             WHERE s.checkpoint_id = f.checkpoint_id AND s.microbatch_id = f.microbatch_id
-              AND s.status = 'SUCCEEDED' AND s.batch_finished_at > f.batch_finished_at
+              AND f.stream_name = 'retail_orders_available_now' AND s.stream_name = f.stream_name
+              AND f.invocation_id RLIKE '^[0-9a-f]{{32}}$' AND s.invocation_id RLIKE '^[0-9a-f]{{32}}$'
+              AND s.invocation_id <> f.invocation_id AND s.status = 'SUCCEEDED'
+              AND f.batch_started_at <= f.batch_finished_at AND s.batch_started_at >= f.batch_finished_at
+              AND s.batch_finished_at > f.batch_finished_at
+              AND s.batch_finished_at BETWEEN s.batch_started_at AND current_timestamp()
           )
         """, args={"generation": generation}).first()["count"]
         # A scheduled retry can supersede a stranded attempt only with an
@@ -104,20 +110,23 @@ def streaming_recovery_eligible():
             GROUP BY run_id
             HAVING COUNT(*) = 1 AND MAX(status) = 'SUCCEEDED'
         ), attempts AS (
-            SELECT workflow_run_id, invocation_id, status, started_at, finished_at, rows_written,
+            -- Check identities and workflow order before selecting the checkpoint.
+            SELECT workflow_run_id, invocation_id, checkpoint_id, status, started_at, finished_at, rows_written,
+                   COUNT_IF(started_at IS NULL) OVER (PARTITION BY workflow_run_id) AS undated,
                    MAX(started_at) OVER (PARTITION BY workflow_run_id) AS latest_start,
                    COUNT(*) OVER (PARTITION BY workflow_run_id, started_at) AS same_start,
                    COUNT(*) OVER (PARTITION BY invocation_id) AS same_id
             FROM {CAT}.retail_monitoring.stream_executions
-            WHERE checkpoint_id = :generation
         )
         SELECT COUNT(*) AS count
         FROM attempts a
-        WHERE a.status = 'RUNNING'
+        WHERE a.checkpoint_id = :generation AND a.status = 'RUNNING'
           AND NOT EXISTS (
             SELECT 1 FROM attempts b
             JOIN summaries s ON s.run_id = b.invocation_id AND s.confirmed_rows = b.rows_written
-            WHERE b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[0-9]+$'
+            WHERE b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
+              AND b.checkpoint_id = a.checkpoint_id AND b.undated = 0
+              AND a.finished_at IS NULL AND a.rows_written IS NULL
               AND a.same_id = 1 AND a.invocation_id RLIKE '^[0-9a-f]{{32}}$'
               AND b.same_id = 1 AND b.invocation_id RLIKE '^[0-9a-f]{{32}}$'
               AND b.invocation_id <> a.invocation_id AND b.started_at > a.started_at

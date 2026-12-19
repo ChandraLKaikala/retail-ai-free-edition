@@ -182,6 +182,23 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
         assert verified_stream_attempt(attempts, "b" * 32, now=NOW)
         assert not verified_stream_attempt(attempts, "b" * 32, now=NOW - timedelta(microseconds=1))
 
+    if driver_zone == "UTC":
+        # Neither a third receipt nor a different workflow can reuse the latest
+        # invocation ID, even if the bounded readback returns two clean rows.
+        original = spark.table("test_stream_receipts")
+        for other_workflow, other_id, started_at in (
+            ("job", "a", "TIMESTAMP '2020-01-01'"),
+            ("other", "a", "TIMESTAMP '2020-01-01'"),
+            ("job", "d", "NULL"),
+        ):
+            extra = spark.sql(f"""SELECT '{other_workflow}', repeat('{other_id}',32),
+                'FAILED', repeat('f',32), {started_at}, NULL, NULL""")
+            original.union(extra).createOrReplaceTempView("test_stream_receipts")
+            exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
+            assert len(scope["attempts"]) == 2
+            assert not verified_stream_attempt(scope["attempts"], "b" * 32, now=NOW)
+        original.createOrReplaceTempView("test_stream_receipts")
+
     # Keep the older success fully certified to catch accidental fallback.
     if driver_zone == "UTC":
         for bad in (summaries + " WHERE invocation_id <> repeat('a',32)",
@@ -249,3 +266,72 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
                                         scope={"spark": Session(), "CAT": "demo", "generation": generation},
                                         function="streaming_recovery_eligible")
         assert result["active_attempts"] == 1
+
+
+def test_maintenance_checks_retry_identity_before_checkpoint_filtering(spark):
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    t1, t2 = base + timedelta(seconds=1), base + timedelta(seconds=2)
+    gen, other = "a" * 32, "b" * 32
+    rows, summaries = [], []
+    for i in range(1, 7):
+        workflow = str(i)
+        start, replay, extra = (f"{i*3+j:032x}" for j in range(3))
+        rows.append((workflow, start, gen, "RUNNING", base, None, None))
+        rows.append((workflow, replay, gen, "SUCCEEDED", t1, t2, 0))
+        summaries.append((replay, "06_realtime_streaming", "SUCCEEDED", 0))
+        if i == 1:  # reused manual/scheduled receipt ID across checkpoints
+            rows.append(("other", start, other, "FAILED", base, t1, None))
+        elif i == 2:
+            rows.append(("other", replay, other, "FAILED", base, t1, None))
+        elif i == 3:  # newer failure on another generation
+            rows.append((workflow, extra, other, "FAILED", t2, t2, None))
+        elif i == 4:  # impossible to establish latest workflow attempt
+            rows.append((workflow, extra, gen, "FAILED", None, None, None))
+        elif i == 5:  # contradictory original receipt
+            rows[-2] = (workflow, start, gen, "RUNNING", base, t1, 0)
+        else:  # an unrelated workflow and generation cannot block a valid retry
+            rows.append(("other", extra, other, "RUNNING", t2, None, None))
+    spark.createDataFrame(rows, "workflow_run_id string, invocation_id string, checkpoint_id string, "
+                          "status string, started_at timestamp, finished_at timestamp, rows_written long"
+                          ).createOrReplaceTempView("retry_evidence")
+    spark.createDataFrame(summaries, "run_id string, notebook string, status string, rows_written long"
+                          ).createOrReplaceTempView("retry_summaries")
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.stream_executions", "retry_evidence")
+                             .replace("demo.retail_monitoring.pipeline_runs", "retry_summaries"), args=args)
+
+    result = production_assignments("09_maintenance.py", {"active_attempts"},
+                                    scope={"spark": Session(), "CAT": "demo", "generation": gen},
+                                    function="streaming_recovery_eligible")
+    assert result["active_attempts"] == 5
+
+
+def test_maintenance_requires_matching_ordered_microbatch_retry(spark):
+    # Other streams and future or contradictory successes cannot supersede
+    # a failed AvailableNow microbatch on a shared monitoring table.
+    generation = "b" * 32
+    stream = "retail_orders_available_now"
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    t1, t2 = base + timedelta(seconds=1), base + timedelta(seconds=2)
+    rows = []
+    for batch in range(5):
+        failed_id, retry_id = f"{2*batch:032x}", f"{2*batch+1:032x}"
+        rows.append((stream, generation, batch, failed_id, "FAILED", base, t1))
+        rows.append(("other" if batch == 1 else stream, generation, batch,
+                     failed_id if batch == 2 else retry_id, "SUCCEEDED",
+                     t2 + timedelta(seconds=1) if batch == 3 else t1,
+                     datetime(2199, 1, 1, tzinfo=timezone.utc) if batch == 4 else t2))
+    spark.createDataFrame(rows, "stream_name string, checkpoint_id string, microbatch_id long, "
+                          "invocation_id string, status string, batch_started_at timestamp, batch_finished_at timestamp"
+                          ).createOrReplaceTempView("retry_metrics")
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.streaming_metrics", "retry_metrics"), args=args)
+
+    result = production_assignments("09_maintenance.py", {"unresolved"},
+                                    scope={"spark": Session(), "CAT": "demo", "generation": generation},
+                                    function="streaming_recovery_eligible")
+    assert result["unresolved"] == 4

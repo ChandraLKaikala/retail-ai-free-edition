@@ -82,6 +82,10 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
         with pytest.raises(RuntimeError):
             check(stopped_at=datetime(2020, 1, 1, 0, 4, tzinfo=timezone.utc))
         for invalid in (
+            # A newer failed attempt of the same workflow is invisible if the
+            # generation is filtered before ranking workflow retries.
+            dict(receipts="SELECT * FROM fixture_receipts UNION ALL SELECT '42', repeat('d', 32), "
+                          "repeat('e', 32), 'FAILED', NULL, NULL, TIMESTAMP '2020-01-01 00:04:00'"),
             dict(receipts="SELECT * FROM fixture_receipts UNION ALL SELECT * FROM fixture_receipts"),
             dict(receipts="SELECT '42' workflow_run_id, invocation_id, checkpoint_id, status, rows_written, "
                           "finished_at, started_at FROM fixture_receipts"),
