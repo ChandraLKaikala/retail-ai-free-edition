@@ -41,6 +41,18 @@ def test_sql_tool_executes_only_exact_reviewed_query():
     assert tool.run(approved)["status"] == "OK"
     assert calls == [approved]
 
+def test_quality_summary_requires_one_nonblank_run():
+    spark = Mock()
+    scope = load_tools(spark)
+    tool = scope["SQLTool"]()
+    row = dict(table_name="orders", result_status="PASS", rules=1, evaluation_run_id="run-A")
+    for rows in ([dict(row, evaluation_run_id=" \t")], [dict(row, evaluation_run_id=True)],
+                 [dict(row, table_name=" ")], [row, dict(row, result_status="FAIL", evaluation_run_id="run-B")]):
+        spark.sql.return_value.limit.return_value.collect.return_value = [
+            SimpleNamespace(asDict=lambda r=r: r) for r in rows]
+        assert tool.run(scope["QUALITY_SUMMARY_QUERY"])["status"] == "UNAVAILABLE"
+
+
 def test_missing_metric_is_not_a_zero():
     spark = Mock()
     scope = load_tools(spark)
@@ -50,10 +62,15 @@ def test_missing_metric_is_not_a_zero():
                evaluation_run_id="run-A", quality_gate_status="FAILED")
     result = spark.sql.return_value.limit.return_value
     for readings in ([], [row, row], [dict(row, val=None)], [dict(row, val=float("nan"))],
-                     [dict(row, val=float("inf"))], [dict(row, val=-1)], [dict(row, val=101)],
+                     [dict(row, val=float("inf"))], [dict(row, val=-1)], [dict(row, val=101)], [dict(row, val=6.3001)],
                      [dict(row, evidence_fresh=False)], [dict(row, evidence_fresh=None)]):
         result.collect.return_value = readings
         assert tool.get("quality_score")["status"] == "UNAVAILABLE"
+    for key, invalid in (("total_rules", [True, 0, -1, 1.0, "1"]),
+                         ("evaluation_run_id", [" ", "\t", True, None])):
+        for value in invalid:
+            result.collect.return_value = [{**row, key: value}]
+            assert tool.get("quality_score")["status"] == "UNAVAILABLE", (key, value)
     result.collect.return_value = [row]
     assert tool.get("quality_score") == {"status": "OK", "metric": "quality_score", "value": 0.0,
                                          "total_rules": 1, "gate": "FAILED", "run_id": "run-A"}

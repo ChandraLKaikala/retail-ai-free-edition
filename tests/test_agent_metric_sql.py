@@ -42,6 +42,35 @@ def metric_tool(spark, at=None):
     return scope["MetricTool"]()
 
 
+@pytest.mark.parametrize("passed, expected", [(1, 6.3), (13, 81.3)])
+def test_quality_agent_reconciles_spark_rounding_and_rejects_mismatched_kpi(spark, passed, expected):
+    # Both rates end exactly halfway between tenths. Use the producer's Spark expression.
+    spark.sql(f"""SELECT 'orders' dataset, IF(id < {passed}, 'PASS', 'FAIL') status, 'run-A' run_id
+                  FROM range(16)""").createTempView("agent_quality_rules")
+    try:
+        def execute(statement):
+            return spark.sql(statement.replace("workspace.retail_quality.quality_results", "agent_quality_rules")
+                             .replace("workspace.retail_gold.data_quality_kpi", "agent_quality_fixture"))
+        scope = load("05_genai_agent.py", {"MetricTool", "SQLTool", "QualityAgent", "QUALITY_SUMMARY_QUERY"},
+                     CAT="workspace", spark=SimpleNamespace(sql=execute))
+        scope["TOOLS"] = {"metric": scope["MetricTool"](), "sql": scope["SQLTool"]()}
+        for adjustment in ("0.0", "-0.1"):
+            spark.sql(f"""SELECT COUNT(*) AS total_rules, CURRENT_TIMESTAMP() AS evaluated_at,
+                          ROUND(COUNT_IF(status='PASS')*100.0/NULLIF(COUNT(*),0),1) + {adjustment} AS overall_pass_rate_pct,
+                          MAX(run_id) AS evaluation_run_id, 'FAILED' AS quality_gate_status
+                          FROM agent_quality_rules""").createOrReplaceTempView("agent_quality_fixture")
+            status, answer, evidence = scope["QualityAgent"]().handle("How is data quality?")
+            if adjustment == "0.0":
+                assert status == "SUCCESS" and f"Pass rate: {expected:.1f}%" in answer
+                assert evidence == {"quality_score": expected,
+                                    "rule_counts": {"PASS": passed, "FAIL": 16 - passed, "ERROR": 0}}
+            else:
+                assert status == "UNAVAILABLE" and not evidence
+    finally:
+        spark.catalog.dropTempView("agent_quality_fixture")
+        spark.catalog.dropTempView("agent_quality_rules")
+
+
 @pytest.mark.parametrize("metric", ["revenue_by_channel", "daily_sales_trend"])
 def test_actual_grouped_sales_sql_matches_closed_calendar_fixture(spark, metric):
     today = spark.sql("SELECT current_date() AS today").first().today
