@@ -420,3 +420,53 @@ def test_app_quality_rejects_ambiguous_stale_and_inconsistent_receipts(spark, mo
         assert observed((good[0], cutoff - timedelta(hours=48), "run", "FAILED", 1, 0, 0, 1, 0.0))[0].total_passed == 0
     finally:
         spark.catalog.dropTempView("quality_receipts")
+
+
+def test_agent_repair_stages_only_the_prior_failed_attempt(spark):
+    """Run the actual start MERGE source against generated Spark receipts."""
+    staged = []
+
+    def execute(statement):
+        # Local Spark has no Delta MERGE. Evaluate its entire USING relation.
+        source = statement.split(" USING ", 1)[1].rsplit(" s ON ", 1)[0]
+        staged.append(spark.sql("SELECT * FROM " + source.replace(
+            "workspace.retail_monitoring.pipeline_runs", "agent_previous_runs")).collect())
+
+    at = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    scope = load("05_genai_agent.py", {"persist_terminal_run", "RUN_SCHEMA", "merge_evidence"},
+                 CAT="workspace", RUN_ID=RUN, PROJECT_VERSION="fixture", _genai_start=at,
+                 spark=SimpleNamespace(createDataFrame=spark.createDataFrame, sql=execute))
+
+    def start(previous):
+        spark.createDataFrame(previous, scope["RUN_SCHEMA"]).createOrReplaceTempView("agent_previous_runs")
+        scope["persist_terminal_run"]("RUNNING", "", 0)
+        return staged.pop()
+
+    def prior(run=RUN, notebook="05_genai_agent", status="FAILED", stamp=at):
+        return (run, notebook, "genai", status, 7, stamp, stamp + timedelta(seconds=6), 6.0,
+                "private version", "private environment", "private diagnostic")
+
+    unrelated = [prior(run="c" * 32), prior(notebook="other_notebook")]
+    try:
+        for previous in ([], unrelated, [prior(status="RUNNING")], [prior(status="SUCCEEDED")]):
+            rows = start(previous)
+            assert [(r.run_id, r.status) for r in rows] == [(RUN, "RUNNING")]
+        rows = start(unrelated + [prior()])
+        assert len(rows) == 2
+        current, = [r for r in rows if r.run_id == RUN]
+        assert current.status == "RUNNING" and current.rows_written == 0
+        failed, = [r for r in rows if r.status == "FAILED"]
+        assert failed.run_id.startswith(RUN + ":failed:") and failed.notebook == "05_genai_agent"
+        assert failed.rows_written == 7 and failed.duration_seconds == 6.0
+        assert "private" not in str(failed)
+        replay, = [r for r in start([prior()]) if r.status == "FAILED"]
+        assert replay == failed
+        next_failure, = [r for r in start([prior(stamp=at + timedelta(microseconds=1)), failed])
+                         if r.status == "FAILED"]
+        assert next_failure.run_id != failed.run_id
+        assert len(start([current, failed])) == 1
+        with pytest.raises(Exception, match="Ambiguous evaluation receipts"):
+            start([prior(), prior(status="SUCCEEDED")])
+    finally:
+        spark.catalog.dropTempView("agent_previous_runs")
+        spark.catalog.dropTempView("agent_terminal_run")

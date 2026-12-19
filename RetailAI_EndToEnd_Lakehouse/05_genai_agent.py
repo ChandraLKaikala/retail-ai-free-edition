@@ -569,6 +569,7 @@ print("AgentOrchestrator initialized with schema-aligned tools + safety filter."
 # MAGIC %md
 # MAGIC ## Part 5 — Evaluation and Interaction Logging
 # MAGIC Checks the reviewed routes, statuses, exact rejection and clarification replies, grounded guides, and measured values for a fixed demo set. Persists the authored interactions, evaluation results, and the run receipt.
+# MAGIC Run one evaluation at a time. Reusing a failed run ID preserves its previous failure summary in pipeline_runs under a separate attempt ID.
 
 # COMMAND ----------
 
@@ -671,10 +672,10 @@ RUN_SCHEMA = """run_id string, notebook string, layer string, status string, row
     environment string, error_message string"""
 
 
-def merge_evidence(table, stage, keys):
+def merge_evidence(table, stage, keys, *, update_if="TRUE"):
     spark.sql(f"""
         MERGE INTO {table} t USING {stage} s ON {keys}
-        WHEN MATCHED THEN UPDATE SET *
+        WHEN MATCHED AND {update_if} THEN UPDATE SET *
         WHEN NOT MATCHED THEN INSERT *
     """)
 
@@ -686,8 +687,32 @@ def persist_terminal_run(status, reason, rows):
         [(RUN_ID, "05_genai_agent", "genai", status, rows, _genai_start, finished, duration,
           PROJECT_VERSION, "free-edition", reason)], RUN_SCHEMA
     ).createOrReplaceTempView("agent_terminal_run")
-    merge_evidence(f"{CAT}.retail_monitoring.pipeline_runs", "agent_terminal_run",
-                   "t.run_id = s.run_id AND t.notebook = s.notebook")
+    table = f"{CAT}.retail_monitoring.pipeline_runs"
+    keys = "t.run_id = s.run_id AND t.notebook = s.notebook"
+    if status != "RUNNING":
+        merge_evidence(table, "agent_terminal_run", keys)
+        return
+
+    # Capture the displaced failure in the same Delta commit as invalidation.
+    # Only a canonical run ID can match the stage. Never copy diagnostic text.
+    stage = f"""(
+        SELECT * FROM agent_terminal_run
+        UNION ALL
+        SELECT concat(run_id, ':failed:', coalesce(CAST(unix_micros(start_time) AS STRING), 'unknown'),
+                      ':', coalesce(CAST(unix_micros(end_time) AS STRING), 'unknown')) AS run_id,
+               notebook, 'genai' AS layer, 'FAILED' AS status, rows_written,
+               start_time, end_time, duration_seconds, CAST(NULL AS STRING) AS project_version,
+               'free-edition' AS environment, CAST(NULL AS STRING) AS error_message
+        FROM (
+            SELECT p.run_id, p.notebook, p.status, p.rows_written, p.start_time, p.end_time,
+                   p.duration_seconds, count(*) OVER () AS receipt_count
+            FROM {table} p JOIN agent_terminal_run r
+              ON p.run_id = r.run_id AND p.notebook = r.notebook
+        ) prior
+        WHERE CASE WHEN receipt_count > 1 THEN raise_error('Ambiguous evaluation receipts')
+                   ELSE status = 'FAILED' END
+    )"""
+    merge_evidence(table, stage, keys, update_if="s.status = 'RUNNING'")
 
 
 def execute_evaluation():
