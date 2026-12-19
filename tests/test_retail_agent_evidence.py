@@ -157,7 +157,7 @@ def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence()
         dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
         dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
         dict(source_revision="c" * 64), dict(contract_version=1), dict(contract_version=6), dict(contract_version=7),
-        dict(contract_version=8), dict(run_id="d" * 32), dict(quality_run_id="quality-new"),
+        dict(contract_version=8), dict(contract_version=9), dict(run_id="d" * 32), dict(quality_run_id="quality-new"),
         dict(quality_gate="FAILED"), dict(quality_run_id=None), dict(quality_gate=None),
         dict(curation_publication_id="another-generation"), dict(score_delta_version=20),
         dict(score_delta_version=None), dict(score_delta_version=True),
@@ -631,3 +631,65 @@ def test_disabled_optional_acceptance_never_reads_quality():
     identity.assert_called_once()
     quality.assert_not_called()
     assert [call.args[2] for call in add.call_args_list] == ["PASS", "SKIP"]
+
+
+@pytest.mark.parametrize("kind", ["prefix", "extra", "history", "overclaim"])
+def test_operational_evaluation_rejects_misleading_answer_text(notebook, kind):
+    scope, _ = notebook
+    operational = kind in {"history", "overclaim"}
+    topic = "operations" if operational else "anomaly"
+    case = next(c for c in CONTRACT["EVALUATION_CASES"] if c[0] == topic)
+    alert = {"entity_id": "C0000001", "anomaly_score": 0.125, "severity": "high", "detected_at": NOW}
+    run = {"run_id": "run-A", "notebook": "04_ml_training", "status": "FAILED",
+           "end_time": NOW.replace(tzinfo=timezone.utc)}
+    if operational:
+        evidence = dict(runs=1, recent=[run])
+        text = f"Recent recorded Retail notebook runs | 04_ml_training:FAILED (ended {run['end_time']} UTC)"
+        bad = text.replace("Recent recorded Retail notebook runs", "Currently active runs") if kind == "history" else text + " | All healthy"
+    else:
+        evidence = dict(anomaly_count=1, alerts=[alert])
+        text = "Anomalous customers: 1 | C0000001 score=0.125 severity=high"
+        bad = text.replace("customers: 1", "customers: 10") if kind == "prefix" else text + " | No investigation needed"
+    answer = dict(tool=topic, status="SUCCESS", response=text, evidence=evidence)
+    assert scope["verified_response"](case, answer, evidence)
+    assert not scope["verified_response"](case, dict(answer, response=bad), evidence)
+
+
+def test_operational_verifier_rejects_malformed_even_when_reference_agrees():
+    verify = CONTRACT["verified_operational_response"]
+    alert = dict(entity_id="C0000001", anomaly_score=0.125, severity="high", detected_at=NOW)
+    historical = dict(run_id="run-A", notebook="04_ml_training", status="SUCCEEDED",
+                      end_time=NOW.replace(tzinfo=timezone.utc))
+
+    def verify_alerts(rows, count):
+        shown = [f"Anomalous customers: {count:,}"] + [
+            f"{r['entity_id']} score={r['anomaly_score']:.3f} severity={r['severity']}" for r in rows]
+        evidence = dict(anomaly_count=count, alerts=rows)
+        return verify("anomaly", " | ".join(shown), evidence, evidence)
+
+    def verify_runs(rows):
+        shown = ["Recent recorded Retail notebook runs"] + [
+            f"{r['notebook']}:{r['status']} (ended {r['end_time']} UTC)" for r in rows]
+        evidence = dict(runs=len(rows), recent=rows)
+        return verify("operations", " | ".join(shown), evidence, evidence)
+
+    for bad in (None, [], {}, {"alerts": [None]}, {"runs": True}, {"runs": 1, "recent": [None]}):
+        for topic in ("operations", "anomaly"):
+            assert not verify(topic, "unsupported", bad, bad)
+    assert verify_alerts([alert], 1)
+    assert verify_alerts([], 0)
+    assert not verify_alerts([alert, alert], 2)
+    assert not verify_alerts([alert], True)
+    assert not verify_alerts([dict(alert, entity_id=str(i)) for i in range(4)], 4)
+    for score in (True, 0.0, -1.0, float("inf"), float("nan")):
+        assert not verify_alerts([dict(alert, anomaly_score=score)], 1)
+    for changes in (dict(entity_id=" "), dict(detected_at=None), dict(severity="unknown")):
+        assert not verify_alerts([dict(alert, **changes)], 1)
+    assert verify_runs([historical])
+    assert not verify_runs([])
+    assert not verify_runs([historical, historical])
+    assert not verify_runs([dict(historical, run_id=str(i)) for i in range(6)])
+    for changes in (dict(run_id=" "), dict(notebook="05_genai_agent"), dict(status="RUNNING"),
+                    dict(status="UNKNOWN"), dict(end_time=NOW), dict(end_time=None),
+                    dict(end_time=NOW.replace(tzinfo=timezone(timedelta(hours=-6))))):
+        assert not verify_runs([dict(historical, **changes)])

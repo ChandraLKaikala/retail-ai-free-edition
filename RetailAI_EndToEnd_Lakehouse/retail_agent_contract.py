@@ -18,7 +18,7 @@ ANALYTICS_LABELS = {
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 9
+EVALUATION_CONTRACT_VERSION = 10
 SEGMENTS = ("Low frequency", "Medium frequency", "High frequency")
 
 
@@ -208,6 +208,83 @@ def grouped_sales_answer(metric, values):
     dimension = "channel" if metric == "revenue_by_channel" else "day"
     amounts = " | ".join(f"{key}: ${value:,.2f}" for key, value in values.items())
     return f"Net sales by {dimension} for observed dates in the last 30 UTC days | {amounts}"
+
+
+def operational_reference_evidence(spark, catalog):
+    """Read the displayed rows independently, once per evaluation."""
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
+        raise ValueError("Invalid Retail catalog.")
+    # Recompute from positive raw scores. Count before applying the event
+    # view's top-500 boundary and the answer's three-example limit.
+    anomalies = spark.sql("""
+        WITH ranked AS (
+            SELECT customer_id, scored_at, anomaly_score_raw, COUNT(*) OVER () AS population,
+                   PERCENT_RANK() OVER (PARTITION BY scoring_run_id ORDER BY anomaly_score_raw) AS percentile
+            FROM pinned_anomaly_scores WHERE anomaly_score_raw > 0
+            ORDER BY anomaly_score_raw DESC, customer_id LIMIT 500
+        )
+        SELECT population, customer_id AS entity_id, scored_at AS detected_at,
+               anomaly_score_raw AS anomaly_score,
+               CASE WHEN percentile >= 0.9 THEN 'critical' WHEN percentile >= 0.7 THEN 'high'
+                    ELSE 'medium' END AS severity
+        FROM ranked ORDER BY scored_at DESC, anomaly_score_raw DESC, customer_id LIMIT 3
+    """).collect()
+    runs = spark.sql(f"""
+        SELECT run_id, notebook, layer, status, unix_micros(end_time) AS ended
+        FROM {catalog}.retail_monitoring.pipeline_runs
+        WHERE notebook <> '05_genai_agent'
+        ORDER BY end_time DESC NULLS LAST, notebook, run_id LIMIT 5
+    """).collect()
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return {
+        "anomaly_count": anomalies[0].population if anomalies else 0,
+        "alerts": [dict(entity_id=r.entity_id, detected_at=r.detected_at, anomaly_score=r.anomaly_score,
+                        severity=r.severity) for r in anomalies],
+        "runs": len(runs),
+        "recent": [dict(run_id=r.run_id, notebook=r.notebook, layer=r.layer, status=r.status,
+                        end_time=epoch + timedelta(microseconds=r.ended) if r.ended is not None else None)
+                   for r in runs],
+    }
+
+
+def verified_operational_response(category, response, evidence, reference):
+    """Require exact historical claims, including the ordered examples shown."""
+    if not isinstance(evidence, dict) or not isinstance(reference, dict) or not isinstance(response, str):
+        return False
+    if category == "anomaly":
+        key, detail = "anomaly_count", "alerts"
+    elif category == "operations":
+        key, detail = "runs", "recent"
+    else:
+        return False
+    count, rows = evidence.get(key), evidence.get(detail)
+    if (type(count) is not int or count < 0 or type(reference.get(key)) is not int
+            or count != reference[key] or not isinstance(rows, list) or rows != reference.get(detail)
+            or not all(isinstance(r, dict) for r in rows)):
+        return False
+    if category == "anomaly":
+        if len(rows) != min(count, 3) or any(
+            not isinstance(r.get("entity_id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]+", r["entity_id"])
+            or not isinstance(r.get("detected_at"), datetime)
+            or type(r.get("anomaly_score")) is not float or not math.isfinite(r["anomaly_score"])
+            or r["anomaly_score"] <= 0 or r.get("severity") not in ("medium", "high", "critical")
+            for r in rows
+        ) or len({r["entity_id"] for r in rows}) != len(rows):
+            return False
+        parts = [f"Anomalous customers: {count:,}"]
+        parts.extend(f"{r['entity_id']} score={r['anomaly_score']:.3f} severity={r['severity']}" for r in rows)
+    else:
+        if not 1 <= count <= 5 or len(rows) != count or any(
+            not isinstance(r.get("run_id"), str) or not r["run_id"].strip()
+            or not isinstance(r.get("notebook"), str) or not re.fullmatch(r"[A-Za-z0-9_-]+", r["notebook"])
+            or r["notebook"] == "05_genai_agent" or r.get("status") not in ("SUCCEEDED", "FAILED")
+            or not isinstance(r.get("end_time"), datetime) or r["end_time"].utcoffset() != timedelta(0)
+            for r in rows
+        ) or len({(r["run_id"], r["notebook"]) for r in rows}) != len(rows):
+            return False
+        parts = ["Recent recorded Retail notebook runs"]
+        parts.extend(f"{r['notebook']}:{r['status']} (ended {r['end_time']} UTC)" for r in rows)
+    return response == " | ".join(parts)
 
 
 def evaluation_identity(source_revision, run_id, *, allow_manual=False):

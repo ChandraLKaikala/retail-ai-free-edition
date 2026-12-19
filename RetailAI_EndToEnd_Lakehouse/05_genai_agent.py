@@ -46,7 +46,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 from retail_score_contract import pin_score_views
 from retail_agent_contract import (
     EVALUATION_CONTRACT_VERSION, EVALUATION_CASES, analytics_intent, evaluation_case_id, evaluation_identity,
-    evaluation_quality_identity,
+    evaluation_quality_identity, operational_reference_evidence, verified_operational_response,
     revenue_threshold, valid_threshold, SEGMENTS, REVIEWED_NEGATIVE_REPLIES,
     fresh_report_date, metric_answer, numeric_metric, evaluation_data_identity, GROUPED_SALES, grouped_sales_answer, grouped_sales_evidence,
 )
@@ -583,6 +583,7 @@ print("AgentOrchestrator initialized with schema-aligned tools + safety filter."
 # MAGIC %md
 # MAGIC ## Part 5 — Evaluation and Interaction Logging
 # MAGIC Checks the reviewed routes, statuses, exact rejection and clarification replies, grounded guides, and measured values for a fixed demo set. Persists the authored interactions, evaluation results, and the run receipt.
+# MAGIC Anomaly and operations cases check the complete answer and ordered details against separate bounded reference queries.
 # MAGIC Every case records the quality run and gate. A quality rerun invalidates earlier optional evidence even if scores have not changed.
 # MAGIC Run one evaluation at a time. Reusing a failed run ID preserves its previous failure summary in pipeline_runs under a separate attempt ID.
 
@@ -613,9 +614,6 @@ def collect_reference_evidence():
         "high_churn_risk": "SELECT COUNT_IF(churn_probability >= .5) FROM pinned_churn_predictions",
         "predicted_churn_rate": """SELECT 100.0 * try_divide(COUNT_IF(churn_probability >= .5), COUNT(*))
             FROM pinned_churn_predictions""",
-        "anomaly_count": "SELECT COUNT_IF(anomaly_score_raw > 0) FROM pinned_anomaly_scores",
-        "runs": f"""SELECT least(count(*), 5) FROM {CAT}.retail_monitoring.pipeline_runs
-            WHERE notebook <> '05_genai_agent'""",
     }
     reference = {name: numeric_metric(name, spark.sql(statement).first()[0]) for name, statement in queries.items()}
     for metric, statement in grouped_sales_statements(
@@ -635,6 +633,7 @@ def collect_reference_evidence():
         reference.update(quality_score=numeric_metric("quality_score", totals["rate"]),
                          quality_gate=gates[0]["quality_gate_status"], quality_run_id=totals["first_run"])
     reference.update(customer_reference_evidence())
+    reference.update(operational_reference_evidence(spark, CAT))
     reference["rule_counts"] = {"PASS": totals["passed"], "FAIL": totals["failed"], "ERROR": totals["errors"]}
     return reference
 
@@ -645,7 +644,9 @@ def verified_response(case, result, reference):
         return False
     if category == "knowledge":
         return verified_guide_response(subject, result["response"])
-    evidence = result["evidence"]
+    evidence = result.get("evidence")
+    if category in ("anomaly", "operations"):
+        return verified_operational_response(category, result.get("response"), evidence, reference)
     if subject is None:
         return (evidence == {} and result.get("injection_detected") is (category == "safety")
                 and result.get("response") in REVIEWED_NEGATIVE_REPLIES.get(category, ()))
@@ -670,16 +671,6 @@ def verified_response(case, result, reference):
                 and evidence.get("rule_counts") == counts
                 and response == (f"Latest quality gate: {gate} | Pass rate: {value:.1f}% | "
                                  f"Passed: {counts['PASS']} | Failed: {counts['FAIL']} | Errors: {counts['ERROR']}"))
-    if category == "anomaly":
-        alerts = evidence.get("alerts", ())
-        return (response.startswith(f"Anomalous customers: {int(value):,}")
-                and len(alerts) == min(int(value), 3)
-                and all(f"{r['entity_id']} score={r['anomaly_score']:.3f} severity={r['severity']}" in response
-                        for r in alerts))
-    if category == "operations":
-        recent = evidence.get("recent", ())
-        return (len(recent) == int(value) and value > 0
-                and all(f"{r['notebook']}:{r['status']} (ended {r['end_time']} UTC)" in response for r in recent))
     return False
 
 
