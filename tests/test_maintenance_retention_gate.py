@@ -92,3 +92,44 @@ def test_physical_replacement_before_vacuum_does_not_touch_replacement():
     with pytest.raises(RuntimeError, match="Physical Delta table changed"):
         test.maintain_table(CORE, detail(), "weekly", STREAM, True, True)
     assert test.calls == [f"DESCRIBE DETAIL {CORE}", f"OPTIMIZE {CORE}", f"DESCRIBE DETAIL {CORE}"]
+
+
+def test_nil_uuid_fails_before_mutation():
+    test = fixture([detail(id="00000000-0000-0000-0000-000000000000")])
+    with pytest.raises(RuntimeError, match="Invalid physical Delta identity"):
+        test.preflight_tables([CORE], "weekly", STREAM, True)
+    assert test.calls == [f"DESCRIBE DETAIL {CORE}"]
+
+
+def test_case_variant_aliases_fail_before_mutation():
+    test = fixture([detail(), detail(id=ORIGINAL.upper())])
+    with pytest.raises(RuntimeError, match="same physical Delta table"):
+        test.preflight_tables([CORE, "workspace.retail_bronze.orders"], "weekly", STREAM, True)
+    assert all(query.startswith("DESCRIBE DETAIL") for query in test.calls)
+
+
+@pytest.mark.parametrize("current", [
+    detail(numFiles=0, sizeInBytes=0),
+    detail(numFiles=7),
+    detail(sizeInBytes=8 * 32 * 1024 * 1024 + 1),
+])
+def test_stale_compaction_decision_cannot_authorize_optimize(current):
+    test = fixture([current])
+    assert test.maintain_table(CORE, detail(), "weekly", STREAM, True, False) == []
+    assert test.calls == [f"DESCRIBE DETAIL {CORE}"]
+
+
+def test_fresh_compaction_boundary_and_uuid_case_change_use_one_recheck():
+    test = fixture([detail(id=ORIGINAL.upper(), sizeInBytes=8 * 32 * 1024 * 1024)])
+    assert test.maintain_table(CORE, detail(), "weekly", STREAM, True, False) == ["OPTIMIZE"]
+    assert test.calls == [f"DESCRIBE DETAIL {CORE}", f"OPTIMIZE {CORE}"]
+
+
+def test_skipped_compaction_does_not_replace_the_independent_retention_gate():
+    compacted = detail(numFiles=1)
+    test = fixture([compacted, compacted], [True, True])
+    assert test.maintain_table(STREAM, detail(), "weekly", STREAM, True, True) == ["VACUUM"]
+    assert test.calls == [f"DESCRIBE DETAIL {STREAM}"] * 2 + [f"VACUUM {STREAM} RETAIN 168 HOURS"]
+    test = fixture([compacted], [True, False])
+    assert test.maintain_table(STREAM, detail(), "weekly", STREAM, True, True) == []
+    assert test.calls == [f"DESCRIBE DETAIL {STREAM}"]

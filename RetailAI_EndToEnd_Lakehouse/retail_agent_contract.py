@@ -18,7 +18,7 @@ ANALYTICS_LABELS = {
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 7
+EVALUATION_CONTRACT_VERSION = 8
 SEGMENTS = ("Low frequency", "Medium frequency", "High frequency")
 
 

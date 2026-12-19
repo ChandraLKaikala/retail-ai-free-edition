@@ -6,6 +6,7 @@
 # MAGIC # 09 · Weekly maintenance of owned Delta tables
 # MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
 # MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
+# MAGIC Compaction requires at least eight files averaging at most 32 MiB at preflight and immediately before OPTIMIZE.
 # MAGIC Streaming maintenance defers ambiguous workflow retries and unresolved AvailableNow microbatch failures.
 
 # COMMAND ----------
@@ -167,7 +168,7 @@ def validate_delta_detail(detail, table_fqn):
     identity = getattr(detail, "id", None)
     if not isinstance(identity, str) or not re.fullmatch(
         r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", identity
-    ):
+    ) or identity == "00000000-0000-0000-0000-000000000000":
         raise RuntimeError(f"Invalid physical Delta identity: {table_fqn}")
     files, size = detail.numFiles, detail.sizeInBytes
     if type(files) is not int or type(size) is not int or min(files, size) < 0 or bool(files) != bool(size):
@@ -177,11 +178,15 @@ def validate_delta_detail(detail, table_fqn):
 
 def check_mutation_target(table_fqn, expected, streaming_table):
     if table_fqn == streaming_table and not streaming_recovery_eligible():
-        return False
+        return None
     current = validate_delta_detail(spark.sql(f"DESCRIBE DETAIL {table_fqn}").first(), table_fqn)
-    if current.id != expected.id:
+    if current.id.lower() != expected.id.lower():
         raise RuntimeError(f"Physical Delta table changed since preflight: {table_fqn}")
-    return True
+    return current
+
+
+def compaction_due(detail):
+    return detail.numFiles >= 8 and detail.sizeInBytes <= detail.numFiles * 32 * 1024 * 1024
 
 
 def maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible, consumer_retention_verified):
@@ -192,13 +197,15 @@ def maintain_table(table_fqn, detail, mode, streaming_table, streaming_eligible,
         print(f"{table_fqn}: maintenance deferred until its streaming recovery checks pass")
         return []
     actions = []
-    if detail.numFiles >= 8 and detail.sizeInBytes / detail.numFiles <= 32 * 1024 * 1024:
-        if not check_mutation_target(table_fqn, detail, streaming_table):
+    if compaction_due(detail):
+        current = check_mutation_target(table_fqn, detail, streaming_table)
+        if current is None:
             return actions
-        spark.sql(f"OPTIMIZE {table_fqn}").collect()
-        actions.append("OPTIMIZE")
+        if compaction_due(current):
+            spark.sql(f"OPTIMIZE {table_fqn}").collect()
+            actions.append("OPTIMIZE")
     if consumer_retention_verified:
-        if not check_mutation_target(table_fqn, detail, streaming_table):
+        if check_mutation_target(table_fqn, detail, streaming_table) is None:
             return actions
         spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
         actions.append("VACUUM")
@@ -226,9 +233,10 @@ def preflight_tables(tables, mode, streaming_table, streaming_eligible):
     for table_fqn in tables:
         detail = describe_maintenance_table(table_fqn, mode, streaming_table, streaming_eligible)
         if detail is not None:
-            if detail.id in identities:
+            identity = detail.id.lower()
+            if identity in identities:
                 raise RuntimeError("Several maintenance targets refer to the same physical Delta table.")
-            identities.add(detail.id)
+            identities.add(identity)
             checked.append((table_fqn, detail))
     return checked
 

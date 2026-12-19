@@ -27,7 +27,7 @@ def test_sql_tool_executes_only_exact_reviewed_query():
             return self
         def collect(self):
             return [SimpleNamespace(asDict=lambda: dict(table_name="orders", result_status="PASS",
-                                                       rules=1, evaluation_run_id="run-A"))]
+                                                       rules=1, evaluation_run_id="run-A", invalid_ids=0, blocking_rules=0))]
     def sql(query):
         calls.append(query)
         return Query()
@@ -45,7 +45,7 @@ def test_quality_summary_requires_one_nonblank_run():
     spark = Mock()
     scope = load_tools(spark)
     tool = scope["SQLTool"]()
-    row = dict(table_name="orders", result_status="PASS", rules=1, evaluation_run_id="run-A")
+    row = dict(table_name="orders", result_status="PASS", rules=1, evaluation_run_id="run-A", invalid_ids=0, blocking_rules=0)
     for rows in ([dict(row, evaluation_run_id=" \t")], [dict(row, evaluation_run_id=True)],
                  [dict(row, table_name=" ")], [row, dict(row, result_status="FAIL", evaluation_run_id="run-B")]):
         spark.sql.return_value.limit.return_value.collect.return_value = [
@@ -58,7 +58,7 @@ def test_missing_metric_is_not_a_zero():
     scope = load_tools(spark)
     tool = scope["MetricTool"]()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    row = dict(val=0, total_rules=1, evaluated_at=now, evidence_fresh=True,
+    row = dict(val=0, total_rules=1, total_passed=0, total_failed=1, total_errors=0, evaluated_at=now, evidence_fresh=True,
                evaluation_run_id="run-A", quality_gate_status="FAILED")
     result = spark.sql.return_value.limit.return_value
     for readings in ([], [row, row], [dict(row, val=None)], [dict(row, val=float("nan"))],
@@ -67,13 +67,22 @@ def test_missing_metric_is_not_a_zero():
         result.collect.return_value = readings
         assert tool.get("quality_score")["status"] == "UNAVAILABLE"
     for key, invalid in (("total_rules", [True, 0, -1, 1.0, "1"]),
+                         ("total_passed", [True, None, -1, 1, "0", 0.0]),
+                         ("total_failed", [True, None, -1, 0, "1", 1.0]),
+                         ("total_errors", [False, None, -1, 1, "0", 0.0]),
+                         ("quality_gate_status", ["PENDING", None]),
                          ("evaluation_run_id", [" ", "\t", True, None])):
         for value in invalid:
             result.collect.return_value = [{**row, key: value}]
             assert tool.get("quality_score")["status"] == "UNAVAILABLE", (key, value)
+    for bad in (dict(row, quality_gate_status="PASSED", total_errors=1, total_failed=0),
+                dict(row, total_passed=1, total_failed=0), dict(row, val=1.0)):
+        result.collect.return_value = [bad]
+        assert tool.get("quality_score")["status"] == "UNAVAILABLE"
     result.collect.return_value = [row]
     assert tool.get("quality_score") == {"status": "OK", "metric": "quality_score", "value": 0.0,
-                                         "total_rules": 1, "gate": "FAILED", "run_id": "run-A"}
+                                         "total_rules": 1, "gate": "FAILED", "run_id": "run-A",
+                                         "rule_counts": {"PASS": 0, "FAIL": 1, "ERROR": 0}}
 
 
 def test_blocking_quality_attempt_persists_summary_before_publication():
