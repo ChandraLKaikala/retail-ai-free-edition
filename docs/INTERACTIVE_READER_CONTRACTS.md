@@ -22,3 +22,20 @@ The manual notebook agent no longer silently falls back to the adopted catalog w
 Curated answers in `AGENT_CHAT` require the same completed curation marker before and after the query. Diagnostic quality, operations, knowledge and realtime routes remain independently available. Model names come from the verified release matching the pinned scores, including a fallback release, rather than the newest weekly receipt.
 
 `RESULTS_DASHBOARD` materializes each query under matching publication readbacks, rejects results exceeding 1,000 rows, and displays the resulting bounded frame. Its interaction log explicitly requests the latest 1,000 records. The 30-day sales window includes today and the previous 29 UTC dates, excluding future dates. Different cells can still represent different completed publications. The checks depend on cooperative writers updating the control marker and are not a cross-table transaction or a lock against independent writers.
+
+## Manual agent retries
+
+Run one evaluation at a time because the latest evaluation snapshot is shared.
+When a retry starts with a previously failed 32-hex evaluation ID, notebook
+`05_genai_agent` saves the prior failure summary in `retail_monitoring.pipeline_runs`
+and sets the canonical receipt to `RUNNING` in one Delta MERGE. Multiple matching
+canonical receipts block the retry. Investigate them before trying again.
+
+The summary ID is `<evaluation ID>:failed:<start microseconds>:<end microseconds>`
+in UTC, using `unknown` for missing timestamps. Identical attempt keys are
+inserted at most once by this serialized writer. Each summary retains the failure
+status, timing and row count. It omits diagnostic text, project version, prompts
+and answers. Summary rows may appear in recent notebook history. Only the exact
+32-hex ID and notebook qualify for the optional acceptance check in
+`07_runtime_validation`. Earlier interactions and case details for the same ID
+can still be replaced. This does not recover failures already overwritten.
