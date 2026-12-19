@@ -10,6 +10,9 @@ core job uses serverless compute and its existing checkpoint. The separate
 Lakeflow pipeline, Genie space, dashboard, and Databricks App have their own
 operating and verification steps.
 
+The [streaming maintenance checks](RetailAI_EndToEnd_Lakehouse/README.md#maintenance--delta-optimize-and-vacuum)
+reject reused invocation IDs and ambiguous retries across checkpoint generations.
+
 The 3,600-second job deadline caps the entire run. Individual timeouts add up
 to 5,820 seconds on the sequential path, or 10,740 seconds with configured
 retries. The job can time out before those attempts finish. Deployment checks

@@ -13,9 +13,11 @@ def _eligible(schema):
                count_if(status = 'RUNNING') OVER (PARTITION BY checkpoint_id) AS running,
                count_if(started_at IS NULL) OVER (PARTITION BY checkpoint_id) AS undated,
                max(started_at) OVER (PARTITION BY checkpoint_id) AS latest,
+               count_if(started_at IS NULL) OVER (PARTITION BY workflow_run_id) AS workflow_undated,
+               max(started_at) OVER (PARTITION BY workflow_run_id) AS workflow_latest,
+               count(*) OVER (PARTITION BY workflow_run_id, started_at) AS workflow_same_start,
                count(*) OVER (PARTITION BY checkpoint_id, started_at) AS same_start
         FROM {schema}.stream_executions
-        WHERE checkpoint_id = :generation OR invocation_id IN (:interrupted, :replay)
     ), replay_summary AS (
         SELECT run_id, max(rows_written) AS committed
         FROM {schema}.pipeline_runs
@@ -34,6 +36,7 @@ def _eligible(schema):
       AND b.invocation_id = :replay AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
       AND b.copies = 1 AND b.undated = 0 AND b.same_start = 1
       AND b.started_at = b.latest AND b.started_at > :stopped
+      AND b.workflow_undated = 0 AND b.workflow_same_start = 1 AND b.started_at = b.workflow_latest
       AND b.status = 'SUCCEEDED' AND b.finished_at BETWEEN b.started_at AND current_timestamp()
       AND b.rows_written >= 0
       AND NOT EXISTS (SELECT 1 FROM {schema}.pipeline_runs

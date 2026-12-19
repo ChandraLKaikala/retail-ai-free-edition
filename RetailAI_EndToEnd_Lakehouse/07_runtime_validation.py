@@ -4,6 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 07 · End-to-End Runtime Validation — Free Edition E2E v4.0
+# MAGIC Scheduled AvailableNow validation checks invocation uniqueness across workflows and checkpoint generations.
 # MAGIC Run after the core tasks to verify objects, reconciliation, data quality, ML, AvailableNow, and the Unity Catalog volume. With optional validation enabled, require the complete GenAI snapshot within its successful attempt window and all three managed Lakeflow outputs.
 
 # COMMAND ----------
@@ -171,12 +172,19 @@ workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     try:
         attempts = spark.sql(f"""
-        WITH recent AS (
-        SELECT invocation_id, status, checkpoint_id, rows_written,
+        -- A summary is keyed only by invocation ID. Check identity across
+        -- workflows and generations before bounding the returned attempts.
+        WITH receipts AS (
+            SELECT workflow_run_id, invocation_id, status, checkpoint_id, rows_written,
+                   started_at, finished_at, COUNT(*) OVER (PARTITION BY invocation_id) AS copies
+            FROM {CAT}.retail_monitoring.stream_executions
+        ), recent AS (
+        SELECT invocation_id, status, checkpoint_id, rows_written, copies,
+               COUNT_IF(started_at IS NULL) OVER (PARTITION BY workflow_run_id) AS undated,
                date_format(started_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS start_utc,
                date_format(finished_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS finish_utc,
                date_format(coalesce(started_at, finished_at), 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS attempt_at
-        FROM {CAT}.retail_monitoring.stream_executions
+        FROM receipts
         WHERE workflow_run_id = :id
         ORDER BY attempt_at DESC NULLS LAST LIMIT 2
         ), summaries AS (
@@ -190,6 +198,7 @@ if workflow_id:
         -- would allow an older successful invocation to certify this workflow.
         SELECT invocation_id, checkpoint_id, rows_written, start_utc, finish_utc, attempt_at,
                CASE WHEN status = 'SUCCEEDED' AND confirmed_rows = rows_written
+                         AND copies = 1 AND undated = 0
                     THEN 'SUCCEEDED' ELSE 'UNVERIFIED' END AS status
         FROM recent LEFT JOIN summaries ON invocation_id = run_id
         ORDER BY attempt_at DESC NULLS LAST
