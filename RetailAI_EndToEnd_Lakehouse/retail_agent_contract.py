@@ -18,7 +18,7 @@ ANALYTICS_LABELS = {
 }
 MONEY = {"total_revenue", "avg_order_value"}
 FRESHNESS_WINDOW = timedelta(hours=48)
-EVALUATION_CONTRACT_VERSION = 8
+EVALUATION_CONTRACT_VERSION = 9
 SEGMENTS = ("Low frequency", "Medium frequency", "High frequency")
 
 
@@ -311,11 +311,14 @@ REVIEWED_NEGATIVE_REPLIES = {
 }
 
 
-def verified_evaluation_rows(rows, now, source_revision, run_id, expected_publication, expected_score_version):
+def verified_evaluation_rows(rows, now, source_revision, run_id, expected_publication, expected_score_version,
+                             expected_quality_run, expected_quality_gate):
     """Require the complete current contract for one exact invocation."""
     source_revision, run_id = evaluation_identity(source_revision, run_id)
     if (not isinstance(expected_publication, str) or not expected_publication.strip()
-            or type(expected_score_version) is not int or expected_score_version < 0):
+            or type(expected_score_version) is not int or expected_score_version < 0
+            or not isinstance(expected_quality_run, str) or not expected_quality_run.strip()
+            or expected_quality_gate not in ("PASSED", "FAILED")):
         return False
     expected = {evaluation_case_id(i): case for i, case in enumerate(EVALUATION_CASES, 1)}
     if len(rows) != len(expected):
@@ -329,6 +332,7 @@ def verified_evaluation_rows(rows, now, source_revision, run_id, expected_public
             row["run_id"] != run_id or row["source_revision"] != source_revision
             or row["curation_publication_id"] != expected_publication
             or type(row["score_delta_version"]) is not int or row["score_delta_version"] != expected_score_version
+            or row.get("quality_run_id") != expected_quality_run or row.get("quality_gate") != expected_quality_gate
             or row["contract_version"] != EVALUATION_CONTRACT_VERSION
             or row["question_type"] != category or row["query"] != query
             or row["expected_agent"] != route or row["actual_agent"] != route
@@ -345,3 +349,42 @@ def evaluation_data_identity(spark, catalog):
     """Read the committed curation and physical score snapshot used by the evaluation."""
     from retail_score_contract import verified_score_identity
     return verified_score_identity(spark, catalog)
+
+
+def evaluation_quality_identity(spark, catalog):
+    """Bind optional evidence to one complete, recent quality run, including a failed gate."""
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
+        raise ValueError("Invalid Retail catalog.")
+    # Notebook 03 replaces rules before the KPI. Reading only the KPI could
+    # certify a partial refresh. Inspect both and never filter away a second KPI.
+    rows = spark.sql(f"""
+        WITH rules AS (
+            SELECT COUNT(*) AS n, COUNT(DISTINCT rule_id) AS ids,
+                COUNT_IF(rule_id IS NULL OR NOT (rule_id RLIKE r'[^\\s]')
+                         OR run_id IS NULL OR evaluated_at IS NULL) AS missing,
+                MIN(run_id) AS first_run, MAX(run_id) AS last_run,
+                MIN(evaluated_at) AS first_at, MAX(evaluated_at) AS last_at,
+                COUNT_IF(status='PASS') AS passed, COUNT_IF(status='FAIL') AS failed,
+                COUNT_IF(status='ERROR') AS errors,
+                COUNT_IF(total_records IS NULL OR total_records <= 0 OR severity IS NULL
+                         OR severity NOT IN ('warning','informational','critical','error')
+                         OR (status='FAIL' AND severity IN ('critical','error'))) AS blockers
+            FROM {catalog}.retail_quality.quality_results
+        )
+        SELECT evaluation_run_id, quality_gate_status,
+            (n > 0 AND n = ids AND missing = 0
+             AND first_run = last_run AND first_run = evaluation_run_id
+             AND first_at = last_at AND first_at = evaluated_at
+             AND evaluated_at BETWEEN current_timestamp() - INTERVAL 48 HOURS AND current_timestamp()
+             AND n = passed + failed + errors AND n = total_rules
+             AND passed = total_passed AND failed = total_failed AND errors = total_errors
+             AND overall_pass_rate_pct = ROUND(passed * 100.0 / NULLIF(n, 0), 1)
+             AND (quality_gate_status = 'FAILED' OR (errors = 0 AND blockers = 0))) AS reconciled
+        FROM {catalog}.retail_gold.data_quality_kpi CROSS JOIN rules
+        LIMIT 2
+    """).collect()
+    if len(rows) == 1 and rows[0]["reconciled"] is True:
+        run, gate = rows[0]["evaluation_run_id"], rows[0]["quality_gate_status"]
+        if isinstance(run, str) and run.strip() and gate in ("PASSED", "FAILED"):
+            return run, gate
+    raise RuntimeError("Missing, stale or contradictory quality generation.")

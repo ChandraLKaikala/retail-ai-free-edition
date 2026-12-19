@@ -53,6 +53,21 @@ or empty datasets. Warning and informational failures can be nonblocking.
 `FAILED` even at 100% because publication can fail after rule evaluation.
 Contradictory evidence returns `UNAVAILABLE`. The evaluator compares the
 reported gate and run with the KPI and recomputes the counts and rate from
-rule results. Contract version 8 checks the exact response text. Existing
-interactions stay in place. Optional acceptance in `07_runtime_validation`
-requires a fresh evaluation of the updated source when requested.
+rule results and checks the exact response text.
+
+Contract version 9 adds `quality_run_id` and `quality_gate` to every row of
+`retail_genai.evaluation_results` on the next manual evaluation. The existing
+single-snapshot writer replaces that table and schema as usual. Existing
+interaction history is separate. Do not backfill unknown lineage into earlier
+snapshots. Use the matching versions of `05`, `07` and `retail_agent_contract`
+together, including after rollback, and rerun the manual evaluation.
+
+A quality-only rerun can leave the curated publication and the score version
+unchanged. Before and after publishing evaluation evidence, `05` checks the
+quality run and gate against one fresh KPI and the current rules. The rule
+timestamps and counts must reconcile with the KPI. Partially replaced,
+ambiguous, future or older-than-48-hour quality evidence fails the check.
+When optional validation is requested, `07` checks the same identity around
+acceptance and rejects earlier cases after a quality rerun. The daily score
+lineage check stays independent. These readbacks detect changes at the checks
+and do not lock other writers. Run quality and evaluation sequentially.

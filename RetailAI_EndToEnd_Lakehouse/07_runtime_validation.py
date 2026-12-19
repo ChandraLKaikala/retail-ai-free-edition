@@ -23,7 +23,10 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
-from retail_agent_contract import EVALUATION_CASES, evaluation_data_identity, evaluation_identity, fresh, verified_evaluation_rows
+from retail_agent_contract import (
+    EVALUATION_CASES, evaluation_data_identity, evaluation_identity, evaluation_quality_identity,
+    fresh, verified_evaluation_rows,
+)
 from retail_quality_policy import required_business_date_queries
 from retail_demand_forecast import verified_forecast_product_version
 import uuid
@@ -115,6 +118,7 @@ if validate_optional:
             dbutils.widgets.get("evaluation_run_id").strip(),
         )
         data_identity = evaluation_data_identity(spark, CAT)
+        quality_identity = evaluation_quality_identity(spark, CAT)
         # 05 replaces this snapshot as one invocation. Filtering by run ID
         # here would hide extraneous rows from the bounded completeness check.
         evaluations = (spark.table(f"{CAT}.retail_genai.evaluation_results")
@@ -139,10 +143,12 @@ if validate_optional:
             receipt is not None and receipt.status == "SUCCEEDED"
             and receipt.rows_written == len(EVALUATION_CASES)
             and started is not None and fresh(finished, NOW)
-            and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id, *data_identity)
+            and verified_evaluation_rows(evaluations, NOW, source_revision, evaluation_run_id,
+                                         *data_identity, *quality_identity)
             # A same-ID repair must not inherit cases from an earlier attempt.
             and all(started <= row["evaluated_at"] <= finished for row in evaluations)
             and evaluation_data_identity(spark, CAT) == data_identity
+            and evaluation_quality_identity(spark, CAT) == quality_identity
         )
         add("agent_routing_eval", "genai", "PASS" if passed else "FAIL", passed, True,
             f"Evaluations: {len(evaluations)}; terminal receipts: {len(receipts)}")

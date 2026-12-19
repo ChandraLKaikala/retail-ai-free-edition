@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 from pyspark.sql import Row, SparkSession
 
-from test_retail_agent_evidence import CONTRACT, NOTEBOOKS, PUBLICATION, RUN, SCORE_VERSION, SOURCE, load, passing_rows
+from test_retail_agent_evidence import CONTRACT, NOTEBOOKS, PUBLICATION, QUALITY, RUN, SCORE_VERSION, SOURCE, load, passing_rows
 
 
 @pytest.fixture(scope="module")
@@ -247,7 +247,8 @@ def test_actual_optional_evaluation_collectors_preserve_utc_instants(spark, driv
                      "CAT": "workspace", "validate_optional": True, "datetime": datetime,
                      "timezone": timezone, "timedelta": timedelta,
                      "NOW": at.replace(tzinfo=None), "add": lambda *args: observed.append(args),
-                     "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION)}
+                     "evaluation_data_identity": lambda *args: (PUBLICATION, SCORE_VERSION),
+                     "evaluation_quality_identity": lambda *args: QUALITY}
             exec(code, scope)
             assert observed[0][2] == ("PASS" if valid else "FAIL"), (
                 driver_timezone, started, evaluated, finished, foreign, observed)
@@ -558,3 +559,57 @@ def test_quality_reference_uses_singleton_gate_for_exact_rule_run(spark):
                 assert "quality_score" not in reference
     finally:
         spark.catalog.dropTempView("reference_gate")
+
+
+def test_optional_quality_identity_reconciles_current_rules_and_kpi(spark):
+    identify = CONTRACT["evaluation_quality_identity"]
+    calls = []
+    now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+
+    def execute(statement):
+        calls.append(statement)
+        return spark.sql(statement.replace("workspace.retail_quality.quality_results", "pin_rules")
+                         .replace("workspace.retail_gold.data_quality_kpi", "pin_kpi")
+                         .replace("current_timestamp()", "TIMESTAMP '2026-12-19 12:00:00'"))
+
+    fixture = SimpleNamespace(sql=execute)
+
+    def check(expected=None, *, stamp=now, rule_run="run-A", duplicate=False, kpis=1, gate="PASSED",
+              severity="warning", errors=0, status="FAIL", rule_time=None):
+        spark.createDataFrame([
+            ("QR001", rule_run, "PASS", "critical", 10, stamp),
+            ("QR001" if duplicate else "QR002", rule_run, status, severity, 10, rule_time or stamp)
+        ], "rule_id string, run_id string, status string, severity string, total_records long, "
+           "evaluated_at timestamp").createOrReplaceTempView("pin_rules")
+        spark.createDataFrame([("run-A", gate, stamp, 2, 1, 1-errors, errors, 50.0)] * kpis,
+            "evaluation_run_id string, quality_gate_status string, evaluated_at timestamp, total_rules long, "
+            "total_passed long, total_failed long, total_errors long, overall_pass_rate_pct double"
+        ).createOrReplaceTempView("pin_kpi")
+        calls.clear()
+        if expected:
+            assert identify(fixture, "workspace") == expected
+        else:
+            with pytest.raises(RuntimeError, match="quality generation"):
+                identify(fixture, "workspace")
+        assert len(calls) == 1
+
+    try:
+        with pytest.raises(ValueError, match="catalog"):
+            identify(fixture, "workspace.other")
+        assert not calls
+        check(("run-A", "PASSED"), stamp=now - timedelta(hours=48))
+        check(("run-A", "FAILED"), gate="FAILED", errors=1, status="ERROR")
+        check(rule_run="run-B")  # Notebook 03 has written new rules, but the KPI is still from A.
+        check(rule_time=now - timedelta(seconds=1))
+        check(stamp=now - timedelta(hours=48, microseconds=1))
+        check(stamp=now + timedelta(microseconds=1))
+        check(kpis=2)
+        check(kpis=0)
+        check(gate="PENDING")
+        check(duplicate=True)
+        check(errors=1, status="ERROR")
+        check(errors=1, gate="FAILED")
+        check(severity="critical")
+    finally:
+        spark.catalog.dropTempView("pin_rules")
+        spark.catalog.dropTempView("pin_kpi")

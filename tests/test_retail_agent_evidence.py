@@ -19,6 +19,7 @@ SOURCE = "a" * 64
 RUN = "b" * 32
 PUBLICATION = "committed-fixture"
 SCORE_VERSION = 19
+QUALITY = ("quality-old", "PASSED")
 
 
 def load(name, names, **scope):
@@ -140,7 +141,8 @@ def passing_rows():
              contract_version=CONTRACT["EVALUATION_CONTRACT_VERSION"], question_type=category, query=query,
              expected_agent=route, actual_agent=route, expected_status=status, actual_status=status,
              tool_correct=True, response_supported=True, evaluated_at=NOW,
-             curation_publication_id=PUBLICATION, score_delta_version=SCORE_VERSION)
+             curation_publication_id=PUBLICATION, score_delta_version=SCORE_VERSION,
+             quality_run_id=QUALITY[0], quality_gate=QUALITY[1])
         for i, (category, query, route, status, _) in enumerate(CONTRACT["EVALUATION_CASES"], 1)
     ]
 
@@ -148,22 +150,25 @@ def passing_rows():
 def test_optional_evaluation_requires_complete_exact_revision_and_run_evidence():
     verify = CONTRACT["verified_evaluation_rows"]
     rows = passing_rows()
-    assert verify(rows, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
+    assert verify(rows, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION, *QUALITY)
     for invalid in ([], rows[:-1], rows + [rows[0]], rows[:-1] + [rows[0]]):
-        assert not verify(invalid, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
+        assert not verify(invalid, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION, *QUALITY)
     for change in (
         dict(actual_status="UNAVAILABLE"), dict(tool_correct=None), dict(response_supported=False),
         dict(evaluated_at=NOW - timedelta(hours=49)), dict(evaluated_at=NOW + timedelta(seconds=1)),
         dict(source_revision="c" * 64), dict(contract_version=1), dict(contract_version=6), dict(contract_version=7),
-        dict(run_id="d" * 32),
+        dict(contract_version=8), dict(run_id="d" * 32), dict(quality_run_id="quality-new"),
+        dict(quality_gate="FAILED"), dict(quality_run_id=None), dict(quality_gate=None),
         dict(curation_publication_id="another-generation"), dict(score_delta_version=20),
         dict(score_delta_version=None), dict(score_delta_version=True),
     ):
-        assert not verify([dict(rows[0], **change), *rows[1:]], NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION)
+        assert not verify([dict(rows[0], **change), *rows[1:]], NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION, *QUALITY)
+    legacy = [{k: v for k, v in row.items() if k not in {"quality_run_id", "quality_gate"}} for row in rows]
+    assert not verify(legacy, NOW, SOURCE, RUN, PUBLICATION, SCORE_VERSION, *QUALITY)
     with pytest.raises(ValueError, match="SHA-256"):
-        verify(rows, NOW, "", RUN, PUBLICATION, SCORE_VERSION)
+        verify(rows, NOW, "", RUN, PUBLICATION, SCORE_VERSION, *QUALITY)
     with pytest.raises(ValueError, match="run ID"):
-        verify(rows, NOW, SOURCE, "", PUBLICATION, SCORE_VERSION)
+        verify(rows, NOW, SOURCE, "", PUBLICATION, SCORE_VERSION, *QUALITY)
 
 
 @pytest.fixture
@@ -239,7 +244,8 @@ def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_
         CAT="demo", RUN_ID=RUN, SOURCE_REVISION=SOURCE, persist_terminal_run=receipt, index_documents=index,
         pin_score_views=Mock(return_value=SCORE_VERSION),
         evaluation_data_identity=Mock(return_value=(PUBLICATION, SCORE_VERSION)),
-        spark=spark, collect_reference_evidence=lambda: {},
+        spark=spark, collect_reference_evidence=lambda: dict(quality_run_id=QUALITY[0], quality_gate=QUALITY[1]),
+        evaluation_quality_identity=Mock(return_value=QUALITY),
         orchestrator=Mock(**{"handle.return_value": failed_result}),
         merge_evidence=Mock(), verified_response=Mock(return_value=False),
     )
@@ -254,7 +260,7 @@ def test_failed_manual_evaluation_records_terminal_failure_before_raising(stops_
         assert all(row[0].startswith(RUN) for row in interaction)
         assert all(row[7] == "Unverified response withheld." and row[6] == "" for row in interaction)
         assert all(row[9] == RUN and row[10] == SOURCE and not row[6] for row in evaluation)
-        assert all(row[-2:] == (PUBLICATION, SCORE_VERSION) for row in evaluation)
+        assert all(row[-4:] == (PUBLICATION, SCORE_VERSION, *QUALITY) for row in evaluation)
 
 
 @pytest.mark.parametrize("change_after_cases", [False, True])
@@ -550,3 +556,78 @@ def test_quality_evaluation_requires_exact_gate_and_run(notebook):
     for change in (dict(quality_gate="PASSED"), dict(quality_run_id="run-B")):
         assert not verify(case, dict(answer, evidence=dict(ref, **change)), ref)
         assert not verify(case, answer, dict(ref, **change))
+
+
+@pytest.mark.parametrize("current, accepted", [
+    ([("quality-new", "PASSED")], False),
+    ([("quality-old", "FAILED")], False),
+    ([("quality-old", "PASSED"), ("quality-new", "PASSED")], False),
+    ([("quality-old", "PASSED")] * 2, True),
+])
+def test_optional_acceptance_rechecks_quality_even_if_scores_did_not_change(current, accepted):
+    tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text())
+    validation = next(n for n in ast.walk(tree) if isinstance(n, ast.Try)
+                      and "agent_routing_eval" in ast.unparse(n))
+    spark = Mock()
+    cases = []
+    stamp = NOW.replace(tzinfo=timezone.utc).isoformat()
+    for r in passing_rows():
+        case = Mock(evaluated_at_utc=stamp)
+        case.asDict.return_value = dict(r, quality_run_id="quality-old", quality_gate="PASSED")
+        cases.append(case)
+    spark.table.return_value.selectExpr.return_value.limit.return_value.collect.return_value = cases
+    spark.sql.return_value.collect.return_value = [
+        SimpleNamespace(status="SUCCEEDED", rows_written=len(cases), start_time_utc=stamp, end_time_utc=stamp)]
+    widgets = SimpleNamespace(get={"deployed_source_revision": SOURCE, "evaluation_run_id": RUN}.__getitem__)
+    add = Mock()
+    quality = Mock(side_effect=current)
+    scope = dict(CONTRACT, CAT="workspace", NOW=NOW, spark=spark, dbutils=SimpleNamespace(widgets=widgets),
+                 evaluation_data_identity=lambda *_: (PUBLICATION, SCORE_VERSION),
+                 evaluation_quality_identity=quality, add=add)
+    exec(compile(ast.Module(body=[validation], type_ignores=[]), "optional-gate", "exec"), scope)
+    assert add.call_args.args[2] == ("PASS" if accepted else "FAIL")
+    assert add.call_args.args[3] is accepted
+    assert quality.call_count == len(current)
+
+
+@pytest.mark.parametrize("after_write", [True, False])
+@pytest.mark.parametrize("changed", [("quality-new", "PASSED"), ("quality-old", "FAILED")])
+def test_writer_rejects_quality_only_changes_around_publication(after_write, changed):
+    receipt, spark = Mock(), Mock()
+    quality = Mock(side_effect=[QUALITY, changed] if after_write else [changed])
+    scope = load(
+        "05_genai_agent.py", {"execute_evaluation", "EVALUATION_SCHEMA", "INTERACTION_SCHEMA"},
+        CAT="demo", RUN_ID=RUN, SOURCE_REVISION=SOURCE, persist_terminal_run=receipt,
+        index_documents=lambda: 1, pin_score_views=lambda *_: SCORE_VERSION,
+        evaluation_data_identity=lambda *_: (PUBLICATION, SCORE_VERSION),
+        evaluation_quality_identity=quality, spark=spark,
+        collect_reference_evidence=lambda: dict(quality_run_id=QUALITY[0], quality_gate=QUALITY[1]),
+        orchestrator=Mock(**{"handle.return_value": dict(agent="analytics", tool="analytics",
+            response="fixture", status="SUCCESS", latency_ms=1.0, timestamp=NOW)}),
+        merge_evidence=Mock(), verified_response=Mock(return_value=True))
+    with pytest.raises(RuntimeError, match="Inspect the run receipt"):
+        scope["execute_evaluation"]()
+    assert [call.args[0] for call in receipt.call_args_list] == ["RUNNING", "FAILED"]
+    assert quality.call_count == (2 if after_write else 1)
+    assert receipt.call_args.args[2] == (len(CONTRACT["EVALUATION_CASES"]) if after_write else 0)
+    if after_write:
+        rows, schema = spark.createDataFrame.call_args.args
+        assert len(rows) == len(CONTRACT["EVALUATION_CASES"])
+        fields = [field.split()[0] for field in schema.split(",")]
+        assert fields[-2:] == ["quality_run_id", "quality_gate"]
+        assert all(row[-2:] == QUALITY and len(row) == len(fields) for row in rows)
+    else:
+        spark.createDataFrame.assert_not_called()
+
+
+def test_disabled_optional_acceptance_never_reads_quality():
+    tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text())
+    blocks = [n for n in tree.body if isinstance(n, ast.Try) and "score_curation_lineage" in ast.unparse(n)
+              or isinstance(n, ast.If) and "agent_routing_eval" in ast.unparse(n)]
+    identity, quality, add = Mock(), Mock(), Mock()
+    scope = dict(CAT="workspace", spark=Mock(), validate_optional=False, add=add,
+                 evaluation_data_identity=identity, evaluation_quality_identity=quality)
+    exec(compile(ast.Module(body=blocks, type_ignores=[]), "core", "exec"), scope)
+    identity.assert_called_once()
+    quality.assert_not_called()
+    assert [call.args[2] for call in add.call_args_list] == ["PASS", "SKIP"]
