@@ -139,6 +139,7 @@ def index_documents():
 
 # MAGIC %md
 # MAGIC ## Part 2 — Tool Implementations
+# MAGIC Quality answers reconcile one evaluation run against its KPI using Spark half-up rounding to tenths.
 
 # COMMAND ----------
 
@@ -157,8 +158,10 @@ class SQLTool:
                 return {"status":"UNAVAILABLE","message":"Quality rule evidence is empty or oversized."}
             counts = [r.asDict() for r in rows]
             identities = {(r["table_name"], r["result_status"]) for r in counts}
-            if len(identities) != len(counts) or any(
-                not r["table_name"] or not r["evaluation_run_id"] or r["result_status"] not in {"PASS", "FAIL", "ERROR"}
+            run_id = counts[0]["evaluation_run_id"]
+            if not isinstance(run_id, str) or not run_id.strip() or len(identities) != len(counts) or any(
+                not isinstance(r["table_name"], str) or not r["table_name"].strip()
+                or r["evaluation_run_id"] != run_id or r["result_status"] not in {"PASS", "FAIL", "ERROR"}
                 or type(r["rules"]) is not int or r["rules"] < 1 for r in counts
             ):
                 return {"status":"UNAVAILABLE","message":"Quality rule evidence is incomplete."}
@@ -322,7 +325,8 @@ class MetricTool:
             ):
                 return {"status":"UNAVAILABLE","message":"Model score evidence is incomplete or stale."}
             if metric == "quality_score" and (
-                not row["total_rules"] or not row["evaluation_run_id"] or
+                type(row["total_rules"]) is not int or row["total_rules"] <= 0 or
+                not isinstance(row["evaluation_run_id"], str) or not row["evaluation_run_id"].strip() or
                 row["quality_gate_status"] not in {"PASSED", "FAILED"} or row["evidence_fresh"] is not True
             ):
                 return {"status":"UNAVAILABLE","message":"Quality evidence is incomplete or stale."}
@@ -447,7 +451,10 @@ class QualityAgent:
         counts = {status: sum(r["rules"] for r in summary["rows"] if r["result_status"] == status)
                   for status in ("PASS", "FAIL", "ERROR")}
         total = sum(counts.values())
-        if total != metric["total_rules"] or round(100 * counts["PASS"] / total, 1) != metric["value"] or any(
+        # Spark ROUND(..., 1) rounds exact ties up. Keep integer tenths until the comparison.
+        tenths, remainder = divmod(1000 * counts["PASS"], total)
+        pass_rate = (tenths + int(2 * remainder >= total)) / 10
+        if total != metric["total_rules"] or pass_rate != metric["value"] or any(
             r["evaluation_run_id"] != metric["run_id"] for r in summary["rows"]
         ):
             return "UNAVAILABLE", "Retail quality counts do not match the quality KPI.", {}

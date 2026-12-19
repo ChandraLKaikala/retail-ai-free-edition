@@ -131,6 +131,11 @@ def numeric_metric(metric, value):
         return None
     if metric in {"quality_score", "predicted_churn_rate"} and number > 100:
         return None
+    # The quality KPI is already rounded by Spark. Never round damaged evidence into a match.
+    if metric == "quality_score" and (
+        not isinstance(value, (int, float, Decimal)) or Decimal(str(value)) != Decimal(str(round(number, 1)))
+    ):
+        return None
     if metric not in MONEY | {"quality_score", "predicted_churn_rate"} and number != int(number):
         return None
     return round(number, 2)
