@@ -542,7 +542,8 @@ def test_quality_reference_uses_singleton_gate_for_exact_rule_run(spark):
 
     scope = load("05_genai_agent.py", {"collect_reference_evidence"},
                  CAT="workspace", spark=SimpleNamespace(sql=execute),
-                 grouped_sales_statements=lambda *_: {}, customer_reference_evidence=lambda: {})
+                 grouped_sales_statements=lambda *_: {}, customer_reference_evidence=lambda: {},
+                 operational_reference_evidence=lambda *_: {})
     gate = ("run-A", "FAILED")
     try:
         for receipts in ([gate], [], [gate, gate], [("run-B", "FAILED")]):
@@ -613,3 +614,63 @@ def test_optional_quality_identity_reconciles_current_rules_and_kpi(spark):
     finally:
         spark.catalog.dropTempView("pin_rules")
         spark.catalog.dropTempView("pin_kpi")
+
+
+@pytest.mark.parametrize("population", [0, 1, 504])
+def test_operational_references_match_real_bounded_tools(spark, monkeypatch, population):
+    # Include a recent low score outside the event view's top 500, and a
+    # newer GenAI run that must not enter the five historical run replies.
+    policy = load("retail_score_contract.py", {"output_queries"})
+    calls = []
+
+    def execute(statement):
+        calls.append(statement)
+        return spark.sql(statement.replace("workspace.retail_monitoring.pipeline_runs", "agent_runs_fixture"))
+
+    monkeypatch.setenv("TZ", "America/Chicago")
+    time.tzset()
+    at = datetime.now(timezone.utc)
+    try:
+        spark.createDataFrame([
+            (f"C{i:07d}", i / 1000, int(i > 0), 0.1, at - timedelta(minutes=i), "scored")
+            for i in range(population + 1)
+        ], "customer_id string, anomaly_score_raw double, is_anomaly int, churn_probability double, "
+           "scored_at timestamp, scoring_run_id string").createOrReplaceTempView("pinned_anomaly_scores")
+        spark.sql(policy["output_queries"]("pinned_anomaly_scores")["anomaly_events"]
+                  ).createOrReplaceTempView("pinned_anomaly_events")
+        spark.createDataFrame([
+            (str(i), "05_genai_agent" if i == 0 else "03_data_quality_checks", "quality",
+             "FAILED" if i == 1 else "SUCCEEDED", at - timedelta(seconds=i)) for i in range(7)
+        ], "run_id string, notebook string, layer string, status string, end_time timestamp"
+        ).createOrReplaceTempView("agent_runs_fixture")
+        adapter = SimpleNamespace(sql=execute)
+        ref = CONTRACT["operational_reference_evidence"](adapter, "workspace")
+        assert len(calls) == 2
+        assert ref["anomaly_count"] == population
+        expected = {0: [], 1: ["C0000001"], 504: ["C0000005", "C0000006", "C0000007"]}
+        assert [r["entity_id"] for r in ref["alerts"]] == expected[population]
+        assert [r["run_id"] for r in ref["recent"]] == ["1", "2", "3", "4", "5"]
+        assert ref["recent"][0]["end_time"] == at - timedelta(seconds=1)
+        scope = load("05_genai_agent.py", {"AlertTool", "AnomalyAgent", "OperationsAgent", "verified_response"},
+                     CAT="workspace", spark=adapter, math=math)
+        scope["TOOLS"] = {"alert": scope["AlertTool"](),
+                          "metric": SimpleNamespace(get=lambda _: {"status": "OK", "value": population})}
+        for category, agent in [("anomaly", "AnomalyAgent"), ("operations", "OperationsAgent")]:
+            case = next(c for c in CONTRACT["EVALUATION_CASES"] if c[0] == category)
+            status, response, evidence = scope[agent]().handle(case[1])
+            answer = dict(tool=category, response=response, status=status, evidence=evidence)
+            assert scope["verified_response"](case, answer, ref)
+            if category == "anomaly" and population:
+                evidence["alerts"][0]["entity_id"] = "C0009999"
+                answer["response"] = response.replace(ref["alerts"][0]["entity_id"], "C0009999")
+            elif category == "operations":
+                evidence["recent"][0]["status"] = "SUCCEEDED"
+                answer["response"] = response.replace("FAILED", "SUCCEEDED")
+            else:
+                answer["response"] = "Anomalous customers: 01"
+            assert not scope["verified_response"](case, answer, ref)
+    finally:
+        for name in ["pinned_anomaly_scores", "pinned_anomaly_events", "agent_runs_fixture"]:
+            spark.catalog.dropTempView(name)
+        monkeypatch.undo()
+        time.tzset()

@@ -55,7 +55,7 @@ Contradictory evidence returns `UNAVAILABLE`. The evaluator compares the
 reported gate and run with the KPI and recomputes the counts and rate from
 rule results and checks the exact response text.
 
-Contract version 9 adds `quality_run_id` and `quality_gate` to every row of
+Contract version 9 added `quality_run_id` and `quality_gate` to every row of
 `retail_genai.evaluation_results` on the next manual evaluation. The existing
 single-snapshot writer replaces that table and schema as usual. Existing
 interaction history is separate. Do not backfill unknown lineage into earlier
@@ -71,3 +71,19 @@ When optional validation is requested, `07` checks the same identity around
 acceptance and rejects earlier cases after a quality rerun. The daily score
 lineage check stays independent. These readbacks detect changes at the checks
 and do not lock other writers. Run quality and evaluation sequentially.
+
+
+## Anomaly and operations evaluation
+
+Contract version 10 checks the complete response and the ordered details
+against independent reads made once per optional evaluation. The anomaly
+reference counts positive raw scores before applying the existing top-500
+event limit. It recomputes severity and compares up to three recent alerts.
+The operations reference checks up to five recorded notebook outcomes,
+excluding the agent itself, with their exact UTC end times. These historical
+outcomes do not establish current job activity.
+
+Reordered, duplicate or malformed examples and unsupported extra statements
+cannot certify an answer. If recent runs change during evaluation, review the
+new outcomes and retry when stable. The case IDs and table schemas are
+unchanged. Run a fresh evaluation for optional acceptance of the updated source.
