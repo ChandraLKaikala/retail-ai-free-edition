@@ -427,6 +427,8 @@ const fetch = async () => {
     if (mode === 'array') return [];
     const data = {publication: {status: 'PUBLISHED', published_at: '2026-12-14T00:00:00Z', published_version: 'fixture'},
                   revenue: {total_revenue: '27.00', total_orders: '1'}};
+    data.quality = {quality_gate_status: mode === 'success' ? 'PASSED' : 'FAILED',
+                    total_rules: '10', overall_pass_rate_pct: '90'};
     if (mode === 'partial') data.unavailable = ['pipeline_runs'];
     else if (mode === 'empty') data.pipeline_runs = [];
     else if (mode === 'success') data.pipeline_runs = [{notebook: 'generated-check', status: 'SUCCEEDED', start_time: '2026-12-14T00:00:00Z'}];
@@ -453,7 +455,12 @@ const fetch = async () => {
     }
     if (['http503', 'network', 'malformed', 'null', 'array'].includes(mode)) {
       assert.match(text(nodes['metrics-grid']), /unavailable/i, mode);
-    } else assert.ok(text(nodes['metrics-grid']).includes('$27'), mode);
+    } else {
+      const cards = text(nodes['metrics-grid']);
+      assert.ok(cards.includes('$27'), mode);
+      assert.ok(cards.includes('90%'), mode);
+      assert.ok(cards.includes(mode === 'success' ? 'Gate PASSED' : 'Gate FAILED'), mode);
+    }
     if (mode === 'http503') assert.equal(parsed, beforeParsed);
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});

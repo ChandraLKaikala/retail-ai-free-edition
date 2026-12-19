@@ -13,11 +13,24 @@ ACTIVE = "workspace.retail_ml.churn_predictions"
 PIN = {"table": STAGE, "table_id": "11111111-2222-3333-4444-555555555555", "version": 7}
 
 
-def commit_with_writer(current, exists):
+LIVE = {"table": ACTIVE, "table_id": "99999999-2222-3333-4444-555555555555", "version": 10}
+COLUMNS = "segment_label scoring_run_id active_days_90d recency_days orders_30d tenure_days scoring_publication_id scoring_orders_version scoring_customers_version".split()
+
+
+def commit_with_writer(current, exists, *, predecessor=LIVE, seen=LIVE, needs_upgrade=False):
     spark = MagicMock()
     spark.catalog.tableExists.return_value = exists
+    spark.table.return_value.columns = [] if needs_upgrade else COLUMNS
+    versions = iter(seen) if isinstance(seen, list) else None
+
+    def observe(_, name):
+        if name == STAGE:
+            return current
+        assert name == ACTIVE
+        return next(versions) if versions else seen
+
     scope = dict(spark=spark, stage_table=STAGE, active_table=ACTIVE,
-                 table_pin=lambda *_: current,
+                 active_predecessor=predecessor, table_pin=observe,
                  published_input=lambda: ("v2", "receipt"), curation_version="v2",
                  publication_id="receipt")
     commit = next(n for n in ast.parse(NOTEBOOK.read_text()).body if getattr(n, "name", "") == "commit_stage")
@@ -30,9 +43,9 @@ def commit_with_writer(current, exists):
 def test_commit_cannot_publish_an_intervening_stage_write_or_table_replacement(exists):
     for mutation in ({"version": 8}, {"table_id": "22222222-2222-3333-4444-555555555555"}):
         with pytest.raises(RuntimeError, match="staging"):
-            commit_with_writer({**PIN, **mutation}, exists)
+            commit_with_writer({**PIN, **mutation}, exists, predecessor=LIVE if exists else None)
     # Even a change after the final preflight cannot redirect the SELECT to the latest version.
-    assert commit_with_writer(PIN, exists).endswith(f"FROM {STAGE} VERSION AS OF 7")
+    assert commit_with_writer(PIN, exists, predecessor=LIVE if exists else None).endswith(f"FROM {STAGE} VERSION AS OF 7")
 
 
 def test_summary_must_prove_exact_generation_not_just_nonempty_metrics():
@@ -49,3 +62,34 @@ def test_summary_must_prove_exact_generation_not_just_nonempty_metrics():
         for invalid in (None, "other", 9, True):
             with pytest.raises(RuntimeError, match="published generation"):
                 check([SimpleNamespace(**{**vars(row), field: invalid})], *args)
+
+
+@pytest.mark.parametrize("predecessor,seen", [
+    (LIVE, {**LIVE, "version": 11}),
+    (LIVE, {**LIVE, "table_id": "22222222-2222-3333-4444-555555555555"}),
+    (None, LIVE), (LIVE, None),
+])
+def test_stable_stage_does_not_authorize_overwriting_an_intervening_active_writer(predecessor, seen):
+    with pytest.raises(RuntimeError, match="active score"):
+        commit_with_writer(PIN, seen is not None, predecessor=predecessor, seen=seen)
+
+
+def test_only_the_expected_schema_upgrade_may_advance_the_predecessor():
+    expected = {**LIVE, "version": 11}
+    assert commit_with_writer(PIN, True, seen=[LIVE, expected], needs_upgrade=True).startswith("INSERT OVERWRITE")
+    for changed in [{**expected, "version": 12}, {**expected, "table_id": PIN["table_id"]}]:
+        with pytest.raises(RuntimeError, match="active score"):
+            commit_with_writer(PIN, True, seen=[LIVE, changed], needs_upgrade=True)
+
+
+def test_staging_must_not_write_through_an_alias_of_the_active_table():
+    candidate, spark = MagicMock(), MagicMock()
+    spark.catalog.tableExists.return_value = True
+    spark.sql.return_value.first.return_value = SimpleNamespace(id=LIVE["table_id"])
+    scope = dict(candidate=candidate, spark=spark, active_predecessor=LIVE, stage_table=STAGE,
+                 active_table=ACTIVE, table_pin=lambda *_: {**PIN, "table_id": LIVE["table_id"]})
+    stage = next(n for n in ast.parse(NOTEBOOK.read_text()).body if getattr(n, "name", "") == "stage_scores")
+    exec(compile(ast.Module(body=[stage], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
+    with pytest.raises(RuntimeError, match="active score"):
+        scope["stage_scores"]()
+    assert not candidate.write.mock_calls

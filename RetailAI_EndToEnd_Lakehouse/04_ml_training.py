@@ -1,6 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
+# MAGIC The task checks the active Delta identity and version before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
 # MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation and test cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
 
 # COMMAND ----------
@@ -551,6 +552,12 @@ if evaluation_only:
     incumbent = verified_week_payload(current_row) if current_row is not None else previous_release()
     evaluation_run = train_release(bounds.train_through,incumbent,report_only=True)
     dbutils.notebook.exit(json.dumps({"mlflow_run_id":evaluation_run,"report":"evaluation/report.json"}))
+# A second scorer may publish while this run verifies models or computes predictions.
+# Remember absence as well as identity so a concurrent first install cannot be overwritten.
+from retail_candidate_release import table_pin
+
+active_table = f"{ML}.churn_predictions"
+active_predecessor = table_pin(spark, active_table) if spark.catalog.tableExists(active_table) else None
 release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous_release, load_release)
 def score_batches(frames):
     for frame in frames:
@@ -578,15 +585,20 @@ predictions = (features(as_of).mapInPandas(score_batches, schema)
                .withColumn("actual_churn", F.lit(None).cast("int"))
                .withColumn("scored_at", F.current_timestamp()))
 from retail_score_contract import output_queries, publish_scores, verified_summary_count
-from retail_candidate_release import table_pin
 
 labels = F.create_map(*[F.lit(v) for k,label in release["labels"].items() for v in (int(k),label)])
 candidate = (predictions.withColumn("segment_label",labels[F.col("cluster")])
              .withColumn("scoring_run_id",F.lit(RUN_ID)))
 stage_table = f"{ML}.score_staging"
-active_table = f"{ML}.churn_predictions"
 
 def stage_scores():
+    if spark.catalog.tableExists(active_table) != (active_predecessor is not None):
+        raise RuntimeError("The active score table appeared or disappeared before staging")
+    if active_predecessor is not None and spark.catalog.tableExists(stage_table):
+        active_id = spark.sql(f"DESCRIBE DETAIL {active_table}").first().id
+        staging_id = spark.sql(f"DESCRIBE DETAIL {stage_table}").first().id
+        if active_id != active_predecessor["table_id"] or active_id == staging_id:
+            raise RuntimeError("Unsafe active score or staging table identity")
     # One shared staging commit. Pin it before any reconciliation or publication.
     candidate.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(stage_table)
     return table_pin(spark, stage_table)
@@ -625,13 +637,23 @@ def commit_stage(stage_pin):
     stage_source = f"{stage_table} VERSION AS OF {stage_pin['version']}"
     if published_input()!=(curation_version,publication_id):
         raise RuntimeError("Curation publication changed before scoring publication")
-    if spark.catalog.tableExists(active_table):
+    # Check the destination independently of the pinned candidate. This detects
+    # changes observed before the final statement, not an exclusive writer lock.
+    exists = spark.catalog.tableExists(active_table)
+    if exists != (active_predecessor is not None):
+        raise RuntimeError("The active score table appeared or disappeared during scoring")
+    if exists:
         columns = set(spark.table(active_table).columns)
         additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT",
                      "scoring_publication_id":"STRING","scoring_orders_version":"BIGINT","scoring_customers_version":"BIGINT"}
         missing = [f"{name} {kind}" for name,kind in additions.items() if name not in columns]
+        if table_pin(spark, active_table) != active_predecessor:
+            raise RuntimeError("The active score generation changed before publication")
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
+            expected = {**active_predecessor, "version": active_predecessor["version"] + 1}
+            if table_pin(spark, active_table) != expected:
+                raise RuntimeError("Unexpected active score generation after adding columns")
         spark.sql(f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}")
     else:
         spark.sql(f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_source}")
@@ -718,19 +740,32 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.churn_monitor_sample (
  scoring_run_id STRING, model_run_id STRING, scoring_publication_id STRING) USING DELTA""")
 # Only the first published prediction per customer, version and cutoff is
 # eligible for delayed evaluation. Legacy rows have no recoverable run identity.
+# A rescore may have different eligible keys. Count retained rows first and
+# rank at most 1,000 unseen candidates to fill the remaining cohort capacity.
 sample_lineage = ("scoring_run_id", "model_run_id", "scoring_publication_id")
 sample_columns = spark.table(f"{ML}.churn_monitor_sample").columns
 additions = [f"{name} STRING" for name in sample_lineage if name not in sample_columns]
 if additions:
     spark.sql(f"ALTER TABLE {ML}.churn_monitor_sample ADD COLUMNS ({','.join(additions)})")
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
- SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted,
-        scoring_run_id,model_run_id,scoring_publication_id
- FROM {score_source} ORDER BY xxhash64(customer_id),customer_id LIMIT 1000) s
+ WITH sampled AS (
+  SELECT customer_id FROM {ML}.churn_monitor_sample
+  WHERE feature_cutoff=:cutoff AND model_version=:version
+ ), pending AS (
+  SELECT feature_cutoff,model_version,customer_id,churn_predicted AS predicted,
+         scoring_run_id,model_run_id,scoring_publication_id
+  FROM {score_source} candidate
+  WHERE NOT EXISTS (SELECT 1 FROM sampled WHERE sampled.customer_id=candidate.customer_id)
+  ORDER BY xxhash64(customer_id),customer_id LIMIT 1000
+ )
+ SELECT * FROM (
+  SELECT pending.*,row_number() OVER (PARTITION BY feature_cutoff,model_version ORDER BY xxhash64(customer_id),customer_id) AS slot FROM pending
+ ) ranked WHERE slot <= 1000 - (SELECT count(*) FROM sampled)) s
  ON t.feature_cutoff=s.feature_cutoff AND t.model_version=s.model_version AND t.customer_id=s.customer_id
  WHEN NOT MATCHED THEN INSERT (feature_cutoff,model_version,customer_id,predicted,actual,observed_through,
    scoring_run_id,model_run_id,scoring_publication_id) VALUES(s.feature_cutoff,s.model_version,s.customer_id,s.predicted,NULL,NULL,
-   s.scoring_run_id,s.model_run_id,s.scoring_publication_id)""")
+   s.scoring_run_id,s.model_run_id,s.scoring_publication_id)""",
+ args={"cutoff":as_of, "version":release["churn_model"]["version"]})
 spark.sql(f"""MERGE INTO {ML}.churn_monitor_sample t USING (
  WITH cutoffs AS (SELECT DISTINCT feature_cutoff FROM {ML}.churn_monitor_sample
  WHERE date_add(feature_cutoff,30)<=current_date()), complete AS (
