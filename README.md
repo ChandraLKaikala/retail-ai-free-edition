@@ -1,10 +1,10 @@
 # Retail AI on Databricks Free Edition
 
-This synthetic retail lakehouse demonstrates incremental ingestion and curation,
-data quality, MLflow training and scoring, and Structured Streaming.
-
-The separate [public grocery prices track](public_data/README.md) adds recent,
+The [public grocery prices track](public_data/README.md) adds recent,
 community-reported price observations from Open Food Facts Open Prices.
+
+The synthetic retail lakehouse demonstrates incremental ingestion and curation,
+data quality, MLflow training and scoring, and Structured Streaming.
 
 The existing **Retail AI end-to-end job** runs at 10:00 p.m. America/Chicago.
 Its eight tasks run setup, Bronze ingestion, Silver and Gold curation, data

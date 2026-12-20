@@ -27,6 +27,8 @@ variables:
 # This dashboard has an existing standalone Workspace instance.
 sync:
   exclude:
+    # Public sources run in GitHub Actions. The Git folder owns the dashboard draft.
+    - public_data/**
     - dashboards/retail_gold_explorer.lvdash.json
 
 targets:

@@ -1,0 +1,83 @@
+"""Publication tests use generated rows and a simulated SQL transport, with no secrets."""
+import json
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from public_data import refresh as runner
+
+SHA = "c" * 40
+ROWS = [{"code": "a"}, {"code": "b"}]
+OK = [["2", "2", "2", "true"]]
+
+
+class PublicWindowTests(unittest.TestCase):
+    def test_no_unreviewed_network_target(self):
+        with patch.object(runner, "request_json") as send:
+            for url in ("http://" + runner.source.HOST, "https://user@" + runner.source.HOST,
+                        "https://" + runner.source.HOST + ".invalid"):
+                with self.assertRaises(ValueError):
+                    runner.fetch(url)
+            with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid"}):
+                with self.assertRaises(ValueError):
+                    runner.statement("SELECT 1")
+            send.assert_not_called()
+
+    def test_reordering_does_not_issue_another_snapshot(self):
+        self.assertEqual(runner.pack(ROWS), runner.pack(ROWS[::-1]))
+        self.assertNotEqual(runner.pack(ROWS), runner.pack(ROWS[:1]))
+        for rows in [[], [None], [{}], ROWS * 2, [{"n": float("nan")}], ROWS * runner.MAX_ROWS]:
+            with self.assertRaises(ValueError):
+                runner.pack(rows)
+
+    def test_incomplete_or_stale_candidate_is_never_installed(self):
+        now = datetime.now(timezone.utc)
+        with patch.object(runner, "install") as install, patch.object(runner, "statement") as sql:
+            for offset in (-31, 4):
+                with self.assertRaises(ValueError):
+                    runner.publish(ROWS, (now + timedelta(minutes=offset)).isoformat(), SHA)
+            sql.assert_not_called()
+            for invalid in ([], [["2", "1", "1", "true"]], [["2", "2", "0", "true"]],
+                            [["2", "2", "2", "false"]], OK * 2):
+                sql.return_value = invalid
+                with self.assertRaises(ValueError):
+                    runner.publish(ROWS, now.isoformat(), SHA)
+            install.assert_not_called()
+
+    def test_foreign_objects_stop_bootstrap(self):
+        for existing in (([], [["another project"]]), ([], [[runner.MARKER]], [["gold", None]])):
+            with patch.object(runner, "statement", side_effect=existing) as sql:
+                with self.assertRaises(ValueError):
+                    runner.install()
+                self.assertEqual(sql.call_count, len(existing))
+
+    def test_sql_bindings_and_post_commit_reconciliation(self):
+        now = datetime.now(timezone.utc).isoformat()
+        rows = [{"value": "'; SELECT 9 --"}]
+        expected = [["1", "1", "1", "true"]]
+        snapshot = runner.digest(runner.pack(rows))
+        for observed in (snapshot, "incorrect"):
+            proof = [[snapshot, observed, SHA, now]]
+            with patch.object(runner, "install"), patch.object(runner, "statement",
+                    side_effect=[expected, [], expected, proof]) as sql:
+                if observed == snapshot:
+                    runner.publish(rows, now, SHA)
+                else:
+                    with self.assertRaises(ValueError):
+                        runner.publish(rows, now, SHA)
+                insert, parameters = sql.call_args_list[1].args
+                self.assertNotIn("SELECT 9", insert)
+                self.assertEqual(parameters["id"], snapshot)
+                self.assertEqual(json.loads(json.loads(parameters["payload"])[0]), rows[0])
+
+    def test_dashboard_sources_are_local_public_views(self):
+        paths = list(Path(runner.__file__).parent.glob("*.lvdash.json"))
+        self.assertEqual(len(paths), 1)
+        datasets = json.loads(paths[0].read_text())["datasets"]
+        self.assertGreater(len(datasets), 1)
+        for ds in datasets:
+            query = "".join(ds["queryLines"]).replace("`", "")
+            self.assertIn(runner.SCHEMA + ".gold", query)
+            self.assertTrue(query.startswith("SELECT "))

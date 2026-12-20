@@ -1,6 +1,9 @@
 """Keep untrusted CI separate from credentials for the adopted bundle."""
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import os
+import subprocess
 import re
 import unittest
 
@@ -95,17 +98,157 @@ def check_workflow(workflow):
         raise ValueError("Exactly one protected deployment step must receive credentials")
 
 
+PUBLIC_WORKFLOW = "public-source-ingestion.yml"
+PUBLIC_REPOSITORY = "ChandraLKaikala/retail-ai-free-edition"
+PUBLIC_CRON = "17 9 * * *"
+VALIDATION_WORKFLOW = "static-checks.yml"
+VALIDATION_JOB = "validate"
+
+
+def check_public_source_workflow(workflow):
+    if set(workflow) != {"name", "on", "permissions", "jobs"}:
+        raise ValueError("Public refresh workflow must declare only its triggers, permissions and job")
+    if workflow["on"] != {"schedule": [{"cron": PUBLIC_CRON}], "workflow_dispatch": ""}:
+        raise ValueError("Public refresh must only run on its approved schedule or manual dispatch")
+    if workflow["permissions"] != {"actions": "read", "contents": "read"}:
+        raise ValueError("Public refresh must request read-only permissions")
+
+    if set(workflow["jobs"]) != {"refresh"}:
+        raise ValueError("Public refresh must have exactly one protected refresh job")
+    job = workflow["jobs"]["refresh"]
+    condition = f"""
+        github.repository == '{PUBLIC_REPOSITORY}' &&
+        github.ref == 'refs/heads/main' &&
+        (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        vars.DATABRICKS_DEPLOY_LOCKED != 'true'
+    """
+    if job.get("if", "").split() != condition.split():
+        raise ValueError("Public refresh must enforce the approved repository, main, event and lock")
+    settings = {
+        "environment": "databricks-free",
+        "concurrency": {"group": "databricks-public-source-ingestion", "cancel-in-progress": "false"},
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": "15",
+    }
+    if {key: value for key, value in job.items() if key not in {"if", "steps"}} != settings:
+        raise ValueError("Public refresh must use the protected environment and a serialized, bounded runner")
+
+    steps = job.get("steps", [])
+    if len(steps) != 4:
+        raise ValueError("Public refresh requires checkout, fetch, validation and publication in order")
+    checkout, fetch, validation, publish = ({key: value for key, value in step.items() if key != "name"}
+                                            for step in steps)
+    if checkout != {
+        "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+        "with": {"persist-credentials": "false", "ref": "${{ github.sha }}"},
+    }:
+        raise ValueError("Public refresh must check out the triggering commit without persisting credentials")
+    if fetch != {"run": "python3 -B public_data/refresh.py fetch"}:
+        raise ValueError("Public fetch must use the first-party script without credentials")
+    if (set(validation) != {"shell", "env", "run"}
+            or validation["shell"] != "bash"
+            or validation["env"] != {"GH_TOKEN": "${{ github.token }}"}
+            or references_secrets(validation)):
+        raise ValueError("Public refresh validation must only have access to the read-only GitHub token")
+    if publish != {
+        "run": "python3 -B public_data/refresh.py publish",
+        "env": {
+            "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
+            "DATABRICKS_TOKEN": "${{ secrets.DATABRICKS_TOKEN }}",
+        },
+    }:
+        raise ValueError("Public publication must scope the two environment secrets to the first-party publisher")
+
+
 class WorkflowAccessTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workflows = Path(__file__).resolve().parent / "workflows"
         paths = sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
-        if len(paths) != 1:
+        if {path.name for path in paths} != {VALIDATION_WORKFLOW, PUBLIC_WORKFLOW}:
             raise ValueError("Review newly added workflows before allowing them in CI")
-        cls.workflow = yaml.load(paths[0].read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        cls.workflow = yaml.load((workflows / VALIDATION_WORKFLOW).read_text(encoding="utf-8"),
+                                 Loader=yaml.BaseLoader)
+
+        cls.public_workflow = yaml.load((workflows / PUBLIC_WORKFLOW).read_text(encoding="utf-8"),
+                                        Loader=yaml.BaseLoader)
 
     def test_tracked_workflow(self):
         check_workflow(self.workflow)
+
+    def test_public_source_workflow(self):
+        check_public_source_workflow(self.public_workflow)
+
+    def test_rejects_unsafe_public_refresh_changes(self):
+        for path, value, message in (
+            (("on", "push"), {"branches": ["main"]}, "schedule or manual dispatch"),
+            (("permissions", "contents"), "write", "read-only"),
+            (("jobs", "refresh", "if"), "github.ref == 'refs/heads/main'", "event and lock"),
+            (("jobs", "refresh", "environment"), "other", "protected environment"),
+            (("jobs", "refresh", "steps", 0, "with", "ref"), "other", "triggering commit"),
+            (("jobs", "refresh", "steps", 1, "env"), {"TOKEN": "${{ secrets.DATABRICKS_TOKEN }}"},
+             "without credentials"),
+            (("jobs", "refresh", "steps", 3, "if"), "always()", "first-party publisher"),
+        ):
+            with self.subTest(path=path):
+                workflow = deepcopy(self.public_workflow)
+                target = workflow
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    check_public_source_workflow(workflow)
+
+    def test_public_refresh_requires_successful_validation_on_current_main(self):
+        gate = self.public_workflow["jobs"]["refresh"]["steps"][2]["run"]
+        sha = "a" * 40
+        other_sha = "b" * 40
+        with TemporaryDirectory() as directory:
+            sandbox = Path(directory)
+            git = sandbox / "git"
+            git.write_text('#!/bin/bash\n[[ "$*" == "rev-parse HEAD" ]] || exit 99\n'
+                           'printf "%s\\n" "$CHECKOUT_SHA"\n')
+            git.chmod(0o700)
+            gh = sandbox / "gh"
+            gh.write_text("""#!/bin/bash
+set -euo pipefail
+workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$VALIDATION_WORKFLOW/runs"
+job_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/4/jobs"
+head="repos/$GITHUB_REPOSITORY/git/ref/heads/main"
+if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_sha=$GITHUB_SHA -F per_page=1 --jq "* ]]; then
+    [[ "$MOCK_RUN_SHA" == absent ]] || printf '123\\t4\\t%s\\n' "$MOCK_RUN_SHA"
+elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$VALIDATION_JOB\\""* ]]; then
+    printf '%s\\n' "$MOCK_CONCLUSION"
+elif [[ "$*" == "api $head --jq .object.sha" ]]; then
+    printf '%s\\n' "$MOCK_MAIN_SHA"
+else
+    exit 99
+fi
+""")
+            gh.chmod(0o700)
+            for checkout_sha, run_sha, conclusion, main_sha, expected in (
+                (sha, sha, "success", sha, ""),
+                (other_sha, sha, "success", sha, "checkout does not match"),
+                (sha, "absent", "success", sha, "No push validation run"),
+                (sha, other_sha, "success", sha, "No push validation run"),
+                (sha, sha, "", sha, "latest attempt"),
+                (sha, sha, "failure", sha, "latest attempt"),
+                (sha, sha, "success\nsuccess", sha, "latest attempt"),
+                (sha, sha, "success", other_sha, "Main advanced"),
+            ):
+                with self.subTest(checkout=checkout_sha, run=run_sha, conclusion=conclusion, main=main_sha):
+                    outcome = subprocess.run(
+                        ["bash", "-eo", "pipefail", "-c", gate],
+                        env={**os.environ, "PATH": f"{sandbox}:{os.environ['PATH']}",
+                             "GITHUB_REPOSITORY": PUBLIC_REPOSITORY, "GITHUB_SHA": sha,
+                             "VALIDATION_WORKFLOW": VALIDATION_WORKFLOW, "VALIDATION_JOB": VALIDATION_JOB,
+                             "CHECKOUT_SHA": checkout_sha, "MOCK_RUN_SHA": run_sha,
+                             "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha},
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(outcome.returncode, int(bool(expected)), outcome.stderr)
+                    if expected:
+                        self.assertIn(expected, outcome.stdout)
 
     def test_rejects_untrusted_trigger(self):
         workflow = deepcopy(self.workflow)

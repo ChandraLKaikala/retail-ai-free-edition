@@ -11,3 +11,17 @@ The feed stores only the source observation identifier, observation date, countr
 The December 20, 2026 UTC adapter check returned 99 real observations dated November 28 through December 19 across seven currencies. This check verified the public fetch and normalization locally. GitHub validation and Databricks publication are tracked separately.
 
 The synthetic end-to-end lakehouse remains the entry point for sales, inventory, streaming, and ML examples. [Retail AI project guide](../RetailAI_EndToEnd_Lakehouse/README.md)
+
+## Refresh and recovery
+
+The [public refresh](../.github/workflows/public-source-ingestion.yml) runs daily at 09:17 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
+
+A successful refresh adds one content-identified window to the managed Delta table `workspace.retail_public.snapshots` if the content differs from the current window. The three views in that schema expose only the latest accepted window. Bronze expands the records, Silver applies types and Gold supplies the [dashboard draft](market_prices.lvdash.json). Open it in the synchronized Databricks Git folder and select the existing serverless warehouse. The draft stays private to existing authorized viewers.
+
+The refresh checks all three projections before inserting and reads back the payload digest and row counts afterward. An unchanged replay keeps the previous observation time and originating commit. On a failed readback, inspect the warehouse statement and latest snapshot before retrying the workflow. The job serializes publishers. Do not run concurrent independent writers. The deployment lock also prevents new scheduled refreshes. To recover an older definition or window, review the retained snapshot and restore the selected contract through a tested PR. No automatic purge or migration of existing objects runs here.
+
+```sql
+SELECT observed_at, source_name, snapshot_id, source_revision
+FROM workspace.retail_public.snapshots
+ORDER BY observed_at DESC LIMIT 5
+```

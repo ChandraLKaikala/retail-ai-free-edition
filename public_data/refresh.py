@@ -1,0 +1,214 @@
+"""Stage one public observation window, then publish via the existing SQL warehouse."""
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+if __package__:
+    from . import source
+else:
+    import source
+
+SCHEMA = "workspace.retail_public"
+WORKSPACE = "https://dbc-11dcf304-ed66.cloud.databricks.com"
+WAREHOUSE = "0b79d2324706010c"
+MAX_ROWS = 100
+MAX_SIZE = 900_000
+MARKER = "Public source window v1 " + source.HOST
+BRONZE = """
+SELECT explode(from_json(payload, 'array<string>')) AS record_json,
+       observed_at, snapshot_id, source_name, source_url, source_revision
+FROM (SELECT * FROM {table} ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)
+"""
+# Compare the proposed window and both typed projections before making it visible.
+QUALITY = """SELECT (SELECT count(*) FROM {p}bronze), (SELECT count(*) FROM {p}silver), count(*),
+       (count(*) = count(DISTINCT observation_id) AND count(*) = (SELECT count(*) FROM {p}silver)
+        AND min(price) > 0 AND count(observation_date) = count(*)) AS valid FROM {p}gold"""
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=True, allow_nan=False, sort_keys=True, separators=(",", ":"))
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def request_json(request, limit):
+    with build_opener(NoRedirect()).open(request, timeout=40) as response:
+        data = response.read(limit + 1)
+        if response.status != 200 or len(data) > limit:
+            raise ValueError("Unexpected response status or size")
+        return json.loads(data)
+
+
+def fetch(url):
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment:
+        raise ValueError("Unexpected public endpoint")
+    return request_json(Request(url, headers={
+        "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/retail-ai-free-edition)",
+        "Accept": "application/json",
+    }), 8_000_000)
+
+
+def pack(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+        raise ValueError("Missing or oversized observation window")
+    if any(not isinstance(row, dict) or not row for row in rows):
+        raise ValueError("Missing record")
+    records = sorted(map(encode, rows))
+    payload = encode(records)
+    if len(set(records)) != len(records) or len(payload) > MAX_SIZE:
+        raise ValueError("Duplicate record or excessive payload")
+    return payload
+
+
+def statement(sql, params=None):
+    if os.environ.get("DATABRICKS_HOST", "").rstrip("/") != WORKSPACE or not os.getenv("DATABRICKS_TOKEN"):
+        raise ValueError("Expected the bound workspace and its protected credentials")
+
+    def api(path, body=None):
+        return request_json(Request(WORKSPACE + "/api/2.0/sql/statements" + path,
+            data=encode(body).encode() if body else None,
+            headers={"Authorization": "Bearer " + os.environ["DATABRICKS_TOKEN"],
+                     "Content-Type": "application/json"}), 2_000_000)
+
+    result = api("", {"warehouse_id": WAREHOUSE, "statement": sql,
+                      "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
+                      "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": 20})
+    sid = result["statement_id"]
+    if not re.fullmatch("[0-9a-f-]{36}", sid):
+        raise ValueError("Unexpected statement ID")
+    for _ in range(40):
+        if result["status"]["state"] not in {"PENDING", "RUNNING"}:
+            break
+        time.sleep(3)
+        result = api("/" + sid)
+    state = result["status"]["state"]
+    print("Warehouse statement", sid, state, flush=True)
+    if state != "SUCCEEDED" or result.get("manifest", {}).get("truncated"):
+        raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
+    return result.get("result", {}).get("data_array", [])
+
+
+def definitions(prefix):
+    return {
+        "bronze": BRONZE.format(table=prefix + "snapshots"),
+        "silver": source.SILVER_SQL.format(bronze=prefix + "bronze"),
+        "gold": source.GOLD_SQL.format(silver=prefix + "silver"),
+    }
+
+
+def preflight(params):
+    candidate = """SELECT :payload AS payload, :id AS snapshot_id,
+        CAST(:observed AS TIMESTAMP) AS observed_at, :name AS source_name,
+        :url AS source_url, :revision AS source_revision"""
+    views = ", ".join(f"{k} AS ({sql})" for k, sql in definitions("").items())
+    return statement(f"WITH snapshots AS ({candidate}), {views} " + QUALITY.format(p=""), params)
+
+
+def verify(result, count):
+    if (len(result) != 1 or len(result[0]) != 4 or result[0][0:2] != [str(count)] * 2
+            or not 0 < int(result[0][2]) <= count or result[0][3] != "true"):
+        raise ValueError("Bronze, Silver and Gold projection checks failed")
+
+
+def install():
+    # Existing unrelated objects must never be replaced, even on a retry.
+    statement(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA} COMMENT '{MARKER}'")
+    owner = statement("SELECT comment FROM workspace.information_schema.schemata WHERE schema_name = :schema",
+                      {"schema": SCHEMA.split(".")[1]})
+    if owner != [[MARKER]]:
+        raise ValueError("Public schema ownership marker missing")
+    objects = definitions(SCHEMA + ".")
+    expected = {"snapshots": MARKER}
+    expected.update({key: MARKER + " " + digest(query) for key, query in objects.items()})
+    current = statement("SELECT table_name, comment FROM workspace.information_schema.tables WHERE table_schema = :schema",
+                        {"schema": SCHEMA.split(".")[1]})
+    if any(name not in expected or expected[name] != tag for name, tag in current):
+        raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
+    if "snapshots" not in dict(current):
+        statement(f"""CREATE TABLE {SCHEMA}.snapshots (
+            snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
+            source_name STRING NOT NULL, source_url STRING NOT NULL, source_revision STRING NOT NULL
+        ) USING DELTA COMMENT '{MARKER}'""")
+    for key, query in objects.items():
+        if key not in dict(current):
+            statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
+
+
+def parameters(rows, observed, revision):
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("Missing source commit")
+    payload = pack(rows)
+    return dict(id=digest(payload), observed=observed, payload=payload, revision=revision,
+                name=source.SOURCE_NAME, url=source.SOURCE_URL)
+
+
+def publish(rows, observed, revision):
+    instant = datetime.fromisoformat(observed)
+    now = datetime.now(timezone.utc)
+    if instant.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= instant <= now:
+        raise ValueError("Stale or invalid fetch timestamp")
+    params = parameters(rows, observed, revision)
+    before = preflight(params)
+    verify(before, len(rows))
+    install()
+    # One serialized writer. A retry with the same content does not create another window.
+    statement(f"""INSERT INTO {SCHEMA}.snapshots
+        SELECT :id, CAST(:observed AS TIMESTAMP), :payload, :name, :url, :revision
+        WHERE NOT EXISTS (
+          SELECT 1 FROM (SELECT snapshot_id, observed_at FROM {SCHEMA}.snapshots
+                         ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)
+          WHERE snapshot_id = :id OR observed_at >= CAST(:observed AS TIMESTAMP)
+        )""", params)
+    after = statement(QUALITY.format(p=SCHEMA + "."))
+    verify(after, len(rows))
+    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
+        FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
+    if after != before or len(receipt) != 1 or receipt[0][:2] != [params["id"]] * 2:
+        raise ValueError("Current snapshot readback did not match the validated window")
+    print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
+          "Bronze / Silver / Gold", *after[0][:3])
+
+
+def main(command):
+    if command == "fetch":
+        now = datetime.now(timezone.utc)
+        rows = source.feed(fetch, now.date())
+        payload = pack(rows)
+        print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
+        if os.getenv("RUNNER_TEMP"):
+            path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
+            with path.open("x", encoding="utf-8") as output:
+                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]))
+    elif command == "publish":
+        path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
+        observed, rows, revision = json.loads(path.read_text(encoding="utf-8"))
+        if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
+            raise ValueError("Unexpected source revision or branch")
+        publish(rows, observed, revision)
+    else:
+        raise ValueError("Specify fetch or publish")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except HTTPError as exc:
+        sys.exit(f"HTTP {exc.code} during public refresh")
+    except (OSError, KeyError, ValueError, TypeError, IndexError) as exc:
+        sys.exit(f"Public refresh stopped during {sys.argv[1:2]} ({type(exc).__name__})")
