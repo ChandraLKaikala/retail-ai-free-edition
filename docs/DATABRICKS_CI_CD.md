@@ -40,7 +40,7 @@ validation. Both Git history and the current checkout must pass the scan.
 
 The publisher uses one two-minute polling budget per statement after submission and caps each poll request timeout to the remaining time. If polling stops before SQL reaches a terminal state, it requests cancellation and the workflow fails. Cancellation can race a commit. Before replaying a failed publication, inspect the logged statement ID and the latest snapshot or history receipt.
 
-The snapshot and history stages are attempted independently. A failed source or write stays visible as a failed workflow after both paths are attempted. Publication still requires the exact current main commit and its successful validation.
+The snapshot and history stages are attempted independently. A failed source or write stays visible as a failed workflow after both paths are attempted. Publication still requires the exact current main commit and its successful validation. When that commit’s validation job is still queued or running, the refresh polls for up to six minutes before failing. A failed, missing or ambiguous check blocks publication.
 
 **Refresh public source data** runs daily at 09:17 UTC. To run it on demand, select the
 workflow in GitHub Actions and dispatch it from `main`. It uses the existing
