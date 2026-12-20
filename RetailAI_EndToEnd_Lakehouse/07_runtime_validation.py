@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 07 · End-to-End Runtime Validation — Free Edition E2E v4.0
-# MAGIC Scheduled AvailableNow validation checks invocation uniqueness across workflows and checkpoint generations.
+# MAGIC Scheduled AvailableNow validation requires nonempty Bronze, Silver and Gold outputs. The latest invocation must agree with its unique workflow receipt, summary and checkpoint-specific microbatch totals.
 # MAGIC Run after the core tasks to verify objects, reconciliation, data quality, ML, AvailableNow, and the Unity Catalog volume. With optional validation enabled, require the complete GenAI snapshot within its successful attempt window and all three managed Lakeflow outputs.
 
 # COMMAND ----------
@@ -23,6 +23,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
 from retail_stream_policy import verified_stream_attempt
+from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_agent_contract import (
     EVALUATION_CASES, evaluation_data_identity, evaluation_identity, evaluation_quality_identity,
     fresh, verified_evaluation_rows,
@@ -156,10 +157,23 @@ if validate_optional:
         add("agent_routing_eval", "genai", "FAIL", "ERROR", True, type(exc).__name__)
 else:
     add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
+dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
+workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
+# Standalone inspection can precede stream initialization. A workflow that
+# already completed notebook 06 must have populated both downstream outputs.
+if workflow_id:
+    try:
+        silver = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_silver.fact_orders_realtime")
+        add("realtime_silver_rows", "streaming", "PASS" if silver > 0 else "FAIL", silver, ">0")
+    except Exception as error:
+        add("realtime_silver_rows", "streaming", "FAIL", "ERROR", ">0", type(error).__name__)
+missing_output = "FAIL" if workflow_id else "SKIP"
 try:
-    n=scalar(f"SELECT COUNT(*) FROM {CAT}.retail_gold.live_sales_minute")
-    add("realtime_rows","streaming","PASS" if n>0 else "SKIP",n,">0","Start 06_realtime_streaming" if n==0 else "")
-except Exception: add("realtime_rows","streaming","SKIP",0,">0","Streaming tables not initialized")
+    n = scalar(f"SELECT COUNT(*) FROM {CAT}.retail_gold.live_sales_minute")
+    add("realtime_rows", "streaming", "PASS" if n > 0 else missing_output, n, ">0",
+        "Check 06_realtime_streaming" if n == 0 else "")
+except Exception as error:
+    add("realtime_rows", "streaming", missing_output, "ERROR", ">0", type(error).__name__)
 try:
     vols = [r.asDict() for r in spark.sql(f"SHOW VOLUMES IN {CAT}.retail_monitoring").collect()]
     has_vol = any((r.get("volume_name") or r.get("name")) == "retail_ai_files" for r in vols)
@@ -173,10 +187,10 @@ try:
     add("available_now_successful_microbatches","streaming","PASS" if ok_metrics>0 else "FAIL",ok_metrics,">0")
 except Exception as e:
     add("available_now_streaming","streaming","FAIL","ERROR",">0",type(e).__name__)
-dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
-workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
 if workflow_id:
     try:
+        checkpoint = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
+        generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64).strip()
         attempts = spark.sql(f"""
         -- A summary is keyed only by invocation ID. Check identity across
         -- workflows and generations before bounding the returned attempts.
@@ -199,16 +213,25 @@ if workflow_id:
             WHERE notebook = '06_realtime_streaming'
             GROUP BY run_id
             HAVING COUNT(*) = 1 AND MAX(status) = 'SUCCEEDED'
+        ), batches AS (
+            -- Restrict to the two latest identities, retaining all their rows,
+            -- including failed batches and receipts for other checkpoints.
+            SELECT invocation_id AS metric_invocation, {COMMITTED_ROWS_SQL} AS committed
+            FROM {CAT}.retail_monitoring.streaming_metrics
+            WHERE invocation_id IN (SELECT invocation_id FROM recent)
+            GROUP BY invocation_id
         )
         -- Keep a contradictory latest attempt in the result. Filtering it out
         -- would allow an older successful invocation to certify this workflow.
         SELECT invocation_id, checkpoint_id, rows_written, start_utc, finish_utc, attempt_at,
                CASE WHEN status = 'SUCCEEDED' AND confirmed_rows = rows_written
                          AND copies = 1 AND undated = 0
+                         AND rows_written = CASE WHEN metric_invocation IS NULL THEN 0 ELSE committed END
                     THEN 'SUCCEEDED' ELSE 'UNVERIFIED' END AS status
-        FROM recent LEFT JOIN summaries ON invocation_id = run_id
+        FROM recent LEFT JOIN batches ON invocation_id = metric_invocation
+        LEFT JOIN summaries ON invocation_id = run_id
         ORDER BY attempt_at DESC NULLS LAST
-        """, args={"id": workflow_id}).collect()
+        """, args={"id": workflow_id, "generation": generation}).collect()
         # Keep the UTC offset across collection, even on non-UTC Python drivers.
         attempts = [Row(invocation_id=row.invocation_id, status=row.status, checkpoint_id=row.checkpoint_id,
                         rows_written=row.rows_written,
@@ -216,8 +239,6 @@ if workflow_id:
                         finished_at=datetime.fromisoformat(row.finish_utc) if row.finish_utc else None,
                         attempt_at=datetime.fromisoformat(row.attempt_at) if row.attempt_at else None)
                     for row in attempts]
-        checkpoint = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
-        generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64).strip()
         completed = verified_stream_attempt(attempts, generation)
         add("current_available_now_invocation", "streaming",
             "PASS" if completed else "FAIL", completed, True)

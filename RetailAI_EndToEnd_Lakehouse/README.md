@@ -217,6 +217,8 @@ Runtime validation checks both directions of Bronze/Silver order, Silver/Gold cu
 
 `07_runtime_validation.py` verifies that the major components connect correctly. Validation includes object existence, completed ingestion manifests, referential and financial consistency, data quality, ML coverage, AvailableNow output, and the governed Unity Catalog volume. Core failures fail the task. For manual GenAI and Lakeflow validation, set `validate_optional_paths=true` after running those paths. Results are in `retail_monitoring.validation_results_latest` and `validation_results_history`.
 
+When the job supplies `stream_workflow_run_id`, notebook 07 requires readable, nonempty AvailableNow Bronze events, Silver order facts and Gold minute totals. It checks the latest invocation against its unique successful summary and the same microbatch rules used by notebook 06. A genuine no-op with zero reported writes may have no microbatches. Missing evidence for positive writes, duplicate batches, wrong checkpoints, failed batches and mismatched totals fail validation. Earlier successes cannot certify the current attempt. Standalone inspection without a workflow ID retains the Gold skip for an uninitialized stream.
+
 ## Databricks Free Edition Design
 
 The project intentionally uses patterns suitable for the Free Edition implementation represented by these notebooks:

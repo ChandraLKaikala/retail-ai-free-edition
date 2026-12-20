@@ -166,17 +166,23 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
     summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook,
                    status, rows_written FROM test_stream_receipts"""
     spark.sql(summaries).createOrReplaceTempView("test_stream_summaries")
+    metrics = """SELECT invocation_id, 'retail_orders_available_now' stream_name, checkpoint_id,
+                    status, 0L microbatch_id, rows_written bronze_rows FROM test_stream_receipts"""
+    spark.sql(metrics).createOrReplaceTempView("test_stream_metrics")
+
     class Session:
         def sql(self, query, args):
             return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
                                            "test_stream_receipts").replace(
-                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries"), args=args)
+                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries").replace(
+                "demo.retail_monitoring.streaming_metrics", "test_stream_metrics"), args=args)
 
     source = (NOTEBOOKS / "07_runtime_validation.py").read_text()
     nodes = sorted((node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assign)
                     and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "attempts"),
                    key=lambda node: node.lineno)
-    scope = {"spark": Session(), "workflow_id": "job", "CAT": "demo", "datetime": datetime, "Row": Row}
+    scope = {"spark": Session(), "workflow_id": "job", "CAT": "demo", "datetime": datetime, "Row": Row,
+             "generation": "b" * 32, "COMMITTED_ROWS_SQL": COMMITTED_ROWS_SQL}
     with driver_timezone(driver_zone):
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
         attempts = scope["attempts"]
@@ -210,6 +216,56 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
             exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
             assert len(scope["attempts"]) == 2
             assert not verified_stream_attempt(scope["attempts"], "b" * 32, now=NOW)
+
+
+def test_runtime_current_receipt_requires_commit_evidence(spark):
+    from pyspark.sql import Row
+    from retail_stream_policy import verified_stream_attempt
+
+    # The older invocation always has valid metrics. It must not certify a new
+    # nonempty attempt, even when that attempt and its monitor summary agree.
+    generation = "b" * 32
+    stream = "retail_orders_available_now"
+    current = ("a" * 32, stream, generation, "SUCCEEDED", 7, 3)
+    older = ("c" * 32, stream, generation, "SUCCEEDED", 6, 3)
+    fixture = """(SELECT * FROM VALUES
+        ('42', repeat('c',32), 'SUCCEEDED', repeat('b',32), TIMESTAMP '2026-12-13 00:00:10',
+         TIMESTAMP '2026-12-13 00:01:00', 3),
+        ('42', repeat('a',32), 'SUCCEEDED', repeat('b',32), TIMESTAMP '2026-12-14 00:00:10',
+         TIMESTAMP '2026-12-14 00:01:00', {rows})
+        AS t(workflow_run_id,invocation_id,status,checkpoint_id,started_at,finished_at,rows_written))"""
+    summaries = """(SELECT invocation_id run_id,'06_realtime_streaming' notebook, status, rows_written
+                    FROM test_current_receipts)"""
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.stream_executions", "test_current_receipts")
+                             .replace("demo.retail_monitoring.pipeline_runs", summaries)
+                             .replace("demo.retail_monitoring.streaming_metrics", "test_current_metrics"), args=args)
+
+    tree = ast.parse((NOTEBOOKS / "07_runtime_validation.py").read_text())
+    nodes = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Assign)
+                    and getattr(n.targets[0], "id", None) == "attempts"), key=lambda n: n.lineno)
+    code = compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec")
+
+    def accepted(written, *metrics):
+        spark.sql("SELECT * FROM " + fixture.format(rows=written)).createOrReplaceTempView("test_current_receipts")
+        spark.createDataFrame([older, *metrics], "invocation_id string, stream_name string, checkpoint_id string, "
+                              "status string, microbatch_id long, bronze_rows long"
+                              ).createOrReplaceTempView("test_current_metrics")
+        scope = dict(spark=Session(), CAT="demo", workflow_id="42", datetime=datetime, Row=Row,
+                     generation=generation, COMMITTED_ROWS_SQL=COMMITTED_ROWS_SQL)
+        exec(code, scope)
+        return verified_stream_attempt(scope["attempts"], generation, now=NOW)
+
+    assert accepted(3, current)
+    assert accepted(0)
+    assert not accepted(3)
+    assert not accepted(2, current)
+    assert not accepted(6, current, current)
+    assert not accepted(0, (current[0], stream, generation, "FAILED", 7, 0))
+    assert not accepted(0, (current[0], stream, generation, "SUCCEEDED", 7, None))
+    assert not accepted(3, (current[0], stream, "f" * 32, "SUCCEEDED", 7, 3))
 
 
 EMPTY_METRICS = """(SELECT '' invocation_id, '' stream_name, '' checkpoint_id,
