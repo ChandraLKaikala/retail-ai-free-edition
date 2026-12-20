@@ -1,0 +1,379 @@
+{
+  "datasets": [
+    {
+      "name": "sample_coverage",
+      "displayName": "Price sample coverage and dates",
+      "queryLines": [
+        "SELECT COUNT(observation_id) AS sample_observations,\n",
+        "       COUNT(DISTINCT country_code) AS countries_with_codes,\n",
+        "       COUNT(DISTINCT currency) AS currencies,\n",
+        "       CAST(MIN(observation_date) AS STRING) AS earliest_price_date,\n",
+        "       CAST(MAX(observation_date) AS STRING) AS latest_price_date,\n",
+        "       CAST(MAX(observed_at) AS STRING) AS fetched_at\n",
+        "FROM `workspace`.`retail_public`.`gold`"
+      ]
+    },
+    {
+      "name": "sample_by_country",
+      "displayName": "Price sample count by reported country",
+      "queryLines": [
+        "SELECT COALESCE(country_code, 'Unknown') AS reported_country, COUNT(observation_id) AS sample_observations\n",
+        "FROM `workspace`.`retail_public`.`gold`\n",
+        "GROUP BY COALESCE(country_code, 'Unknown')"
+      ]
+    },
+    {
+      "name": "sample_by_currency",
+      "displayName": "Price sample count by currency",
+      "queryLines": [
+        "SELECT currency, COUNT(observation_id) AS sample_observations\n",
+        "FROM `workspace`.`retail_public`.`gold`\n",
+        "GROUP BY currency"
+      ]
+    },
+    {
+      "name": "price_observations",
+      "displayName": "Individual grocery price observations",
+      "queryLines": [
+        "SELECT CAST(observation_date AS STRING) AS price_date,\n",
+        "       COALESCE(country_code, 'Unknown') AS reported_country,\n",
+        "       item_type, item_label, currency, price_unit, price,\n",
+        "       CASE is_discounted WHEN TRUE THEN 'Yes' WHEN FALSE THEN 'No' ELSE 'Unknown' END AS discount_reported\n",
+        "FROM `workspace`.`retail_public`.`gold`\n",
+        "ORDER BY observation_date DESC, observation_id DESC"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "market_prices",
+      "displayName": "Grocery Price Observations",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Grocery price observations\n",
+                "This sample uses up to 100 of the most recently submitted records from Open Prices, restricted to observations dated within 30 UTC calendar days including the fetch date. Contributors determine which markets and products appear. Price dates are the dates the prices were observed. Blank dates indicate an empty eligible sample.\n\n",
+                "Compare observations within the same product or category, country, currency and price unit. Rows can represent discounted prices. [Open Food Facts Open Prices](https://prices.openfoodfacts.org/) · [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "freshness",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sample_coverage",
+                  "fields": [
+                    {
+                      "name": "sample_observations",
+                      "expression": "`sample_observations`"
+                    },
+                    {
+                      "name": "countries_with_codes",
+                      "expression": "`countries_with_codes`"
+                    },
+                    {
+                      "name": "currencies",
+                      "expression": "`currencies`"
+                    },
+                    {
+                      "name": "earliest_price_date",
+                      "expression": "`earliest_price_date`"
+                    },
+                    {
+                      "name": "latest_price_date",
+                      "expression": "`latest_price_date`"
+                    },
+                    {
+                      "name": "fetched_at",
+                      "expression": "`fetched_at`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "sample_observations",
+                    "displayName": "Observations",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "countries_with_codes",
+                    "displayName": "Reported countries",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "currencies",
+                    "displayName": "Currencies",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "earliest_price_date",
+                    "displayName": "Earliest price date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "latest_price_date",
+                    "displayName": "Latest price date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "fetched_at",
+                    "displayName": "Fetched at",
+                    "type": "string"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Coverage of the current Open Prices sample"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "country_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sample_by_country",
+                  "fields": [
+                    {
+                      "name": "reported_country",
+                      "expression": "`reported_country`"
+                    },
+                    {
+                      "name": "sum(sample_observations)",
+                      "expression": "SUM(`sample_observations`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "reported_country",
+                  "displayName": "Country code",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(sample_observations)",
+                  "displayName": "Observations",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Observations by reported country"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "currency_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sample_by_currency",
+                  "fields": [
+                    {
+                      "name": "currency",
+                      "expression": "`currency`"
+                    },
+                    {
+                      "name": "sum(sample_observations)",
+                      "expression": "SUM(`sample_observations`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "currency",
+                  "displayName": "Currency code",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(sample_observations)",
+                  "displayName": "Observations",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Observations by currency"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "price_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "price_observations",
+                  "fields": [
+                    {
+                      "name": "price_date",
+                      "expression": "`price_date`"
+                    },
+                    {
+                      "name": "reported_country",
+                      "expression": "`reported_country`"
+                    },
+                    {
+                      "name": "item_type",
+                      "expression": "`item_type`"
+                    },
+                    {
+                      "name": "item_label",
+                      "expression": "`item_label`"
+                    },
+                    {
+                      "name": "currency",
+                      "expression": "`currency`"
+                    },
+                    {
+                      "name": "price_unit",
+                      "expression": "`price_unit`"
+                    },
+                    {
+                      "name": "price",
+                      "expression": "`price`"
+                    },
+                    {
+                      "name": "discount_reported",
+                      "expression": "`discount_reported`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "price_date",
+                    "displayName": "Price date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "reported_country",
+                    "displayName": "Country code",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "item_type",
+                    "displayName": "Item type",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "item_label",
+                    "displayName": "Barcode or category tag",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "currency",
+                    "displayName": "Currency",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "price_unit",
+                    "displayName": "Unit",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "price",
+                    "displayName": "Reported price",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "discount_reported",
+                    "displayName": "Discount reported",
+                    "type": "string"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Reported prices with currency and unit"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ]
+}
