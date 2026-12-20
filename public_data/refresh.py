@@ -92,12 +92,31 @@ def statement(sql, params=None):
     sid = result["statement_id"]
     if not re.fullmatch("[0-9a-f-]{36}", sid):
         raise ValueError("Unexpected statement ID")
-    for _ in range(40):
-        if result["status"]["state"] not in {"PENDING", "RUNNING"}:
-            break
-        time.sleep(3)
-        result = api("/" + sid)
-    state = result["status"]["state"]
+    terminal = False
+    try:
+        for _ in range(40):
+            if result["status"]["state"] not in {"PENDING", "RUNNING"}:
+                break
+            time.sleep(3)
+            result = api("/" + sid)
+        state = result["status"]["state"]
+        terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+        if not terminal:
+            raise RuntimeError(
+                f"Warehouse statement {sid} did not finish. Verify its final state before retrying."
+            )
+    finally:
+        if not terminal:
+            # A cancellation request can race a commit. It does not attest rollback.
+            # The cancel endpoint can return an empty body.
+            cancel = Request(WORKSPACE + "/api/2.0/sql/statements/" + sid + "/cancel",
+                headers={"Authorization": "Bearer " + os.environ["DATABRICKS_TOKEN"]},
+                method="POST")
+            try:
+                with build_opener(NoRedirect()).open(cancel, timeout=10):
+                    pass
+            except (OSError, ValueError):
+                print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
     if state != "SUCCEEDED" or result.get("manifest", {}).get("truncated"):
         raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
