@@ -106,6 +106,14 @@ class OpenPricesProjectionTests(unittest.TestCase):
         ])
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
+    def test_future_observation_cannot_replace_verified_history(self):
+        self.connection.execute("UPDATE fixture SET date = DATE '2999-01-01' WHERE id = 1")
+        self.path.write_bytes(b"prior artifact")
+        with patch.object(history, "_download_export", side_effect=self._fixture_download):
+            with self.assertRaisesRegex(ValueError, "future observation dates"):
+                history.build(self.path)
+        self.assertEqual(self.path.read_bytes(), b"prior artifact")
+
     def test_repeated_canonical_id_keeps_previous_artifact_untouched(self):
         self.connection.execute("INSERT INTO fixture SELECT * FROM fixture WHERE id = 1")
         self.path.write_bytes(b"prior artifact")
