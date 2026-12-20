@@ -41,6 +41,15 @@ available_events AS (
 managed_events AS (
   SELECT DISTINCT e.* FROM managed_source e INNER JOIN cohort USING (order_id)
 ),
+-- A NULL order in the window would vanish from the equality joins above.
+-- Neither stream can certify a missing identity, even if both retained it.
+invalid_keys AS (
+  SELECT 1 AS invalid FROM cohort WHERE COALESCE(TRIM(order_id), '') = ''
+  UNION ALL
+  SELECT 1 FROM available_events WHERE COALESCE(TRIM(event_id), '') = '' OR event_time IS NULL
+  UNION ALL
+  SELECT 1 FROM managed_events WHERE COALESCE(TRIM(event_id), '') = '' OR event_time IS NULL
+),
 available_only_events AS (
   SELECT * FROM available_events EXCEPT SELECT * FROM managed_events
 ),
@@ -50,9 +59,19 @@ managed_only_events AS (
 conflicting_events AS (
   SELECT 'available' AS consumer, event_id
     FROM available_events GROUP BY event_id HAVING COUNT(*) > 1
-  UNION ALL
+  UNION
   SELECT 'managed' AS consumer, event_id
     FROM managed_events GROUP BY event_id HAVING COUNT(*) > 1
+  -- Check only the retained identities of selected orders. A conflicting
+  -- owner can be outside both the cohort and the requested time window.
+  UNION
+  SELECT 'available', a.event_id
+    FROM available_events a JOIN available_source e ON e.event_id = a.event_id
+    WHERE e.order_id IS NULL OR e.order_id <> a.order_id
+  UNION
+  SELECT 'managed', m.event_id
+    FROM managed_events m JOIN managed_source e ON e.event_id = m.event_id
+    WHERE e.order_id IS NULL OR e.order_id <> m.order_id
 ),
 available_gold AS (
   SELECT event_minute, channel, order_count, unique_customers,
@@ -72,6 +91,29 @@ available_only_gold AS (
 managed_only_gold AS (
   SELECT * FROM managed_gold EXCEPT SELECT * FROM available_gold
 ),
+-- Once both input sets and Gold sets agree, a single comparison against
+-- the latest order states detects omissions shared by both outputs. Select
+-- winners before windowing, preserving the active v1 cancellation policy.
+ranked_orders AS (
+  SELECT event_time, channel, customer_id,
+         ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY event_time DESC, event_id DESC) AS state_rank
+  FROM available_events
+),
+expected_counts AS (
+  SELECT date_trunc('MINUTE', event_time) AS event_minute, channel,
+         COUNT(*) AS order_count, COUNT(DISTINCT customer_id) AS unique_customers
+  FROM ranked_orders CROSS JOIN bounds
+  WHERE state_rank = 1 AND event_time >= first_minute AND event_time < last_minute
+  GROUP BY date_trunc('MINUTE', event_time), channel
+),
+missing_counts AS (
+  SELECT * FROM expected_counts EXCEPT
+  SELECT event_minute, channel, order_count, unique_customers FROM available_gold
+),
+unexpected_counts AS (
+  SELECT event_minute, channel, order_count, unique_customers FROM available_gold
+  EXCEPT SELECT * FROM expected_counts
+),
 duplicated_gold AS (
   SELECT 'available' AS consumer, event_minute, channel
     FROM available_gold GROUP BY event_minute, channel HAVING COUNT(*) > 1
@@ -89,16 +131,20 @@ counts AS (
          (SELECT COUNT(*) FROM managed_gold) AS managed_gold_rows,
          (SELECT COUNT(*) FROM available_only_gold) AS available_gold_differences,
          (SELECT COUNT(*) FROM managed_only_gold) AS managed_gold_differences,
-         (SELECT COUNT(*) FROM duplicated_gold) AS duplicate_gold_keys
+         (SELECT COUNT(*) FROM duplicated_gold) AS duplicate_gold_keys,
+         (SELECT COUNT(*) FROM invalid_keys) AS invalid_source_keys,
+         (SELECT COUNT(*) FROM missing_counts) AS missing_count_groups,
+         (SELECT COUNT(*) FROM unexpected_counts) AS unexpected_count_groups
 )
 SELECT CASE
   WHEN valid_window = 0 THEN 'INVALID_WINDOW'
   WHEN orders_compared = 0 THEN 'NO_SOURCE_EVIDENCE'
-  WHEN available_event_differences + managed_event_differences + conflicting_event_ids > 0
+  WHEN invalid_source_keys + available_event_differences + managed_event_differences + conflicting_event_ids > 0
     THEN 'INPUT_MISMATCH'
   WHEN available_gold_differences + managed_gold_differences + duplicate_gold_keys > 0
     THEN 'OUTPUT_MISMATCH'
   WHEN available_gold_rows = 0 OR managed_gold_rows = 0 THEN 'NO_OUTPUT_EVIDENCE'
+  WHEN missing_count_groups + unexpected_count_groups > 0 THEN 'OUTPUT_MISMATCH'
   ELSE 'MATCH'
 END AS comparison_status, counts.*
 FROM counts;

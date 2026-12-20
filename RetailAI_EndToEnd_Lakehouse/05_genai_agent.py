@@ -65,6 +65,7 @@ print("Initializing GenAI & Agentic AI System...\n")
 
 # MAGIC %md
 # MAGIC ## Part 1 — Knowledge Base Indexing
+# MAGIC This optional run rebuilds chunks from active Bronze documents. It preserves wording and punctuation while collapsing Unicode whitespace between words.
 
 # COMMAND ----------
 
@@ -72,10 +73,14 @@ print("Initializing GenAI & Agentic AI System...\n")
 def index_documents():
     # Reject ambiguous document identity and empty/oversized content before replacing
     # either public index table. The character limit bounds the 3-digit chunk key.
+    # Explicit Unicode White_Space ranges keep warehouse aggregates and
+    # Spark projections consistent. Inline (?U) varied between these plans.
+    # Validate and tokenize with the same expression.
+    normalized_content = r"trim(regexp_replace(content, r'[\x09-\x0D\x20\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]+', ' '))"
     documents = spark.sql(f"""
     WITH document_checks AS (
         SELECT doc_id, COUNT(*) AS copies, SUM(length(content)) AS characters,
-               COUNT_IF(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
+               COUNT_IF(content IS NULL OR length({normalized_content}) = 0
                         OR length(content) > 499000) AS invalid_content
         FROM {CAT}.retail_bronze.knowledge_documents
         WHERE status='Active'
@@ -108,7 +113,7 @@ def index_documents():
     CREATE OR REPLACE TABLE {CAT}.retail_genai.document_chunks AS
     WITH docs AS (
       SELECT document_id, title, document_type, topic,
-             split(trim(regexp_replace(content, '[[:space:]]+', ' ')), ' ') AS words
+             split({normalized_content}, ' ') AS words
       FROM {CAT}.retail_genai.knowledge_documents
     ),
     numbered AS (
