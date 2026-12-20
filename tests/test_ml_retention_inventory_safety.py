@@ -78,3 +78,66 @@ def test_ready_pending_and_aliased_runs_protect_failed_artifacts(monkeypatch):
     first=[version(),version(run="old",version="2"),aliased,version(run="alias",version="4")]
     second=[version(status="READY"),version(status="PENDING_REGISTRATION",run="pending",version="2")]
     assert policy.review(client_for(first,second),"warehouse","workspace")[1]==[("churn_model","2","old")]
+
+
+def test_only_complete_uniquely_summarized_cohorts_reach_owner_review(monkeypatch):
+    """Run the inventory query over whole cohorts, with an explicit fixture clock."""
+    import sqlite3
+    from datetime import date, timedelta
+
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("date_add", 2, lambda d, n: (date.fromisoformat(d) + timedelta(days=n)).isoformat())
+        db.create_function("date_sub", 2, lambda d, n: (date.fromisoformat(d) - timedelta(days=n)).isoformat())
+        db.execute("CREATE TABLE churn_monitor_sample (feature_cutoff, model_version, customer_id, "
+                   "predicted, actual, observed_through, model_run_id)")
+        db.execute("CREATE TABLE model_monitor_history (feature_cutoff, model_version, matured_sample_size, model_run_id)")
+
+        def inventory(_, warehouse, statement):
+            if "rows_for_review" not in statement:
+                return []
+            query = statement.replace("workspace.retail_ml.", "").replace("current_date()", "'2026-12-20'")
+            return db.execute(query).fetchall()
+
+        monkeypatch.setattr(policy, "read_inventory", inventory)
+        for i, issue in enumerate(("valid", "partial", "duplicate summary", "wrong run", "wrong count",
+                                   "duplicate customer", "early", "nonbinary", "legacy", "undated"), 1):
+            sample = ("2025-01-01", str(i), "a", 0, 1, "2025-01-31", "run")
+            other = list(sample)
+            other[2] = "a" if issue == "duplicate customer" else "b"
+            if issue == "partial":
+                other[4] = None
+            if issue == "early":
+                other[5] = "2025-01-30"
+            if issue == "nonbinary":
+                other[4] = 2
+            if issue == "legacy":
+                other[6] = None
+            if issue == "undated":
+                other[5] = None
+            db.executemany("INSERT INTO churn_monitor_sample VALUES (?,?,?,?,?,?,?)", [sample, other])
+            summary = ("2025-01-01", str(i), 1 if issue == "wrong count" else 2,
+                       "different" if issue == "wrong run" else "run")
+            db.executemany("INSERT INTO model_monitor_history VALUES (?,?,?,?)",
+                           [summary] * (2 if issue == "duplicate summary" else 1))
+        assert policy.review(client_for([]), "warehouse", "workspace")[0] == [("2025-01-01", "1", 2)]
+
+
+def test_sample_only_run_stays_protected(monkeypatch):
+    import sqlite3
+    with sqlite3.connect(":memory:") as db:
+        for table in ("churn_predictions", "model_monitor_history", "scoring_feature_profiles", "churn_monitor_sample"):
+            db.execute(f"CREATE TABLE {table} (model_run_id)")
+        db.execute("CREATE TABLE verified_releases (payload)")
+        db.execute("INSERT INTO churn_monitor_sample VALUES ('historical'), (NULL)")
+
+        def inventory(_, warehouse, statement):
+            if "rows_for_review" in statement:
+                return []
+            query = statement.replace("workspace.retail_ml.", "").replace("get_json_object", "json_extract")
+            return db.execute(query).fetchall()
+
+        monkeypatch.setattr(policy, "read_inventory", inventory)
+        versions = [version(run="historical"), version(run="unreferenced", version="2")]
+        assert policy.review(client_for(versions), "warehouse", "workspace")[1] == [
+            ("churn_model", "2", "unreferenced")
+        ]

@@ -98,18 +98,31 @@ def review(client, warehouse, catalog):
     def query(statement):
         return read_inventory(client.statement_execution, warehouse, statement)
 
-    cohorts = query(f"""SELECT s.feature_cutoff,s.model_version,count(*) AS rows_for_review
-      FROM {ml}.churn_monitor_sample s
-      WHERE s.actual IS NOT NULL AND s.observed_through<date_sub(current_date(),365)
+    # Aggregate full cohorts before filtering. A single expired row or a
+    # positive but stale summary must never certify partial sample history.
+    cohorts = query(f"""WITH eligible AS (
+      SELECT feature_cutoff,model_version,MIN(model_run_id) AS model_run_id,count(*) AS rows_for_review
+      FROM {ml}.churn_monitor_sample
+      WHERE date_add(feature_cutoff,30)<date_sub(current_date(),365)
+      GROUP BY feature_cutoff,model_version
+      HAVING count(*)=count(DISTINCT customer_id) AND count(DISTINCT model_run_id)=1
+        AND count(*)=count(CASE WHEN actual IN (0,1) AND predicted IN (0,1)
+          AND observed_through=date_add(feature_cutoff,30)
+          AND trim(customer_id)<>'' AND trim(model_run_id)<>'' THEN 1 END)
+    )
+    SELECT s.feature_cutoff,s.model_version,s.rows_for_review FROM eligible s
+    WHERE s.rows_for_review>0
       AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history h
         WHERE h.feature_cutoff=s.feature_cutoff AND h.model_version=s.model_version
-        AND h.matured_sample_size>0)
-      GROUP BY s.feature_cutoff,s.model_version ORDER BY s.feature_cutoff,s.model_version LIMIT {MAX_INVENTORY_ROWS + 1}""")
+        GROUP BY h.feature_cutoff,h.model_version
+        HAVING count(*)=1 AND MAX(h.matured_sample_size)=s.rows_for_review AND MAX(h.model_run_id)=s.model_run_id)
+    ORDER BY s.feature_cutoff,s.model_version LIMIT {MAX_INVENTORY_ROWS + 1}""")
     validate_cohorts(cohorts)
     protected = query(f"""SELECT DISTINCT model_run_id FROM (
       SELECT model_run_id FROM {ml}.churn_predictions UNION ALL
       SELECT model_run_id FROM {ml}.model_monitor_history UNION ALL
       SELECT model_run_id FROM {ml}.scoring_feature_profiles UNION ALL
+      SELECT model_run_id FROM {ml}.churn_monitor_sample WHERE model_run_id IS NOT NULL UNION ALL
       SELECT get_json_object(payload,'$.churn_model.run_id') FROM {ml}.verified_releases UNION ALL
       SELECT get_json_object(payload,'$.segmentation_model.run_id') FROM {ml}.verified_releases)
       LIMIT {MAX_INVENTORY_ROWS + 1}""")
