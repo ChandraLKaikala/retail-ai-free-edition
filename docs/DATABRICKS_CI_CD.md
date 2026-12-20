@@ -38,6 +38,8 @@ validation. Both Git history and the current checkout must pass the scan.
 
 ## Public source refresh
 
+The snapshot and history stages are attempted independently. A failed source or write stays visible as a failed workflow after both paths are attempted. Publication still requires the exact current main commit and its successful validation.
+
 **Refresh public source data** runs daily at 09:17 UTC. To run it on demand, select the
 workflow in GitHub Actions and dispatch it from `main`. It uses the existing
 `databricks-free` environment and honors the repository variable

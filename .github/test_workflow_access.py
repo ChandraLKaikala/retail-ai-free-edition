@@ -148,10 +148,10 @@ def check_public_source_workflow(workflow):
         '"$RUNNER_TEMP/public-history-venv/bin/python" -m pip --isolated --disable-pip-version-check install \\',
         '  --require-hashes --only-binary=:all: --no-deps --timeout=15 --retries=2 \\',
         '  --index-url=https://pypi.org/simple -r public_data/history-requirements.txt',
-        'python3 -B public_data/refresh.py fetch',
-        '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py fetch',
+        '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py fetch',
     ]
-    if fetch != {"shell": "bash", "run": "\n".join(fetch_commands) + "\n"}:
+    if fetch != {"shell": "bash", "id": "fetch_public", "continue-on-error": "true",
+                 "run": "\n".join(fetch_commands) + "\n"}:
         raise ValueError("Public fetch must install the pinned wheel and stage both datasets without credentials")
     if (set(validation) != {"shell", "env", "run"}
             or validation["shell"] != "bash"
@@ -161,8 +161,8 @@ def check_public_source_workflow(workflow):
     if publish != {
         "shell": "bash",
         "run": (
-            "python3 -B public_data/refresh.py publish\n"
-            '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py publish\n'
+            '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py '
+            'publish "${{ steps.fetch_public.outcome }}"\n'
         ),
         "env": {
             "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
