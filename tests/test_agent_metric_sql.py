@@ -60,6 +60,18 @@ def knowledge_index(spark):
         spark.catalog.dropTempView(fixture)
 
 
+def test_index_unicode_whitespace_in_aggregate_and_projection(spark, knowledge_index):
+    index, _ = knowledge_index
+    # Unicode White_Space property, including NEL, NBSP and line separators.
+    separators = ("\t\n\v\f\r \x85\xa0\u1680" + "".join(map(chr, range(0x2000, 0x200b)))
+                  + "\u2028\u2029\u202f\u205f\u3000")
+    with pytest.raises(ValueError, match="invalid identity or content"):
+        index(separators)
+    assert index("alpha" + separators + "beta\u200bgamma") == 1
+    chunk = spark.table("fixture_chunks").first()
+    assert (chunk.chunk_text, chunk.word_count) == ("alpha beta\u200bgamma", 2)
+
+
 def test_index_preserves_search_terms_and_chunk_boundaries(spark, knowledge_index):
     index, retrieval = knowledge_index
     text = "Customer service policy."
