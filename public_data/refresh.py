@@ -19,6 +19,9 @@ else:
 SCHEMA = "workspace.retail_public"
 WORKSPACE = "https://dbc-11dcf304-ed66.cloud.databricks.com"
 WAREHOUSE = "0b79d2324706010c"
+SQL_POLL_BUDGET_SECONDS = 120
+SQL_REQUEST_TIMEOUT_SECONDS = 40
+SQL_POLL_INTERVAL_SECONDS = 3
 MAX_ROWS = 100
 MAX_SIZE = 900_000
 MARKER = "Public source window v1 " + source.HOST
@@ -46,8 +49,8 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def request_json(request, limit):
-    with build_opener(NoRedirect()).open(request, timeout=40) as response:
+def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
+    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
@@ -80,11 +83,11 @@ def statement(sql, params=None):
     if os.environ.get("DATABRICKS_HOST", "").rstrip("/") != WORKSPACE or not os.getenv("DATABRICKS_TOKEN"):
         raise ValueError("Expected the bound workspace and its protected credentials")
 
-    def api(path, body=None):
+    def api(path, body=None, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
         return request_json(Request(WORKSPACE + "/api/2.0/sql/statements" + path,
             data=encode(body).encode() if body else None,
             headers={"Authorization": "Bearer " + os.environ["DATABRICKS_TOKEN"],
-                     "Content-Type": "application/json"}), 2_000_000)
+                     "Content-Type": "application/json"}), 2_000_000, timeout=timeout)
 
     result = api("", {"warehouse_id": WAREHOUSE, "statement": sql,
                       "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
@@ -94,11 +97,16 @@ def statement(sql, params=None):
         raise ValueError("Unexpected statement ID")
     terminal = False
     try:
-        for _ in range(40):
-            if result["status"]["state"] not in {"PENDING", "RUNNING"}:
+        deadline = time.monotonic() + SQL_POLL_BUDGET_SECONDS
+        while result["status"]["state"] in {"PENDING", "RUNNING"}:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 break
-            time.sleep(3)
-            result = api("/" + sid)
+            time.sleep(min(remaining, SQL_POLL_INTERVAL_SECONDS))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            result = api("/" + sid, timeout=min(remaining, SQL_REQUEST_TIMEOUT_SECONDS))
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
         if not terminal:
