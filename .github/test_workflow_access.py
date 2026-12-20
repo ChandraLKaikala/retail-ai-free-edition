@@ -221,6 +221,9 @@ class WorkflowAccessTests(unittest.TestCase):
             git.write_text('#!/bin/bash\n[[ "$*" == "rev-parse HEAD" ]] || exit 99\n'
                            'printf "%s\\n" "$CHECKOUT_SHA"\n')
             git.chmod(0o700)
+            sleep = sandbox / "sleep"
+            sleep.write_text('#!/bin/bash\n[[ "$*" == 15 ]] || exit 99\ntouch "$POLL_MARKER"\n')
+            sleep.chmod(0o700)
             gh = sandbox / "gh"
             gh.write_text("""#!/bin/bash
 set -euo pipefail
@@ -230,7 +233,13 @@ head="repos/$GITHUB_REPOSITORY/git/ref/heads/main"
 if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_sha=$GITHUB_SHA -F per_page=1 --jq "* ]]; then
     [[ "$MOCK_RUN_SHA" == absent ]] || printf '123\\t4\\t%s\\n' "$MOCK_RUN_SHA"
 elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$VALIDATION_JOB\\""* ]]; then
-    printf '%s\\n' "$MOCK_CONCLUSION"
+    if [[ "$MOCK_CONCLUSION" == "eventual" && -e "$POLL_MARKER" ]]; then
+        printf 'completed\\tsuccess\\n'
+    elif [[ "$MOCK_CONCLUSION" == "eventual" || "$MOCK_CONCLUSION" == "pending" ]]; then
+        printf 'in_progress\\t\\n'
+    else
+        printf '%s\\n' "$MOCK_CONCLUSION"
+    fi
 elif [[ "$*" == "api $head --jq .object.sha" ]]; then
     printf '%s\\n' "$MOCK_MAIN_SHA"
 else
@@ -239,26 +248,33 @@ fi
 """)
             gh.chmod(0o700)
             for checkout_sha, run_sha, conclusion, main_sha, expected in (
-                (sha, sha, "success", sha, ""),
-                (other_sha, sha, "success", sha, "checkout does not match"),
-                (sha, "absent", "success", sha, "No push validation run"),
-                (sha, other_sha, "success", sha, "No push validation run"),
+                (sha, sha, "completed\tsuccess", sha, ""),
+                (sha, sha, "eventual", sha, ""),
+                (sha, sha, "pending", sha, "latest attempt"),
+                (other_sha, sha, "completed\tsuccess", sha, "checkout does not match"),
+                (sha, "absent", "completed\tsuccess", sha, "No push validation run"),
+                (sha, other_sha, "completed\tsuccess", sha, "No push validation run"),
                 (sha, sha, "", sha, "latest attempt"),
-                (sha, sha, "failure", sha, "latest attempt"),
-                (sha, sha, "success\nsuccess", sha, "latest attempt"),
-                (sha, sha, "success", other_sha, "Main advanced"),
+                (sha, sha, "completed\tfailure", sha, "latest attempt"),
+                (sha, sha, "completed\tsuccess\ncompleted\tsuccess", sha, "latest attempt"),
+                (sha, sha, "completed\tsuccess", other_sha, "Main advanced"),
             ):
                 with self.subTest(checkout=checkout_sha, run=run_sha, conclusion=conclusion, main=main_sha):
+                    marker = sandbox / "poll_started"
+                    marker.unlink(missing_ok=True)
                     outcome = subprocess.run(
                         ["bash", "-eo", "pipefail", "-c", gate],
                         env={**os.environ, "PATH": f"{sandbox}:{os.environ['PATH']}",
                              "GITHUB_REPOSITORY": PUBLIC_REPOSITORY, "GITHUB_SHA": sha,
                              "VALIDATION_WORKFLOW": VALIDATION_WORKFLOW, "VALIDATION_JOB": VALIDATION_JOB,
                              "CHECKOUT_SHA": checkout_sha, "MOCK_RUN_SHA": run_sha,
-                             "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha},
+                             "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha,
+                             "POLL_MARKER": str(marker)},
                         capture_output=True, text=True, timeout=5,
                     )
                     self.assertEqual(outcome.returncode, int(bool(expected)), outcome.stderr)
+                    if conclusion in {"eventual", "pending"}:
+                        self.assertTrue(marker.exists())
                     if expected:
                         self.assertIn(expected, outcome.stdout)
 
