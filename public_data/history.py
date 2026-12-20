@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -177,11 +178,14 @@ def _project(raw_path, output_path):
 
 def build(path):
     """Write a canonically ordered Parquet and return the upstream revision and coverage diagnostics."""
+    as_of = datetime.now(timezone.utc).date()
     path = Path(path)
     with TemporaryDirectory(prefix="open-prices-", dir=path.parent) as directory:
         raw_path = Path(directory) / "prices.parquet"
         projected_path = Path(directory) / "observations.parquet"
         revision = _download_export(raw_path)
         diagnostics = _project(raw_path, projected_path)
+        if diagnostics["max_date"] and diagnostics["max_date"] > as_of.isoformat():
+            raise ValueError("Open Prices export contains future observation dates")
         projected_path.replace(path)
     return {"source_revision": revision, **diagnostics}
