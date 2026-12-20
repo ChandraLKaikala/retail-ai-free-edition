@@ -23,9 +23,11 @@ def commit_with_writer(current, exists, *, predecessor=LIVE, seen=LIVE, needs_up
     spark.table.return_value.columns = [] if needs_upgrade else COLUMNS
     versions = iter(seen) if isinstance(seen, list) else None
 
+    stages = iter(current) if isinstance(current, list) else None
+
     def observe(_, name):
         if name == STAGE:
-            return current
+            return next(stages) if stages else current
         assert name == ACTIVE
         return next(versions) if versions else seen
 
@@ -93,3 +95,12 @@ def test_staging_must_not_write_through_an_alias_of_the_active_table():
     with pytest.raises(RuntimeError, match="active score"):
         scope["stage_scores"]()
     assert not candidate.write.mock_calls
+
+
+@pytest.mark.parametrize("exists,needs_upgrade", [(True, True), (True, False), (False, False)])
+def test_staging_replacement_during_destination_preflight_cannot_publish(exists, needs_upgrade):
+    # A different physical table can expose the same version number.
+    replacement = {**PIN, "table_id": "dddddddd-2222-3333-4444-555555555555"}
+    with pytest.raises(RuntimeError, match="staging"):
+        commit_with_writer([PIN, replacement], exists, predecessor=LIVE if exists else None,
+                           needs_upgrade=needs_upgrade, seen=[LIVE, {**LIVE, "version": 11}])

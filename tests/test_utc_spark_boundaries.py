@@ -316,15 +316,20 @@ def test_maintenance_requires_matching_ordered_microbatch_retry(spark):
     base = datetime(2020, 1, 1, tzinfo=timezone.utc)
     t1, t2 = base + timedelta(seconds=1), base + timedelta(seconds=2)
     rows = []
-    for batch in range(5):
+    for batch in range(9):
         failed_id, retry_id = f"{2*batch:032x}", f"{2*batch+1:032x}"
-        rows.append((stream, generation, batch, failed_id, "FAILED", base, t1))
+        if batch == 8:
+            batch = -1
+        rows.append((stream, generation, batch, failed_id, "FAILED", base, t1, 0))
         rows.append(("other" if batch == 1 else stream, generation, batch,
                      failed_id if batch == 2 else retry_id, "SUCCEEDED",
                      t2 + timedelta(seconds=1) if batch == 3 else t1,
-                     datetime(2199, 1, 1, tzinfo=timezone.utc) if batch == 4 else t2))
+                     datetime(2199, 1, 1, tzinfo=timezone.utc) if batch == 4 else t2,
+                     {6: None, 7: -1}.get(batch, 0)))
+        if batch == 5:
+            rows.append(rows[-1])
     spark.createDataFrame(rows, "stream_name string, checkpoint_id string, microbatch_id long, "
-                          "invocation_id string, status string, batch_started_at timestamp, batch_finished_at timestamp"
+                          "invocation_id string, status string, batch_started_at timestamp, batch_finished_at timestamp, bronze_rows long"
                           ).createOrReplaceTempView("retry_metrics")
 
     class Session:
@@ -334,4 +339,34 @@ def test_maintenance_requires_matching_ordered_microbatch_retry(spark):
     result = production_assignments("09_maintenance.py", {"unresolved"},
                                     scope={"spark": Session(), "CAT": "demo", "generation": generation},
                                     function="streaming_recovery_eligible")
-    assert result["unresolved"] == 4
+    assert result["unresolved"] == 8
+
+
+def test_stream_finalizer_validates_all_receipts_for_this_invocation(spark):
+    generation, invocation = "b" * 32, "a" * 32
+    stream = "retail_orders_available_now"
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.streaming_metrics", "test_final_metrics"), args=args)
+
+    scope = dict(spark=Session(), CAT="demo", STREAM_NAME=stream, CHECKPOINT_ID=generation, RUN_ID=invocation)
+    read = production_function("06_realtime_streaming.py", "collect_committed_stream_rows", scope)
+
+    def collect(rows):
+        spark.createDataFrame(rows, "stream_name string, checkpoint_id string, microbatch_id long, "
+                              "invocation_id string, status string, bronze_rows long"
+                              ).createOrReplaceTempView("test_final_metrics")
+        return read()
+
+    valid = (stream, generation, 1, invocation, "SUCCEEDED", 3)
+    unrelated = (stream, generation, 1, "c" * 32, "FAILED", 17)
+    assert collect([unrelated]) == 0
+    assert collect([valid, unrelated, (stream, generation, 2, invocation, "SUCCEEDED", 0)]) == 3
+    for extra in [valid, (stream, generation, 2, invocation, "SUCCEEDED", None),
+                  (stream, generation, 2, invocation, "SUCCEEDED", -1),
+                  (stream, generation, 2, invocation, "FAILED", 2),
+                  (stream, "d" * 32, 2, invocation, "SUCCEEDED", 2),
+                  ("other", generation, 2, invocation, "SUCCEEDED", 2)]:
+        with pytest.raises(RuntimeError, match="microbatch"):
+            collect([valid, extra])

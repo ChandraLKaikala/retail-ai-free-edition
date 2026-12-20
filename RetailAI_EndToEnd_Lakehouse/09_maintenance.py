@@ -7,7 +7,7 @@
 # MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
 # MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
 # MAGIC Compaction requires at least eight files averaging at most 32 MiB at preflight and immediately before OPTIMIZE.
-# MAGIC Streaming maintenance defers ambiguous workflow retries and unresolved AvailableNow microbatch failures.
+# MAGIC Streaming maintenance defers ambiguous workflow or microbatch retries. It checks for active writers after landing review.
 
 # COMMAND ----------
 
@@ -87,12 +87,26 @@ def streaming_recovery_eligible():
         generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
         if not re.fullmatch(r"[0-9a-f]{32}", generation):
             raise ValueError("Checkpoint generation is missing or invalid.")
+        landed = {entry.name for entry in dbutils.fs.ls(incoming)}
+        # Lakeflow reads the raw landing files independently. Maintenance keeps
+        # those files and their consumer checkpoints outside directory cleanup.
+        approved = spark.sql(f"""
+        SELECT business_date FROM {CAT}.retail_monitoring.ingestion_manifest
+        WHERE status='CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
+        """).collect()
+        missing = sum(f"orders_{row.business_date}.json" not in landed for row in approved)
+        uncommitted_files = landing_backlog(landed, processed)
         unresolved = spark.sql(f"""
-        SELECT COUNT(*) AS count FROM {CAT}.retail_monitoring.streaming_metrics f
-        WHERE f.checkpoint_id = :generation AND f.status = 'FAILED'
+        WITH receipts AS (
+            SELECT *, count(*) OVER (PARTITION BY invocation_id, microbatch_id) AS copies
+            FROM {CAT}.retail_monitoring.streaming_metrics WHERE checkpoint_id = :generation
+        )
+        SELECT COUNT(*) AS count FROM receipts f
+        WHERE f.status = 'FAILED'
           AND NOT EXISTS (
-            SELECT 1 FROM {CAT}.retail_monitoring.streaming_metrics s
+            SELECT 1 FROM receipts s
             WHERE s.checkpoint_id = f.checkpoint_id AND s.microbatch_id = f.microbatch_id
+              AND f.copies = 1 AND s.copies = 1 AND s.microbatch_id >= 0 AND s.bronze_rows >= 0
               AND f.stream_name = 'retail_orders_available_now' AND s.stream_name = f.stream_name
               AND f.invocation_id RLIKE '^[0-9a-f]{{32}}$' AND s.invocation_id RLIKE '^[0-9a-f]{{32}}$'
               AND s.invocation_id <> f.invocation_id AND s.status = 'SUCCEEDED'
@@ -136,15 +150,6 @@ def streaming_recovery_eligible():
               AND b.finished_at BETWEEN b.started_at AND current_timestamp()
           )
         """, args={"generation": generation}).first()["count"]
-        landed = {entry.name for entry in dbutils.fs.ls(incoming)}
-        # Lakeflow reads the raw landing files independently. Maintenance keeps
-        # those files and their consumer checkpoints outside directory cleanup.
-        approved = spark.sql(f"""
-        SELECT business_date FROM {CAT}.retail_monitoring.ingestion_manifest
-        WHERE status='CURATED' AND batch_id RLIKE '^daily_[0-9]{{8}}$'
-        """).collect()
-        missing = sum(f"orders_{row.business_date}.json" not in landed for row in approved)
-        uncommitted_files = landing_backlog(landed, processed)
         latest_readback = certified_checkpoint_end(dbutils.fs.ls(f"{checkpoint_path}/commits"),
                                                    dbutils.fs.ls(f"{checkpoint_path}/offsets"))
         generation_readback = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()

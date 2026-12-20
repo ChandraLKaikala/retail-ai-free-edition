@@ -1,7 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
-# MAGIC The task checks the active Delta identity and version before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
+# MAGIC The task rechecks the staging and active Delta identities and versions before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
 # MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation and test cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
 
 # COMMAND ----------
@@ -654,9 +654,14 @@ def commit_stage(stage_pin):
             expected = {**active_predecessor, "version": active_predecessor["version"] + 1}
             if table_pin(spark, active_table) != expected:
                 raise RuntimeError("Unexpected active score generation after adding columns")
-        spark.sql(f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}")
+        statement = f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}"
     else:
-        spark.sql(f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_source}")
+        statement = f"CREATE TABLE {active_table} USING DELTA AS SELECT * FROM {stage_source}"
+    # VERSION AS OF alone cannot distinguish a replacement physical table
+    # with the same version number during destination checks or schema changes.
+    if table_pin(spark, stage_table) != stage_pin:
+        raise RuntimeError("Score staging changed during destination preparation")
+    spark.sql(statement)
 
 expected_rows = publish_scores(stage_scores, reconcile_stage, commit_stage)
 active_pin = table_pin(spark, active_table)

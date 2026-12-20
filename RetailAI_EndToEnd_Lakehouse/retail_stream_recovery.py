@@ -1,7 +1,19 @@
-"""Operator-only reconciliation of interrupted, pre-metric interactive starts."""
+"""AvailableNow receipt validation and operator-only interrupted start recovery."""
 
 from datetime import datetime, timezone
 import re
+
+
+# Scope the input to one invocation, including conflicting receipts. Filtering
+# failures or other checkpoints out before the aggregate can turn them into
+# an apparent zero-row success. Only a truly empty invocation may omit batches.
+COMMITTED_ROWS_SQL = """
+CASE WHEN count(*) = count(DISTINCT microbatch_id)
+     AND count_if(stream_name = 'retail_orders_available_now'
+                  AND checkpoint_id = :generation AND status = 'SUCCEEDED'
+                  AND microbatch_id >= 0 AND bronze_rows >= 0) = count(*)
+  THEN COALESCE(SUM(bronze_rows),0) END
+"""
 
 
 def _eligible(schema):
@@ -43,11 +55,7 @@ def _eligible(schema):
                       WHERE run_id = :interrupted AND notebook = '06_realtime_streaming')
       AND NOT EXISTS (SELECT 1 FROM {schema}.streaming_metrics WHERE invocation_id = :interrupted)
       AND b.rows_written = (
-          SELECT CASE WHEN count(*) = count(DISTINCT microbatch_id)
-                         AND count_if(stream_name = 'retail_orders_available_now'
-                                      AND checkpoint_id = :generation AND status = 'SUCCEEDED'
-                                      AND microbatch_id >= 0 AND bronze_rows >= 0) = count(*)
-                      THEN coalesce(sum(bronze_rows), 0) END
+          SELECT {COMMITTED_ROWS_SQL}
           FROM {schema}.streaming_metrics WHERE invocation_id = :replay
       )
     """

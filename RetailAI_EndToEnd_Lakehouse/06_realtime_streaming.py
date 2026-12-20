@@ -16,7 +16,7 @@
 # MAGIC 
 # MAGIC The job uses a stable UTC date for its landing file. Interactive runs may provide a batch ID to replay that file, or omit it to simulate new orders. The separate Lakeflow pipeline can be run on demand.
 # MAGIC
-# MAGIC An AvailableNow completion receipt must match the committed microbatch row count even after a lost acknowledgement. Investigate mismatches with the summary and per-invocation metrics before repair.
+# MAGIC Each invocation must have at most one successful receipt per batch and no conflicting metrics. An AvailableNow completion receipt must match the committed microbatch row count even after a lost acknowledgement. Investigate mismatches with the summary and per-invocation metrics before repair.
 # MAGIC
 # MAGIC **Versioned migration boundary:** this active notebook retains the v1 monetary/status contract and its checkpoint. The shared v2 candidate uses retained Bronze history, exact Decimal USD amounts and explicit non-Cancelled pre-refund measures. Run the separate read-only `retail_stream_reconciliation.prepare_stream_candidate` plan and obtain native preparation/cutover approval as described in `docs/RETAIL_REALTIME_PARITY.md`; this notebook does not switch readers or repair historical sinks automatically.
 
@@ -462,11 +462,15 @@ def run_available_now():
 
 
 def collect_committed_stream_rows():
-    # foreachBatch runs in a separate serverless process. Read persisted, per-invocation metrics.
-    return int(spark.sql(f"""SELECT COALESCE(SUM(bronze_rows),0) AS n
-        FROM {CAT}.retail_monitoring.streaming_metrics
-        WHERE stream_name=:stream AND status='SUCCEEDED' AND checkpoint_id=:checkpoint AND invocation_id=:invocation""",
-        args={"stream": STREAM_NAME, "checkpoint": CHECKPOINT_ID, "invocation": RUN_ID}).first().n)
+    from retail_stream_recovery import COMMITTED_ROWS_SQL
+    # foreachBatch runs in a separate serverless process. Count only an
+    # unambiguous set of persisted metrics, just as for operator recovery.
+    rows = spark.sql(f"""SELECT {COMMITTED_ROWS_SQL} AS n
+        FROM {CAT}.retail_monitoring.streaming_metrics WHERE invocation_id=:invocation""",
+        args={"generation": CHECKPOINT_ID, "invocation": RUN_ID}).first().n
+    if rows is None:
+        raise RuntimeError("Invalid or conflicting AvailableNow microbatch receipts")
+    return rows
 
 
 def write_stream_summary(status, rows):
