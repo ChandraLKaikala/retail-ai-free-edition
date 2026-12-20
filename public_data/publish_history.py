@@ -1,0 +1,197 @@
+"""Publish validated public Parquet batches to an incremental Delta history table."""
+
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener
+
+if __package__:
+    from . import history, refresh
+else:
+    import history
+    import refresh
+
+
+MAX_BYTES = 200 * 1024 * 1024
+MAX_ROWS = 5_000_000
+VOLUME = "history_ingress"
+TABLE = "observations"
+MARKER = "Public history v1"
+IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,62}")
+
+
+def identifier(value):
+    if not IDENTIFIER.fullmatch(value):
+        raise ValueError("Unexpected public history identifier")
+    return value
+
+
+def sql_contract():
+    columns = tuple(map(identifier, history.COLUMNS))
+    primary_key = identifier(history.PRIMARY_KEY)
+    if (primary_key not in columns or len(set(columns)) != len(columns)
+            or {"history_id", "ingested_at", "source_revision"} & set(columns)):
+        raise ValueError("Invalid public history column contract")
+    return columns, primary_key
+
+
+def file_digest(path):
+    if not 0 < path.stat().st_size <= MAX_BYTES:
+        raise ValueError("Public Parquet batch is missing or oversized")
+    with path.open("rb") as data:
+        if data.read(4) != b"PAR1":
+            raise ValueError("Expected a Parquet file")
+        data.seek(-4, 2)
+        if data.read(4) != b"PAR1":
+            raise ValueError("Incomplete Parquet file")
+        data.seek(0)
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def files_request(method, remote, local=None):
+    host = os.getenv("DATABRICKS_HOST", "").rstrip("/")
+    token = os.getenv("DATABRICKS_TOKEN")
+    if host != refresh.WORKSPACE or not token:
+        raise ValueError("Expected the authorized workspace credentials")
+    target = host + "/api/2.0/fs/files" + remote
+    headers = {"Authorization": "Bearer " + token}
+    if local is not None:
+        headers.update({"Content-Type": "application/octet-stream",
+                        "Content-Length": str(local.stat().st_size)})
+    opener = build_opener(refresh.NoRedirect())
+    if local is None:
+        with opener.open(Request(target, method=method, headers=headers), timeout=45):
+            return
+    with local.open("rb") as payload:
+        with opener.open(Request(target, method=method, headers=headers, data=payload), timeout=90):
+            return
+
+
+def comparable_columns(columns, primary_key):
+    metadata = set(getattr(history, "METADATA_COLUMNS", ()))
+    comparable = tuple(name for name in columns if name != primary_key and name not in metadata)
+    if not comparable or primary_key in metadata or not metadata <= set(columns):
+        raise ValueError("Invalid history metadata contract")
+    return comparable
+
+
+def differences(columns):
+    return " OR ".join(f"NOT (dst.{name} <=> src.{name})" for name in columns)
+
+
+def merge_sql(table, staging, columns, primary_key):
+    fields = (*columns, "history_id", "ingested_at", "source_revision")
+    comparable = comparable_columns(columns, primary_key)
+    changed = differences(comparable)
+    updates = ", ".join(f"dst.{name} = src.{name}" for name in fields if name != primary_key)
+    return f"""
+MERGE INTO {table} dst USING (
+    SELECT {', '.join(columns)}, :digest AS history_id,
+           current_timestamp() AS ingested_at, :revision AS source_revision
+    FROM {staging}
+) src
+ON dst.{primary_key} = src.{primary_key}
+WHEN MATCHED AND ({changed}) THEN UPDATE SET {updates}
+WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
+    VALUES ({', '.join('src.' + name for name in fields)})
+"""
+
+
+def publish(path, revision, expected_digest):
+    columns, primary_key = sql_contract()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
+        raise ValueError("Staged history file did not match the protected revision or digest")
+    sql = refresh.statement
+    schema = refresh.SCHEMA + "_history"
+    catalog, namespace = map(identifier, schema.split("."))
+    sql(f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT '{MARKER}'")
+    owner = sql(
+        f"SELECT comment FROM {catalog}.information_schema.schemata WHERE schema_name = :name",
+        {"name": namespace},
+    )
+    if owner != [[MARKER]]:
+        raise ValueError("Public schema does not have the expected ownership marker")
+
+    table = f"{schema}.{TABLE}"
+    volume = f"{schema}.{VOLUME}"
+    sql(f"CREATE VOLUME IF NOT EXISTS {volume} COMMENT '{MARKER}'")
+    volume_info = sql(
+        f"SELECT comment, volume_type FROM {catalog}.information_schema.volumes "
+        "WHERE volume_schema = :schema AND volume_name = :name",
+        {"schema": namespace, "name": VOLUME},
+    )
+    if volume_info != [[MARKER, "MANAGED"]]:
+        raise ValueError("Unrecognized public history ingress volume")
+    table_info = sql(
+        f"SELECT comment, data_source_format FROM {catalog}.information_schema.tables "
+        "WHERE table_schema = :schema AND table_name = :name",
+        {"schema": namespace, "name": TABLE},
+    )
+    if table_info and table_info != [[MARKER, "DELTA"]]:
+        raise ValueError("Unrecognized public history table")
+
+    # Unique per workflow attempt. Avoid reuse after a partial or unacknowledged upload.
+    attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+    if not re.fullmatch(r"[0-9]{1,20}-[0-9]{1,12}", attempt):
+        raise ValueError("Unexpected GitHub run attempt")
+    remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
+    staging = f"read_files('{remote}', format => 'parquet')"
+    files_request("PUT", remote, path)
+    result = sql(f"SELECT count(*), count(DISTINCT {primary_key}), min(length(trim(CAST({primary_key} AS STRING)))) FROM {staging}")
+    if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
+            or result[0][0] != result[0][1] or int(result[0][2]) < 1):
+        raise ValueError("History batch keys are missing, duplicated or oversized")
+    if not table_info:
+        sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
+SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
+       CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
+FROM {staging} WHERE FALSE""")
+    sql(merge_sql(table, staging, columns, primary_key),
+        {"digest": expected_digest, "revision": revision})
+    changed = differences(comparable_columns(columns, primary_key))
+    checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
+count_if(dst.{primary_key} IS NULL OR ({changed}))
+FROM {staging} src
+LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+    if checks != [[result[0][0], result[0][0], "0"]]:
+        raise ValueError("History readback found differences")
+    files_request("DELETE", remote)
+    print(table, "reconciled", result[0][0], "source rows", flush=True)
+
+
+def main(command):
+    path = Path(os.environ["RUNNER_TEMP"]) / "public-history.parquet"
+    receipt = path.with_suffix(".json")
+    revision = os.environ["GITHUB_SHA"]
+    if command == "fetch":
+        if path.exists() or receipt.exists():
+            raise ValueError("Public history scratch file already exists")
+        details = history.build(path)
+        with receipt.open("x", encoding="utf-8") as stream:
+            json.dump({"revision": revision, "digest": file_digest(path)}, stream)
+        if isinstance(details, dict):
+            print("Validated source batch rows", details.get("rows"), flush=True)
+            upstream_revision = details.get("source_revision")
+            if isinstance(upstream_revision, str) and re.fullmatch(r"[0-9a-f]{40}", upstream_revision):
+                print("Upstream dataset revision", upstream_revision, flush=True)
+    elif command == "publish":
+        manifest = json.loads(receipt.read_text(encoding="utf-8"))
+        if (manifest["revision"] != revision or os.environ["GITHUB_REF"] != "refs/heads/main"
+                or not re.fullmatch(r"[a-f0-9]{64}", manifest["digest"])):
+            raise ValueError("Unverified public history manifest")
+        publish(path, revision, manifest["digest"])
+    else:
+        raise ValueError("Expected fetch or publish")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except HTTPError as error:
+        sys.exit(f"Public history request returned HTTP {error.code}")
+    except (KeyError, OSError, ValueError, TypeError, IndexError, RuntimeError) as error:
+        sys.exit(f"Public history refresh stopped ({type(error).__name__})")

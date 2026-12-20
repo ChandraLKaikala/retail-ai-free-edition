@@ -127,8 +127,8 @@ def check_public_source_workflow(workflow):
     settings = {
         "environment": "databricks-free",
         "concurrency": {"group": "databricks-public-source-ingestion", "cancel-in-progress": "false"},
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": "15",
+        "runs-on": "ubuntu-24.04",
+        "timeout-minutes": "20",
     }
     if {key: value for key, value in job.items() if key not in {"if", "steps"}} != settings:
         raise ValueError("Public refresh must use the protected environment and a serialized, bounded runner")
@@ -143,15 +143,27 @@ def check_public_source_workflow(workflow):
         "with": {"persist-credentials": "false", "ref": "${{ github.sha }}"},
     }:
         raise ValueError("Public refresh must check out the triggering commit without persisting credentials")
-    if fetch != {"run": "python3 -B public_data/refresh.py fetch"}:
-        raise ValueError("Public fetch must use the first-party script without credentials")
+    fetch_commands = [
+        'python3 -m venv "$RUNNER_TEMP/public-history-venv"',
+        '"$RUNNER_TEMP/public-history-venv/bin/python" -m pip --isolated --disable-pip-version-check install \\',
+        '  --require-hashes --only-binary=:all: --no-deps --timeout=15 --retries=2 \\',
+        '  --index-url=https://pypi.org/simple -r public_data/history-requirements.txt',
+        'python3 -B public_data/refresh.py fetch',
+        '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py fetch',
+    ]
+    if fetch != {"shell": "bash", "run": "\n".join(fetch_commands) + "\n"}:
+        raise ValueError("Public fetch must install the pinned wheel and stage both datasets without credentials")
     if (set(validation) != {"shell", "env", "run"}
             or validation["shell"] != "bash"
             or validation["env"] != {"GH_TOKEN": "${{ github.token }}"}
             or references_secrets(validation)):
         raise ValueError("Public refresh validation must only have access to the read-only GitHub token")
     if publish != {
-        "run": "python3 -B public_data/refresh.py publish",
+        "shell": "bash",
+        "run": (
+            "python3 -B public_data/refresh.py publish\n"
+            '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py publish\n'
+        ),
         "env": {
             "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
             "DATABRICKS_TOKEN": "${{ secrets.DATABRICKS_TOKEN }}",

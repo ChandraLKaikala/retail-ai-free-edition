@@ -143,7 +143,7 @@ def _project(raw_path, output_path):
         connection.execute(f"CREATE TEMP TABLE observations AS {_PROJECT_SQL}")
         source_rows, duplicate_rows = connection.execute("""
             SELECT count(*), count(duplicate_of) FROM raw_prices
-        """).fetchone()
+        """).fetchall()[0]
         metrics = connection.execute("""
             SELECT count(*), count(DISTINCT observation_id),
                    count(*) FILTER (WHERE observation_id <= 0 OR price < 0),
@@ -152,7 +152,7 @@ def _project(raw_path, output_path):
                    count(*) FILTER (WHERE currency IS NULL), count(*) FILTER (WHERE item_label IS NULL),
                    count(*) FILTER (WHERE country_code IS NULL)
             FROM observations
-        """).fetchone()
+        """).fetchall()[0]
         (rows, distinct_ids, invalid_rows, first, last, currencies, countries, missing_dates,
          missing_currencies, missing_items, missing_countries) = metrics
         if not rows or rows != source_rows - duplicate_rows or distinct_ids != rows or invalid_rows:

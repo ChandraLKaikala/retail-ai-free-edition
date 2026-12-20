@@ -73,7 +73,8 @@ class PublicWindowTests(unittest.TestCase):
                 self.assertEqual(json.loads(json.loads(parameters["payload"])[0]), rows[0])
 
     def test_dashboard_sources_are_local_public_views(self):
-        paths = list(Path(runner.__file__).parent.glob("*.lvdash.json"))
+        paths = [path for path in Path(runner.__file__).parent.glob("*.lvdash.json")
+                 if not path.name.endswith("_history.lvdash.json")]
         self.assertEqual(len(paths), 1)
         datasets = json.loads(paths[0].read_text())["datasets"]
         self.assertGreater(len(datasets), 1)
