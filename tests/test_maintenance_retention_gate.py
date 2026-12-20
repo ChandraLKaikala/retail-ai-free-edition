@@ -138,6 +138,7 @@ def test_skipped_compaction_does_not_replace_the_independent_retention_gate():
 @pytest.mark.parametrize("new_writer", [False, True])
 def test_writer_start_during_landing_review_blocks_stream_maintenance(new_writer):
     from datetime import datetime, timezone
+    import runpy
 
     writer_active = False
     commit = SimpleNamespace(name="7", modificationTime=int(datetime.now(timezone.utc).timestamp()*1000))
@@ -153,6 +154,7 @@ def test_writer_start_during_landing_review_blocks_stream_maintenance(new_writer
 
     fs = SimpleNamespace(ls=lambda *_: [], head=lambda *_: "a"*32)
     scope = dict(spark=SimpleNamespace(sql=sql), CAT="workspace", dbutils=SimpleNamespace(fs=fs),
+                 COMMITTED_ROWS_SQL=runpy.run_path(str(SOURCE.with_name("retail_stream_recovery.py")))["COMMITTED_ROWS_SQL"],
                  checkpoint_path="/checkpoints", datetime=datetime, timezone=timezone, re=re,
                  certified_checkpoint_end=lambda *_: commit, committed_source_offset=lambda *_: 7,
                  processed_landing_files=lambda *a, **kw: set(), landing_backlog=lambda *_: set())

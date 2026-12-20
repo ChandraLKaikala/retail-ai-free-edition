@@ -7,7 +7,7 @@
 # MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
 # MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
 # MAGIC Compaction requires at least eight files averaging at most 32 MiB at preflight and immediately before OPTIMIZE.
-# MAGIC Streaming maintenance defers ambiguous workflow or microbatch retries. It checks for active writers after landing review.
+# MAGIC Streaming maintenance defers ambiguous workflow or microbatch retries. Retry summaries and batch counts must agree. It checks for active writers after landing review.
 
 # COMMAND ----------
 
@@ -46,6 +46,7 @@ TABLES = [
 from datetime import datetime, timezone
 from time import perf_counter
 from zoneinfo import ZoneInfo
+from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_stream_policy import certified_checkpoint_end, committed_source_offset, landing_backlog, processed_landing_files
 
 dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
@@ -124,6 +125,10 @@ def streaming_recovery_eligible():
             WHERE notebook = '06_realtime_streaming'
             GROUP BY run_id
             HAVING COUNT(*) = 1 AND MAX(status) = 'SUCCEEDED'
+        ), batches AS (
+            SELECT invocation_id, {COMMITTED_ROWS_SQL} AS committed
+            FROM {CAT}.retail_monitoring.streaming_metrics
+            GROUP BY invocation_id
         ), attempts AS (
             -- Check identities and workflow order before selecting the checkpoint.
             SELECT workflow_run_id, invocation_id, checkpoint_id, status, started_at, finished_at, rows_written,
@@ -139,7 +144,9 @@ def streaming_recovery_eligible():
           AND NOT EXISTS (
             SELECT 1 FROM attempts b
             JOIN summaries s ON s.run_id = b.invocation_id AND s.confirmed_rows = b.rows_written
-            WHERE b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
+            LEFT JOIN batches m ON m.invocation_id = b.invocation_id
+            WHERE b.rows_written = CASE WHEN m.invocation_id IS NULL THEN 0 ELSE m.committed END
+              AND b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
               AND b.checkpoint_id = a.checkpoint_id AND b.undated = 0
               AND a.finished_at IS NULL AND a.rows_written IS NULL
               AND a.same_id = 1 AND a.invocation_id RLIKE '^[0-9a-f]{{32}}$'

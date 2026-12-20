@@ -23,30 +23,48 @@ def _eligible(schema):
     WITH attempts AS (
         SELECT *, count(*) OVER (PARTITION BY invocation_id) AS copies,
                count_if(status = 'RUNNING') OVER (PARTITION BY checkpoint_id) AS running,
-               count_if(started_at IS NULL) OVER (PARTITION BY checkpoint_id) AS undated,
                max(started_at) OVER (PARTITION BY checkpoint_id) AS latest,
                count_if(started_at IS NULL) OVER (PARTITION BY workflow_run_id) AS workflow_undated,
                max(started_at) OVER (PARTITION BY workflow_run_id) AS workflow_latest,
                count(*) OVER (PARTITION BY workflow_run_id, started_at) AS workflow_same_start,
                count(*) OVER (PARTITION BY checkpoint_id, started_at) AS same_start
         FROM {schema}.stream_executions
-    ), replay_summary AS (
-        SELECT run_id, max(rows_written) AS committed
+    ), summaries AS (
+        SELECT run_id, max(rows_written) AS committed, max(start_time) AS started, max(end_time) AS ended
         FROM {schema}.pipeline_runs
-        WHERE notebook = '06_realtime_streaming' AND run_id = :replay
+        WHERE notebook = '06_realtime_streaming'
         GROUP BY run_id HAVING count(*) = 1 AND max(status) = 'SUCCEEDED'
+    ), batches AS (
+        SELECT invocation_id, {COMMITTED_ROWS_SQL} AS committed
+        FROM {schema}.streaming_metrics GROUP BY invocation_id
+    ), undated AS (
+        -- Some older scheduled receipts predate started_at. Only independently
+        -- corroborated successes ending before the interruption can be ignored.
+        SELECT count(*) AS total, max(h.finished_at) AS latest_finish,
+               count_if(h.workflow_run_id RLIKE '^[1-9][0-9]*$'
+                   AND h.invocation_id RLIKE '^[a-f0-9]{{32}}$' AND h.copies = 1
+                   AND h.status = 'SUCCEEDED' AND h.rows_written >= 0
+                   AND h.rows_written = s.committed AND s.started <= s.ended AND s.ended <= h.finished_at
+                   AND h.rows_written = CASE WHEN m.invocation_id IS NULL THEN 0 ELSE m.committed END) AS verified
+        FROM attempts h
+        LEFT JOIN summaries s ON s.run_id = h.invocation_id
+        LEFT JOIN batches m ON m.invocation_id = h.invocation_id
+        WHERE h.checkpoint_id = :generation AND h.started_at IS NULL
     )
     SELECT a.invocation_id, a.checkpoint_id, unix_micros(a.started_at) AS start_us,
            b.invocation_id AS replay_id, b.workflow_run_id,
            unix_micros(b.started_at) AS replay_start_us, unix_micros(b.finished_at) AS end_us,
            b.rows_written AS replay_rows
     FROM attempts a JOIN attempts b ON a.checkpoint_id = b.checkpoint_id
-    JOIN replay_summary s ON b.invocation_id = s.run_id AND b.rows_written = s.committed
+    JOIN summaries s ON b.invocation_id = s.run_id AND b.rows_written = s.committed
+    LEFT JOIN batches m ON m.invocation_id = b.invocation_id
+    CROSS JOIN undated u
     WHERE a.invocation_id = :interrupted AND a.workflow_run_id = '' AND a.copies = 1
       AND a.checkpoint_id = :generation AND a.status = 'RUNNING' AND a.running = 1
       AND a.finished_at IS NULL AND a.rows_written IS NULL AND a.started_at < :stopped
       AND b.invocation_id = :replay AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
-      AND b.copies = 1 AND b.undated = 0 AND b.same_start = 1
+      AND b.copies = 1 AND b.same_start = 1
+      AND u.total = u.verified AND (u.total = 0 OR u.latest_finish < a.started_at)
       AND b.started_at = b.latest AND b.started_at > :stopped
       AND b.workflow_undated = 0 AND b.workflow_same_start = 1 AND b.started_at = b.workflow_latest
       AND b.status = 'SUCCEEDED' AND b.finished_at BETWEEN b.started_at AND current_timestamp()
@@ -54,10 +72,7 @@ def _eligible(schema):
       AND NOT EXISTS (SELECT 1 FROM {schema}.pipeline_runs
                       WHERE run_id = :interrupted AND notebook = '06_realtime_streaming')
       AND NOT EXISTS (SELECT 1 FROM {schema}.streaming_metrics WHERE invocation_id = :interrupted)
-      AND b.rows_written = (
-          SELECT {COMMITTED_ROWS_SQL}
-          FROM {schema}.streaming_metrics WHERE invocation_id = :replay
-      )
+      AND b.rows_written = CASE WHEN m.invocation_id IS NULL THEN 0 ELSE m.committed END
     """
 
 

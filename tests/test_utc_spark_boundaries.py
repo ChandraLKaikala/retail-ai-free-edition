@@ -14,6 +14,7 @@ from pyspark.sql import SparkSession, functions as F
 NOTEBOOKS = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
 sys.path.insert(0, str(NOTEBOOKS))
 from retail_stream_reconciliation import compare_candidate_histories
+from retail_stream_recovery import COMMITTED_ROWS_SQL
 
 
 NOW = datetime(2026, 12, 14, 0, 1, tzinfo=timezone.utc)
@@ -52,7 +53,7 @@ def production_assignments(filename, names, *, function=None, scope=None):
                        and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                        and node.targets[0].id in names), key=lambda node: node.lineno)
     assert {node.targets[0].id for node in selected} == set(names)
-    namespace = {"datetime": FrozenDatetime, "timezone": timezone, **(scope or {})}
+    namespace = {"datetime": FrozenDatetime, "timezone": timezone, "COMMITTED_ROWS_SQL": COMMITTED_ROWS_SQL, **(scope or {})}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(NOTEBOOKS / filename), "exec"), namespace)
     return namespace
 
@@ -211,6 +212,48 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
             assert not verified_stream_attempt(scope["attempts"], "b" * 32, now=NOW)
 
 
+EMPTY_METRICS = """(SELECT '' invocation_id, '' stream_name, '' checkpoint_id,
+                    '' status, 0L microbatch_id, 0L bronze_rows WHERE FALSE)"""
+
+
+def test_maintenance_matches_replay_metrics_even_when_terminal_receipts_agree(spark):
+    generation, other = "b" * 32, "c" * 32
+    stream = "retail_orders_available_now"
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    attempts, metrics = [], []
+    # Only the first workflow has both a nonempty replay and supporting evidence.
+    # All summaries agree with their corresponding terminal execution.
+    for i in range(8):
+        original, replay = f"{2*i:032x}", f"{2*i+1:032x}"
+        expected = 0 if i in {3, 4, 5} else 2
+        attempts.extend([(str(i+1), original, generation, "RUNNING", base, None, None),
+                         (str(i+1), replay, generation, "SUCCEEDED", base + timedelta(seconds=1),
+                          base + timedelta(seconds=2), expected)])
+        if i != 7:
+            metrics.append((replay, stream, other if i == 5 else generation,
+                            "FAILED" if i == 4 else "SUCCEEDED", 1, {1: 1, 2: 3, 3: None, 6: -1}.get(i, expected)))
+        if i == 1:
+            metrics.append(metrics[-1])
+    spark.createDataFrame(attempts, "workflow_run_id string, invocation_id string, checkpoint_id string, "
+                          "status string, started_at timestamp, finished_at timestamp, rows_written long"
+                          ).createOrReplaceTempView("replay_attempts")
+    spark.createDataFrame(metrics, "invocation_id string, stream_name string, checkpoint_id string, "
+                          "status string, microbatch_id long, bronze_rows long").createOrReplaceTempView("replay_batches")
+    summaries = """(SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written
+                    FROM replay_attempts WHERE status='SUCCEEDED')"""
+
+    class Session:
+        def sql(self, query, args):
+            return spark.sql(query.replace("demo.retail_monitoring.stream_executions", "replay_attempts")
+                             .replace("demo.retail_monitoring.pipeline_runs", summaries)
+                             .replace("demo.retail_monitoring.streaming_metrics", "replay_batches"), args=args)
+
+    result = production_assignments("09_maintenance.py", {"active_attempts"},
+                                    scope={"spark": Session(), "CAT": "demo", "generation": generation},
+                                    function="streaming_recovery_eligible")
+    assert result["active_attempts"] == 7
+
+
 def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(spark):
     # Each workflow has a stalled attempt. Only workflow 1 has an unambiguous
     # later success. An interactive attempt has no workflow to certify a retry.
@@ -243,7 +286,8 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
         def sql(self, query, args):
             return spark.sql(query.replace("demo.retail_monitoring.stream_executions",
                                            "test_maintenance_receipts").replace(
-                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries"), args=args)
+                "demo.retail_monitoring.pipeline_runs", "test_stream_summaries").replace(
+                "demo.retail_monitoring.streaming_metrics", EMPTY_METRICS), args=args)
 
     result = production_assignments("09_maintenance.py", {"active_attempts"},
                                     scope={"spark": Session(), "CAT": "demo", "generation": generation},
@@ -300,7 +344,8 @@ def test_maintenance_checks_retry_identity_before_checkpoint_filtering(spark):
     class Session:
         def sql(self, query, args):
             return spark.sql(query.replace("demo.retail_monitoring.stream_executions", "retry_evidence")
-                             .replace("demo.retail_monitoring.pipeline_runs", "retry_summaries"), args=args)
+                             .replace("demo.retail_monitoring.pipeline_runs", "retry_summaries")
+                             .replace("demo.retail_monitoring.streaming_metrics", EMPTY_METRICS), args=args)
 
     result = production_assignments("09_maintenance.py", {"active_attempts"},
                                     scope={"spark": Session(), "CAT": "demo", "generation": gen},
