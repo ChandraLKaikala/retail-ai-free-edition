@@ -43,13 +43,17 @@ workflow in GitHub Actions and dispatch it from `main`. It uses the existing
 `databricks-free` environment and honors the repository variable
 `DATABRICKS_DEPLOY_LOCKED`. Set that variable to `true` to pause new writes.
 
-The workflow fetches and validates the public data on the GitHub runner using
-temporary storage. Before publication, it requires a successful
+The runner installs a hash-pinned DuckDB wheel from PyPI in a temporary Python
+environment. It fetches and validates the bounded snapshot and stages the history
+Parquet in temporary runner storage without Databricks credentials. The job has
+a 20-minute deadline. Before publication, it requires a successful
 `validate` job on the latest push validation attempt for the exact
 current `main` commit. If validation is pending or `main` advances, dispatch
 the workflow from the current `main` after validation passes. The final step
-uses the environment credentials to publish the validated batch to its dedicated
-Databricks volume. The run result records whether publication succeeded.
+uses the environment credentials to publish the snapshot first and the history
+second to the dedicated Databricks volume. A history publication failure fails
+the run and can leave the snapshot updated. Check the publish step before
+re-running from the validated `main` commit.
 
 ## Free Edition and release checks
 

@@ -1,7 +1,11 @@
 # Retail AI on Databricks Free Edition
 
-The [public grocery prices track](public_data/README.md) adds recent,
-community-reported price observations from Open Food Facts Open Prices.
+Open Food Facts Open Prices provides community-reported grocery prices worldwide.
+The [historical dataset](public_data/HISTORY.md) uses the daily bulk export, and
+the [recent prices dashboard](public_data/README.md) uses a rolling sample.
+[Public dataset](https://huggingface.co/datasets/openfoodfacts/open-prices) ·
+[Direct Parquet download](https://huggingface.co/datasets/openfoodfacts/open-prices/resolve/main/prices.parquet) ·
+[Open Prices API](https://prices.openfoodfacts.org/api/v1/prices)
 
 The synthetic retail lakehouse demonstrates incremental ingestion and curation,
 data quality, MLflow training and scoring, and Structured Streaming.

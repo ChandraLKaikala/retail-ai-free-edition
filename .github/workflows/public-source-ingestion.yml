@@ -20,15 +20,22 @@ jobs:
     concurrency:
       group: databricks-public-source-ingestion
       cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Fetch and validate public data
-        run: python3 -B public_data/refresh.py fetch
+      - name: Stage and validate the public snapshot and history
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/public-history-venv"
+          "$RUNNER_TEMP/public-history-venv/bin/python" -m pip --isolated --disable-pip-version-check install \
+            --require-hashes --only-binary=:all: --no-deps --timeout=15 --retries=2 \
+            --index-url=https://pypi.org/simple -r public_data/history-requirements.txt
+          python3 -B public_data/refresh.py fetch
+          "$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py fetch
       - name: Verify current main and its push validation
         shell: bash
         env:
@@ -65,4 +72,7 @@ jobs:
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-        run: python3 -B public_data/refresh.py publish
+        shell: bash
+        run: |
+          python3 -B public_data/refresh.py publish
+          "$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py publish
