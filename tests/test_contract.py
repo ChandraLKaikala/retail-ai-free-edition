@@ -953,8 +953,10 @@ def test_current_stream_validation_cannot_select_an_older_success():
 def test_stream_run_log_uses_committed_rows():
     notebook = read_notebook("06_realtime_streaming.py")
     assert 'counters["inserted"] = int(merge_result["num_inserted_rows"])' in notebook
-    assert "COALESCE(SUM(bronze_rows),0)" in notebook
-    assert "checkpoint_id=:checkpoint AND invocation_id=:invocation" in notebook
+    recovery = runpy.run_path(str(NB_DIR / "retail_stream_recovery.py"))
+    assert "COALESCE(SUM(bronze_rows),0)" in recovery["COMMITTED_ROWS_SQL"]
+    assert "checkpoint_id = :generation" in recovery["COMMITTED_ROWS_SQL"]
+    assert "SELECT {COMMITTED_ROWS_SQL} AS n" in notebook and "WHERE invocation_id=:invocation" in notebook
     assert "write_stream_summary(\"SUCCEEDED\", rows)" in notebook
 
 def test_retention_review_uses_semijoin_and_bounded_registry_inventory():

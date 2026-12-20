@@ -55,7 +55,8 @@ def fixtures(spark):
         AS a(workflow_run_id, invocation_id, checkpoint_id, status, rows_written, finished_at, started_at)
     """).createOrReplaceTempView("fixture_receipts")
     spark.sql(f"""SELECT '{REPLAY}' run_id, '06_realtime_streaming' notebook,
-        'SUCCEEDED' status, 1L rows_written""").createOrReplaceTempView("fixture_summary")
+        'SUCCEEDED' status, 1L rows_written, TIMESTAMP '2020-01-01 00:02:00' start_time,
+        TIMESTAMP '2020-01-01 00:02:59' end_time""").createOrReplaceTempView("fixture_summary")
     spark.sql(f"""SELECT '{REPLAY}' invocation_id, 'retail_orders_available_now' stream_name,
         '{GEN}' checkpoint_id, 'SUCCEEDED' status, 0L microbatch_id, 1L bronze_rows"""
               ).createOrReplaceTempView("fixture_metrics")
@@ -79,6 +80,37 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
             return reconcile_interrupted_start(SimpleNamespace(sql=sql), SimpleNamespace(head=lambda *_: GEN),
                                                 **{**ARGS, **extra})
         assert check()["replay_rows"] == 1
+        legacy = f"""SELECT '41', repeat('f', 32), '{GEN}', 'SUCCEEDED', 0L,
+                    TIMESTAMP '2019-12-31 23:59:59', CAST(NULL AS TIMESTAMP)"""
+        historical = """SELECT repeat('f', 32), '06_realtime_streaming', 'SUCCEEDED', 0L,
+                    TIMESTAMP '2019-12-31 23:59:57', TIMESTAMP '2019-12-31 23:59:58'"""
+
+        def earlier(receipt=legacy, evidence=historical, batches=""):
+            return check(receipts="SELECT * FROM fixture_receipts UNION ALL " + receipt,
+                         summary="SELECT * FROM fixture_summary" + (" UNION ALL " + evidence if evidence else ""),
+                         metrics="SELECT * FROM fixture_metrics" + batches)
+
+        assert earlier()["replay_rows"] == 1
+        earlier_batch = """ UNION ALL SELECT repeat('f', 32), stream_name, checkpoint_id, status,
+                                     microbatch_id, bronze_rows FROM fixture_metrics"""
+        nonempty = (legacy.replace("0L", "1L"), historical.replace("0L", "1L"))
+        assert earlier(*nonempty, batches=earlier_batch)["replay_rows"] == 1
+        with pytest.raises(RuntimeError, match="No unique"):
+            earlier(*nonempty)
+        with pytest.raises(RuntimeError, match="No unique"):
+            earlier(batches=earlier_batch.replace("status,", "'FAILED',"))
+        for receipt in [legacy.replace("'41'", "'42'"), legacy.replace("'41'", "''"),
+                        legacy.replace("'SUCCEEDED'", "'FAILED'"), legacy.replace("0L", "NULL"),
+                        legacy.replace("2019-12-31 23:59:59", "2020-01-01 00:00:00"),
+                        legacy.replace("TIMESTAMP '2019-12-31 23:59:59'", "NULL"),
+                        legacy + " UNION ALL " + legacy]:
+            with pytest.raises(RuntimeError, match="No unique"):
+                earlier(receipt)
+        for evidence in ["", historical + " UNION ALL " + historical,
+                         historical.replace("0L", "1L"), historical.replace("23:59:57", "23:59:59"),
+                         historical.replace("2019-12-31 23:59:58", "2020-01-01 00:00:00")]:
+            with pytest.raises(RuntimeError, match="No unique"):
+                earlier(evidence=evidence)
         with pytest.raises(RuntimeError):
             check(stopped_at=datetime(2020, 1, 1, 0, 4, tzinfo=timezone.utc))
         for invalid in (
@@ -94,7 +126,7 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
             dict(receipts="SELECT * FROM fixture_receipts UNION ALL SELECT '43', repeat('f', 32), checkpoint_id, "
                           "'FAILED', rows_written, finished_at, started_at FROM fixture_receipts WHERE status='SUCCEEDED'"),
             dict(summary="SELECT * FROM fixture_summary UNION ALL SELECT * FROM fixture_summary"),
-            dict(summary="SELECT run_id, notebook, 'FAILED' status, rows_written FROM fixture_summary"),
+            dict(summary="SELECT run_id, notebook, 'FAILED' status, rows_written, start_time, end_time FROM fixture_summary"),
             dict(metrics="SELECT * FROM fixture_metrics WHERE FALSE"),
             dict(metrics=f"SELECT * FROM fixture_metrics UNION ALL SELECT '{ORIGINAL}', stream_name, "
                          "checkpoint_id, status, microbatch_id, bronze_rows FROM fixture_metrics"),

@@ -133,3 +133,32 @@ def test_skipped_compaction_does_not_replace_the_independent_retention_gate():
     test = fixture([compacted], [True, False])
     assert test.maintain_table(STREAM, detail(), "weekly", STREAM, True, True) == []
     assert test.calls == [f"DESCRIBE DETAIL {STREAM}"]
+
+
+@pytest.mark.parametrize("new_writer", [False, True])
+def test_writer_start_during_landing_review_blocks_stream_maintenance(new_writer):
+    from datetime import datetime, timezone
+    import runpy
+
+    writer_active = False
+    commit = SimpleNamespace(name="7", modificationTime=int(datetime.now(timezone.utc).timestamp()*1000))
+
+    def sql(query, args=None):
+        nonlocal writer_active
+        if "ingestion_manifest" in query:
+            writer_active = new_writer
+            return SimpleNamespace(collect=lambda: [])
+        assert "stream_executions" in query or "streaming_metrics" in query
+        count = int(writer_active and "stream_executions" in query)
+        return SimpleNamespace(first=lambda: {"count": count})
+
+    fs = SimpleNamespace(ls=lambda *_: [], head=lambda *_: "a"*32)
+    scope = dict(spark=SimpleNamespace(sql=sql), CAT="workspace", dbutils=SimpleNamespace(fs=fs),
+                 COMMITTED_ROWS_SQL=runpy.run_path(str(SOURCE.with_name("retail_stream_recovery.py")))["COMMITTED_ROWS_SQL"],
+                 checkpoint_path="/checkpoints", datetime=datetime, timezone=timezone, re=re,
+                 certified_checkpoint_end=lambda *_: commit, committed_source_offset=lambda *_: 7,
+                 processed_landing_files=lambda *a, **kw: set(), landing_backlog=lambda *_: set())
+    node = next(node for node in ast.parse(SOURCE.read_text()).body
+                if isinstance(node, ast.FunctionDef) and node.name == "streaming_recovery_eligible")
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), scope)
+    assert scope["streaming_recovery_eligible"]() is (not new_writer)
