@@ -65,6 +65,7 @@ print("Initializing GenAI & Agentic AI System...\n")
 
 # MAGIC %md
 # MAGIC ## Part 1 — Knowledge Base Indexing
+# MAGIC This optional run rebuilds chunks from active Bronze documents. It preserves wording and punctuation while collapsing Unicode whitespace between words.
 
 # COMMAND ----------
 
@@ -72,10 +73,13 @@ print("Initializing GenAI & Agentic AI System...\n")
 def index_documents():
     # Reject ambiguous document identity and empty/oversized content before replacing
     # either public index table. The character limit bounds the 3-digit chunk key.
+    # Use Java's Unicode whitespace class in a raw SQL literal. Reuse the
+    # exact expression so validation and tokenization agree on blank text.
+    normalized_content = r"trim(regexp_replace(content, r'(?U)\s+', ' '))"
     documents = spark.sql(f"""
     WITH document_checks AS (
         SELECT doc_id, COUNT(*) AS copies, SUM(length(content)) AS characters,
-               COUNT_IF(content IS NULL OR length(trim(regexp_replace(content, '[[:space:]]+', ' '))) = 0
+               COUNT_IF(content IS NULL OR length({normalized_content}) = 0
                         OR length(content) > 499000) AS invalid_content
         FROM {CAT}.retail_bronze.knowledge_documents
         WHERE status='Active'
@@ -108,7 +112,7 @@ def index_documents():
     CREATE OR REPLACE TABLE {CAT}.retail_genai.document_chunks AS
     WITH docs AS (
       SELECT document_id, title, document_type, topic,
-             split(trim(regexp_replace(content, '[[:space:]]+', ' ')), ' ') AS words
+             split({normalized_content}, ' ') AS words
       FROM {CAT}.retail_genai.knowledge_documents
     ),
     numbered AS (

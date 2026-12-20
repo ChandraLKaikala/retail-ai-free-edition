@@ -25,6 +25,64 @@ def spark(tmp_path_factory):
     session.stop()
 
 
+@pytest.fixture
+def knowledge_index(spark):
+    """Run the real indexing and retrieval SQL against session-only views."""
+    from pyspark.sql import functions as F
+
+    replacements = {
+        "demo.retail_bronze.knowledge_documents": "fixture_raw_documents",
+        "demo.retail_genai.knowledge_documents": "fixture_indexed_documents",
+        "demo.retail_genai.document_chunks": "fixture_chunks",
+    }
+
+    def execute(statement):
+        statement = statement.strip()
+        if statement.startswith("COMMENT ON TABLE"):
+            return
+        for canonical, fixture in replacements.items():
+            statement = statement.replace(canonical, fixture)
+        statement = statement.replace("CREATE OR REPLACE TABLE", "CREATE OR REPLACE TEMP VIEW")
+        assert statement.startswith(("WITH ", "CREATE OR REPLACE TEMP VIEW fixture_"))
+        return spark.sql(statement)
+
+    session = SimpleNamespace(sql=execute, table=lambda name: spark.table(replacements[name]))
+    scope = load("05_genai_agent.py", {"index_documents", "RetrievalTool"}, CAT="demo", spark=session, F=F)
+
+    def index(content):
+        spark.createDataFrame([("doc", "Handbook", "Memo", "General", content, "2026-12-01", 1, "Active")],
+                              "doc_id string, title string, doc_type string, topic string, content string, "
+                              "effective_date string, version int, status string").createOrReplaceTempView("fixture_raw_documents")
+        return scope["index_documents"]()
+
+    yield index, scope["RetrievalTool"]()
+    for fixture in reversed(list(replacements.values())):
+        spark.catalog.dropTempView(fixture)
+
+
+def test_index_preserves_search_terms_and_chunk_boundaries(spark, knowledge_index):
+    index, retrieval = knowledge_index
+    text = "Customer service policy."
+    assert index("\t" + text + "\r\n" + "spaces\u00a0" * 497 + "Café\u2003rules! ") == 2
+    rows = spark.table("fixture_chunks").orderBy("chunk_index").collect()
+    assert [(r.chunk_id, r.word_count) for r in rows] == [("doc_001", 500), ("doc_002", 2)]
+    assert rows[0].chunk_text == text + " spaces" * 497
+    assert rows[1].chunk_text == "Café rules!"
+    assert [r["chunk_id"] for r in retrieval.search("service policy")] == ["doc_001"]
+    # A rerun must replace the index, even for words consisting entirely of
+    # letters that the previous pattern misinterpreted as a character class.
+    assert index("spaces") == 1
+    assert spark.table("fixture_chunks").first().chunk_text == "spaces"
+
+
+def test_index_rejects_all_whitespace_before_replacement(spark, knowledge_index):
+    index, _ = knowledge_index
+    with pytest.raises(ValueError, match="invalid identity or content"):
+        index("\t \r\n\u00a0\u2003")
+    assert not spark.catalog.tableExists("fixture_indexed_documents")
+    assert not spark.catalog.tableExists("fixture_chunks")
+
+
 def metric_tool(spark, at=None):
     def execute(statement):
         # Substitute only the fixture relation; all projection, grouping,
