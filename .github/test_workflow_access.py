@@ -128,7 +128,7 @@ def check_public_source_workflow(workflow):
         "environment": "databricks-free",
         "concurrency": {"group": "databricks-public-source-ingestion", "cancel-in-progress": "false"},
         "runs-on": "ubuntu-24.04",
-        "timeout-minutes": "20",
+        "timeout-minutes": "35",
     }
     if {key: value for key, value in job.items() if key not in {"if", "steps"}} != settings:
         raise ValueError("Public refresh must use the protected environment and a serialized, bounded runner")
@@ -231,10 +231,25 @@ workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$VALIDATION_WORKFLOW/runs"
 job_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/4/jobs"
 head="repos/$GITHUB_REPOSITORY/git/ref/heads/main"
 if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_sha=$GITHUB_SHA -F per_page=1 --jq "* ]]; then
-    [[ "$MOCK_RUN_SHA" == absent ]] || printf '123\\t4\\t%s\\n' "$MOCK_RUN_SHA"
+    if [[ "$MOCK_RUN_SHA" == absent ]]; then
+        exit 0
+    fi
+    if [[ "$MOCK_RUN_SHA" == appearing && ! -e "$POLL_MARKER" ]]; then
+        exit 0
+    fi
+    if [[ "$MOCK_RUN_SHA" == appearing ]]; then
+        MOCK_RUN_SHA="$GITHUB_SHA"
+    fi
+    if [[ "$MOCK_CONCLUSION" == "missing_job" ]]; then
+        printf '123\\t4\\t%s\\tin_progress\\n' "$MOCK_RUN_SHA"
+    else
+        printf '123\\t4\\t%s\\tcompleted\\n' "$MOCK_RUN_SHA"
+    fi
 elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$VALIDATION_JOB\\""* ]]; then
     if [[ "$MOCK_CONCLUSION" == "eventual" && -e "$POLL_MARKER" ]]; then
         printf 'completed\\tsuccess\\n'
+    elif [[ "$MOCK_CONCLUSION" == "missing_job" || "$MOCK_CONCLUSION" == "completed_without_job" ]]; then
+        exit 0
     elif [[ "$MOCK_CONCLUSION" == "eventual" || "$MOCK_CONCLUSION" == "pending" ]]; then
         printf 'in_progress\\t\\n'
     else
@@ -250,7 +265,10 @@ fi
             for checkout_sha, run_sha, conclusion, main_sha, expected in (
                 (sha, sha, "completed\tsuccess", sha, ""),
                 (sha, sha, "eventual", sha, ""),
+                (sha, "appearing", "completed\tsuccess", sha, ""),
                 (sha, sha, "pending", sha, "latest attempt"),
+                (sha, sha, "missing_job", sha, "latest attempt"),
+                (sha, sha, "completed_without_job", sha, "latest attempt"),
                 (other_sha, sha, "completed\tsuccess", sha, "checkout does not match"),
                 (sha, "absent", "completed\tsuccess", sha, "No push validation run"),
                 (sha, other_sha, "completed\tsuccess", sha, "No push validation run"),
@@ -270,11 +288,13 @@ fi
                              "CHECKOUT_SHA": checkout_sha, "MOCK_RUN_SHA": run_sha,
                              "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha,
                              "POLL_MARKER": str(marker)},
-                        capture_output=True, text=True, timeout=5,
+                        capture_output=True, text=True, timeout=10,
                     )
                     self.assertEqual(outcome.returncode, int(bool(expected)), outcome.stderr)
-                    if conclusion in {"eventual", "pending"}:
+                    if conclusion in {"eventual", "pending", "missing_job"} or run_sha == "appearing":
                         self.assertTrue(marker.exists())
+                    if conclusion == "completed_without_job":
+                        self.assertFalse(marker.exists())
                     if expected:
                         self.assertIn(expected, outcome.stdout)
 
