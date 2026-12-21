@@ -21,7 +21,7 @@ jobs:
       group: databricks-public-source-ingestion
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,7 +48,7 @@ jobs:
             exit 1
           fi
 
-          for poll in {1..25}; do
+          for poll in {1..61}; do
             current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
             if [[ "$current_main" != "$GITHUB_SHA" ]]; then
               echo 'Main advanced before publication. Rerun from the new main commit.'
@@ -56,14 +56,22 @@ jobs:
             fi
             run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/static-checks.yml/runs" \
               -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -F per_page=1 \
-              --jq '.workflow_runs[0] | select(.event == "push" and .head_branch == "main") | [.id, .run_attempt, .head_sha] | @tsv')"
-            IFS=$'\t' read -r run_id attempt run_sha <<< "$run"
+              --jq '.workflow_runs[0] | select(.event == "push" and .head_branch == "main") | [.id, .run_attempt, .head_sha, .status] | @tsv')"
+            if [[ -z "$run" ]] && (( poll < 61 )); then
+              sleep 15
+              continue
+            fi
+            IFS=$'\t' read -r run_id attempt run_sha run_status <<< "$run"
             if [[ ! "$run_id" =~ ^[0-9]+$ || ! "$attempt" =~ ^[0-9]+$ || "$run_sha" != "$GITHUB_SHA" ]]; then
               echo 'No push validation run found for the triggering main commit.'
               exit 1
             fi
             result="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs" \
               --jq '.jobs[] | select(.name == "validate") | [.status, .conclusion] | @tsv')"
+            if [[ -z "$result" && "$run_status" =~ ^(queued|in_progress|waiting|pending|requested)$ ]] && (( poll < 61 )); then
+              sleep 15
+              continue
+            fi
             case "$result" in
               $'completed\tsuccess')
                 current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
@@ -74,7 +82,7 @@ jobs:
                 exit 0
                 ;;
               $'queued\t'|$'in_progress\t'|$'waiting\t'|$'pending\t')
-                if (( poll < 25 )); then
+                if (( poll < 61 )); then
                   sleep 15
                   continue
                 fi
