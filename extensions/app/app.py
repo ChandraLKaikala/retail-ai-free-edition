@@ -179,6 +179,28 @@ def metrics():
         metrics_refresh_lock.release()
 
 
+# Keep scored populations separate from the named customer leaderboard.
+# Class and segment output cardinalities follow the reviewed model contract.
+SCORE_INVENTORY = f"""
+    WITH scores AS (SELECT * FROM {CATALOG}.retail_ml.churn_predictions), population AS (
+        SELECT COUNT(*) AS size, SUM(churn_predicted) AS churn_count
+        FROM scores
+        HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT customer_id)
+           AND COUNT(DISTINCT scoring_run_id) = 1
+           AND COUNT_IF(customer_id IS NULL OR trim(customer_id) = ''
+               OR scoring_run_id IS NULL OR trim(scoring_run_id) = ''
+               OR scored_at IS NULL OR scored_at < current_timestamp() - INTERVAL 48 HOURS
+               OR scored_at > current_timestamp()
+               OR segment_label IS NULL OR segment_label NOT IN ('Low frequency','Medium frequency','High frequency')
+               OR churn_probability IS NULL OR churn_probability NOT BETWEEN 0 AND 1
+               OR NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END)
+               OR anomaly_score_raw IS NULL OR isnan(anomaly_score_raw)
+               OR abs(anomaly_score_raw) = CAST('Infinity' AS DOUBLE)
+               OR NOT (is_anomaly <=> CASE WHEN anomaly_score_raw > 0 THEN 1 ELSE 0 END)) = 0
+    )
+"""
+
+
 METRIC_QUERIES = {
         "revenue": f"""
             SELECT ROUND(SUM(total_revenue), 2) AS total_revenue,
@@ -208,12 +230,12 @@ METRIC_QUERIES = {
               AND total_passed + total_failed + total_errors = total_rules
               AND overall_pass_rate_pct = ROUND(total_passed * 100.0 / NULLIF(total_rules, 0), 1)
         """,
-        "scores": f"""
+        "scores": f"""{SCORE_INVENTORY}
             SELECT scoring_run_id, segment_label, GROUPING(segment_label) AS is_total,
                    COUNT(*) AS customers, MAX(scored_at) AS scored_at, SUM(is_anomaly) AS anomaly_count,
                    ROUND(AVG(is_anomaly)*100,2) AS anomaly_rate_pct,
                    SUM(churn_predicted) AS churn_count, ROUND(AVG(churn_predicted)*100,2) AS churn_rate_pct
-            FROM {CATALOG}.retail_ml.churn_predictions
+            FROM scores CROSS JOIN population
             GROUP BY GROUPING SETS ((scoring_run_id,segment_label),(scoring_run_id))
             ORDER BY customers DESC
         """,
@@ -364,23 +386,6 @@ ROUTING = {
     "stores": ["store", "stores", "location", "locations"],
 }
 
-# Keep scored populations separate from the named customer leaderboard.
-# Class and segment output cardinalities follow the reviewed model contract.
-SCORE_INVENTORY = f"""
-    WITH population AS (
-        SELECT COUNT(*) AS size, SUM(churn_predicted) AS churn_count
-        FROM {CATALOG}.retail_ml.churn_predictions
-        HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT customer_id)
-           AND COUNT(DISTINCT scoring_run_id) = 1
-           AND COUNT_IF(customer_id IS NULL OR trim(customer_id) = ''
-               OR scoring_run_id IS NULL OR trim(scoring_run_id) = ''
-               OR scored_at IS NULL OR scored_at < current_timestamp() - INTERVAL 48 HOURS
-               OR scored_at > current_timestamp()
-               OR segment_label IS NULL OR segment_label NOT IN ('Low frequency','Medium frequency','High frequency')
-               OR churn_probability IS NULL OR churn_probability NOT BETWEEN 0 AND 1
-               OR NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END)) = 0
-    )
-"""
 
 QUERIES = {
     "total_revenue": METRIC_QUERIES["revenue"],
@@ -403,21 +408,21 @@ QUERIES = {
         FROM {CATALOG}.retail_quality.quality_results
         WHERE status != 'PASS' ORDER BY severity, failure_pct DESC LIMIT 10
     """,
-    "anomaly": f"""
-        SELECT COUNT(*) AS total_anomalies,
-               ROUND(AVG(anomaly_score_raw), 4) AS avg_score
-        FROM {CATALOG}.retail_ml.churn_predictions WHERE is_anomaly = 1
+    "anomaly": f"""{SCORE_INVENTORY}
+        SELECT COUNT(CASE WHEN is_anomaly = 1 THEN 1 END) AS total_anomalies,
+               ROUND(AVG(CASE WHEN is_anomaly = 1 THEN anomaly_score_raw END), 4) AS avg_score
+        FROM scores CROSS JOIN population HAVING COUNT(*) > 0
     """,
     "churn": f"""{SCORE_INVENTORY}
         SELECT churn_predicted, COUNT(*) AS count,
                ROUND(AVG(churn_probability), 4) AS avg_probability,
                ROUND(100.0D * MAX(churn_count) / MAX(size), 2) AS predicted_churn_rate_pct
-        FROM {CATALOG}.retail_ml.churn_predictions CROSS JOIN population
+        FROM scores CROSS JOIN population
         GROUP BY churn_predicted ORDER BY churn_predicted DESC LIMIT 2
     """,
     "segment": f"""{SCORE_INVENTORY}
         SELECT segment_label, COUNT(*) AS count
-        FROM {CATALOG}.retail_ml.churn_predictions CROSS JOIN population
+        FROM scores CROSS JOIN population
         GROUP BY segment_label ORDER BY count DESC, segment_label LIMIT 3
     """,
     "status": METRIC_QUERIES["pipeline_runs"],
@@ -506,10 +511,10 @@ def chat():
         return jsonify({"response": "Please keep your message under 2,000 characters."}), 400
     user_query = data["message"].strip().lower()
     if not user_query:
-        return jsonify({"response": "Please ask a question about your retail data."})
+        return jsonify({"response": "Please ask a question about your retail data."}), 400
 
     # Help
-    if any(k in user_query for k in ["help", "what can you", "capabilities"]):
+    if user_query.rstrip("?.!") in {"help", "what can you do", "capabilities", "show capabilities"}:
         return jsonify({
             "response": "I can answer questions about:\n"
                        "• Revenue and sales by channel\n"
@@ -561,13 +566,13 @@ def chat():
             return jsonify({"response": "The published revenue total is unavailable."})
     if matched == "pass_rate" and not rows:
         return jsonify({"response": "A single recent, reconciled quality result is unavailable."})
-    if not rows and matched in {"segment", "churn"}:
+    if not rows and matched in {"segment", "churn", "anomaly"}:
         return jsonify({"response": "A complete, recent customer scoring population is unavailable."})
     if not rows:
-        return jsonify({"response": f"No data found. Make sure the E2E job has been run to populate {CATALOG}.{matched} tables."})
+        return jsonify({"response": "No rows matched this report. Check the corresponding pipeline or validation results."})
 
     if rows and "error" in rows[0]:
-        return jsonify({"response": f"Query error: {rows[0]['error']}"})
+        return jsonify({"response": f"Query error: {rows[0]['error']}"}), 503
 
     # Format response
     agent_name = AGENT_DESCRIPTIONS.get(matched, matched)
@@ -674,15 +679,12 @@ HTML = '''
     <ul>
       <li><code>workspace.retail_gold.daily_sales_summary</code> — Revenue by day and channel</li>
       <li><code>workspace.retail_gold.customer_kpis</code> — Per-customer KPIs</li>
-      <li><code>workspace.retail_gold.customer_360</code> — Unified customer view</li>
       <li><code>workspace.retail_gold.data_quality_kpi</code> — DQ pass rate</li>
-      <li><code>workspace.retail_gold.active_anomaly_kpi</code> — Anomaly rate</li>
       <li><code>workspace.retail_gold.product_kpis</code> — Product performance</li>
       <li><code>workspace.retail_gold.store_performance</code> — Store performance</li>
-      <li><code>workspace.retail_ml.churn_predictions</code> — Churn model output</li>
-      <li><code>workspace.retail_ml.active_customer_segments</code> — Segmentation results</li>
-      <li><code>workspace.retail_ml.active_anomaly_scores</code> — Anomaly detection</li>
+      <li><code>workspace.retail_ml.churn_predictions</code> — Churn, segmentation and anomaly scores</li>
       <li><code>workspace.retail_quality.quality_results</code> — DQ check results</li>
+      <li><code>workspace.retail_monitoring.curation_publication</code> — Published curation receipt</li>
       <li><code>workspace.retail_monitoring.pipeline_runs</code> — Pipeline audit</li>
       <li><code>workspace.retail_monitoring.validation_results_latest</code> — Validation checks</li>
       <li><code>workspace.retail_monitoring.streaming_metrics</code> — Streaming health</li>
@@ -695,8 +697,10 @@ function scoreFreshness(value, now = Date.now()) {
   // Databricks timestamps without an offset use the SQL warehouse UTC setting.
   const timestamp = String(value).replace(' ', 'T');
   const utc = /(?:Z|[+-][0-9][0-9]:[0-9][0-9])$/i.test(timestamp) ? timestamp : timestamp + 'Z';
+  const date = utc.match(/^([0-9]{4}-[0-9]{2}-[0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$/i);
+  if (!date || new Date(date[1]).toJSON()?.slice(0, 10) !== date[1]) return 'Freshness unavailable';
   const parsed = Date.parse(utc);
-  if (!Number.isFinite(parsed) || parsed > now + 300000) return 'Freshness unavailable';
+  if (!Number.isFinite(parsed) || parsed > now) return 'Freshness unavailable';
   return now - parsed > 48 * 60 * 60 * 1000 ? 'Stale: more than 48 hours old' : 'Updated within 48 hours';
 }
 
@@ -752,7 +756,8 @@ async function loadMetrics() {
     if (data.validation) {
       const passed = data.validation.find(v => v.status === 'PASS')?.count || 0;
       const failed = data.validation.find(v => v.status === 'FAIL')?.count || 0;
-      grid.append(card('Validation', passed + ' passed', failed + ' failed'));
+      const skipped = data.validation.find(v => v.status === 'SKIP')?.count || 0;
+      grid.append(card('Validation', passed + ' passed', failed + ' failed · ' + skipped + ' skipped'));
     }
 
     const runs = document.getElementById('pipeline-runs');
@@ -809,7 +814,7 @@ function displayMoney(value) {
 }
 
 function displayValue(value, prefix = '', suffix = '') {
-  if (value == null || (typeof value === 'string' && !value.trim())) return 'Unavailable';
+  if (!['number', 'string'].includes(typeof value) || (typeof value === 'string' && !value.trim())) return 'Unavailable';
   if (prefix === '$') {
     const money = displayMoney(value);
     return money === 'Unavailable' ? money : money + suffix;

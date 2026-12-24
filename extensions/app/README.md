@@ -32,11 +32,11 @@ The `/healthz` endpoint reports process liveness. Complete metrics responses are
 
 The metrics and chat require a published curation receipt with a nonblank publication ID, matching nonblank transformation versions, and a valid publication timestamp before running curated queries.
 
-Null numeric values display as unavailable rather than zero. When model scores are available, the dashboard shows their latest source timestamp.
+Null or nonnumeric metric values display as unavailable. Runtime validation separately shows passed, failed and skipped checks. When model scores are available, the dashboard shows their latest source timestamp.
 
 The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL.
 
-The App uses a fixed query router. “Customer segmentation” returns up to three frequency groups. “Predicted customer churn rate” reports the overall percentage of scored customers with probability at least 0.5, alongside counts and mean probabilities for each predicted class. These are synthetic predictions. Requests for observed or matured churn, unsupported model breakdowns, profit or gross revenue are declined. Both model queries require one scoring run, unique nonblank customer identities, valid group and prediction evidence, and scores no older than 48 hours or later than the warehouse clock.
+The App uses a fixed query router. “Customer segmentation” returns up to three frequency groups. “Predicted customer churn rate” reports the overall percentage of scored customers with probability at least 0.5, alongside counts and mean probabilities for each predicted class. These are synthetic predictions. Requests for observed or matured churn, unsupported model breakdowns, profit or gross revenue are declined. The dashboard metrics and all three model chat queries require one scoring run, unique nonblank customer identities, valid groups and churn/anomaly flags, and scores no older than 48 hours or later than the warehouse clock. Zero anomalies is meaningful only with a complete eligible score population.
 
 “Total revenue” and “Average order value” use the published net sales aggregate. Channel sales, product and store rankings use their respective fixed queries. Only the customer leaderboard and customer KPI commands select named customer rows. “Quality pass rate” reads the dashboard KPI. “Pipeline status” uses the dashboard’s five most recent run records and excludes diagnostic messages.
 
@@ -53,7 +53,7 @@ The app validates the configured SQL warehouse ID before submitting any statemen
 
 ### Review effective data grants
 
-Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. The command uses read-only requests and exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
+Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. Missing runtime state is reported as unavailable while the permission results remain visible. The command uses read-only requests and exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
 # Optional exact-decimal candidate reader
 
 The original reader remains the default. An approved deployment can opt into

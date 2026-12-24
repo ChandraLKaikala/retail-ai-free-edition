@@ -40,7 +40,7 @@ def sql_contract():
 
 
 def file_digest(path):
-    if not 0 < path.stat().st_size <= MAX_BYTES:
+    if not 12 <= path.stat().st_size <= MAX_BYTES:
         raise ValueError("Public Parquet batch is missing or oversized")
     with path.open("rb") as data:
         if data.read(4) != b"PAR1":
@@ -105,6 +105,10 @@ def publish(path, revision, expected_digest):
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
         raise ValueError("Staged history file did not match the protected revision or digest")
+    comparable = comparable_columns(columns, primary_key)
+    attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+    if not re.fullmatch(r"[0-9]{1,20}-[0-9]{1,12}", attempt):
+        raise ValueError("Unexpected GitHub run attempt")
     sql = refresh.statement
     schema = refresh.SCHEMA + "_history"
     catalog, namespace = map(identifier, schema.split("."))
@@ -127,17 +131,14 @@ def publish(path, revision, expected_digest):
     if volume_info != [[MARKER, "MANAGED"]]:
         raise ValueError("Unrecognized public history ingress volume")
     table_info = sql(
-        f"SELECT comment, data_source_format FROM {catalog}.information_schema.tables "
+        f"SELECT comment, data_source_format, table_type FROM {catalog}.information_schema.tables "
         "WHERE table_schema = :schema AND table_name = :name",
         {"schema": namespace, "name": TABLE},
     )
-    if table_info and table_info != [[MARKER, "DELTA"]]:
+    if table_info and table_info != [[MARKER, "DELTA", "MANAGED"]]:
         raise ValueError("Unrecognized public history table")
 
     # Unique per workflow attempt. Avoid reuse after a partial or unacknowledged upload.
-    attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-    if not re.fullmatch(r"[0-9]{1,20}-[0-9]{1,12}", attempt):
-        raise ValueError("Unexpected GitHub run attempt")
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path)
@@ -158,7 +159,7 @@ SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
 FROM {staging} WHERE FALSE""")
     sql(merge_sql(table, staging, columns, primary_key),
         {"digest": expected_digest, "revision": revision})
-    changed = differences(comparable_columns(columns, primary_key))
+    changed = differences(comparable)
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
 count_if(dst.{primary_key} IS NULL OR ({changed}))
 FROM {staging} src
@@ -169,10 +170,21 @@ LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
     print(table, "reconciled", result[0][0], "source rows", flush=True)
 
 
+def unique_receipt_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate public history receipt field")
+        fields[key] = value
+    return fields
+
+
 def main(command):
     path = Path(os.environ["RUNNER_TEMP"]) / "public-history.parquet"
     receipt = path.with_suffix(".json")
     revision = os.environ["GITHUB_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise ValueError("Unexpected public history revision or branch")
     if command == "fetch":
         if path.exists() or receipt.exists():
             raise ValueError("Public history scratch file already exists")
@@ -185,9 +197,14 @@ def main(command):
             if isinstance(upstream_revision, str) and re.fullmatch(r"[0-9a-f]{40}", upstream_revision):
                 print("Upstream dataset revision", upstream_revision, flush=True)
     elif command == "publish":
-        manifest = json.loads(receipt.read_text(encoding="utf-8"))
-        if (manifest["revision"] != revision or os.environ["GITHUB_REF"] != "refs/heads/main"
-                or not re.fullmatch(r"[a-f0-9]{64}", manifest["digest"])):
+        with receipt.open("rb") as stream:
+            raw_manifest = stream.read(513)
+        if len(raw_manifest) > 512:
+            raise ValueError("Unverified public history manifest")
+        manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
+        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest"}
+                or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])):
             raise ValueError("Unverified public history manifest")
         publish(path, revision, manifest["digest"])
     else:

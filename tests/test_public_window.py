@@ -82,3 +82,41 @@ class PublicWindowTests(unittest.TestCase):
             query = "".join(ds["queryLines"]).replace("`", "")
             self.assertIn(runner.SCHEMA + ".gold", query)
             self.assertTrue(query.startswith("SELECT "))
+
+    def test_fetch_keeps_full_decimal_precision_for_validation(self):
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        context = MagicMock()
+        context.__enter__.return_value = SimpleNamespace(status=200, read=lambda _: b'{"amount": 1000000000.00000001}')
+        with patch.object(runner, "build_opener") as opener:
+            opener.return_value.open.return_value = context
+            parsed = runner.fetch(runner.source.FEED_URL)
+        self.assertEqual(parsed["amount"], Decimal("1000000000.00000001"))
+
+    def test_changed_stage_payload_cannot_publish_even_with_matching_revision(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "RUNNER_TEMP": directory, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner, "publish") as publish:
+            path = Path(directory) / "public-window.json"
+            at = datetime.now(timezone.utc).isoformat()
+            valid_digest = runner.digest(runner.pack(ROWS))
+            path.write_text(runner.encode([at, [{"code": "changed"}], SHA, valid_digest]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "payload digest"):
+                runner.main("publish")
+            publish.assert_not_called()
+            path.write_text(runner.encode([at, ROWS, SHA, valid_digest]), encoding="utf-8")
+            runner.main("publish")
+            publish.assert_called_once_with(ROWS, at, SHA)
+
+    def test_stage_receipt_read_is_bounded_before_json_parsing(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"RUNNER_TEMP": directory}):
+            path = Path(directory) / "public-window.json"
+            path.write_bytes(b"x" * (runner.MAX_SIZE + 513))
+            with self.assertRaisesRegex(ValueError, "size bound"):
+                runner.main("publish")

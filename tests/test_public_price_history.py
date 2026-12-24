@@ -34,6 +34,14 @@ class OpenPricesDownloadTests(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError, "published"):
                                 history._download_export(path)
 
+    def test_malformed_export_metadata_is_rejected_at_the_boundary(self):
+        details = {"sha": "a" * 40, "cardData": {"license": "odbl"}}
+        for responses in (([],), ({**details, "cardData": None},), (details, None),
+                          (details, [None]), (details, [{"path": "prices.parquet", "size": 10, "lfs": []}])):
+            with self.subTest(responses=responses), patch.object(history, "_metadata", side_effect=responses):
+                with self.assertRaisesRegex(ValueError, "metadata|license"):
+                    history._export_revision()
+
     def test_https_host_and_port_are_checked_for_redirects(self):
         redirect = history._DatasetRedirect(history._FILE_HOSTS)
         for url in ("http://huggingface.co/file", "https://huggingface.co.evil.invalid/file",
@@ -122,6 +130,21 @@ class OpenPricesProjectionTests(unittest.TestCase):
                 history.build(self.path)
         self.assertEqual(self.path.read_bytes(), b"prior artifact")
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_historical_negative_reference_price_keeps_verified_artifact(self):
+        self.connection.execute("UPDATE fixture SET price_without_discount = -0.01 WHERE id = 1")
+        self.path.write_bytes(b"verified")
+        with patch.object(history, "_download_export", side_effect=self._fixture_download):
+            with self.assertRaisesRegex(ValueError, "invalid observation identifiers, counts, or amounts"):
+                history.build(self.path)
+        self.assertEqual(self.path.read_bytes(), b"verified")
+
+    def test_bulk_export_does_not_expand_non_ascii_country_into_an_ascii_code(self):
+        self.connection.execute("UPDATE fixture SET location_osm_address_country_code = 'uſ' WHERE id = 1")
+        with patch.object(history, "_download_export", side_effect=self._fixture_download):
+            history.build(self.path)
+        self.assertEqual(self.connection.read_parquet(str(self.path)).select("country_code").fetchall(),
+                         [(None,), ("FR",), (None,)])
 
 
 if __name__ == "__main__":

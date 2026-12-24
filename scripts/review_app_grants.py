@@ -51,7 +51,8 @@ def review(client, catalog, tables):
             result["missing"].append({"object": name, "privileges": sorted(expected - actual)})
         if actual - expected:
             result["extra"].append({"object": name, "privileges": sorted(actual - expected)})
-    result["app_state"] = app.app_status.state.value
+    state = getattr(getattr(app, "app_status", None), "state", None)
+    result["app_state"] = getattr(state, "value", state) or "UNAVAILABLE"
     result["active_snapshot_present"] = app.active_deployment is not None
     result["required_tables"] = len(tables)
     return result

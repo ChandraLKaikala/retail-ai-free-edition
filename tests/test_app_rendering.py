@@ -294,6 +294,9 @@ def test_score_freshness_is_explicit_and_deterministic():
       assert.equal(scoreFreshness('2026-12-10 11:00:00', now), 'Updated within 48 hours');
       assert.match(scoreFreshness('2026-12-07T00:00:00Z', now), /^Stale/);
       assert.equal(scoreFreshness('bad', now), 'Freshness unavailable');
+      assert.equal(scoreFreshness('2026-02-29T11:00:00Z', now), 'Freshness unavailable');
+      assert.equal(scoreFreshness('2026-12-10T12:01:00Z', now), 'Freshness unavailable');
+      assert.equal(scoreFreshness('2026-12-10', now), 'Freshness unavailable');
       assert.equal(scoreFreshness('2026-12-11T00:00:00Z', now), 'Freshness unavailable');
     """
     subprocess.run(["node", "-e", script], check=True)
@@ -623,3 +626,24 @@ def test_chat_feature_specific_queries_do_not_route_to_channel_revenue(monkeypat
         result = app.chat()["response"]
         assert calls == [publication, app.QUERIES[agent], publication], message
         assert ("23.45" if agent == "total_revenue" else "fixture") in result
+
+
+def test_chat_distinguishes_help_empty_requests_and_failed_queries(monkeypatch):
+    app = load_retail_app(monkeypatch)
+    calls = []
+    monkeypatch.setattr(app, "run_sql", lambda sql: calls.append(sql) or [{"error": "Generated SQL failure"}])
+
+    app.request.get_json = lambda **kwargs: {"message": "  "}
+    assert app.chat()[1] == 400 and calls == []
+    app.request.get_json = lambda **kwargs: {"message": "help?"}
+    assert "I can answer" in app.chat()["response"] and calls == []
+    app.request.get_json = lambda **kwargs: {"message": "help with streaming"}
+    payload, status = app.chat()
+    assert status == 503 and "Generated SQL failure" in payload["response"]
+    assert calls == [app.QUERIES["streaming"]]
+
+    monkeypatch.setattr(app, "run_sql", lambda sql: [])
+    app.request.get_json = lambda **kwargs: {"message": "anomalies"}
+    assert "scoring population is unavailable" in app.chat()["response"]
+    app.request.get_json = lambda **kwargs: {"message": "streaming"}
+    assert "workspace.streaming" not in app.chat()["response"]

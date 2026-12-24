@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 import re
+import unicodedata
 
 
 HOST = "prices.openfoodfacts.org"
@@ -44,7 +45,10 @@ def _item(record, item_type):
         return code, code
     if item_type == "CATEGORY":
         tag = record.get("category_tag")
-        if not isinstance(tag, str) or not re.fullmatch(r"[a-z]{2,3}:[a-z0-9][a-z0-9-]{0,155}", tag):
+        slug = re.fullmatch(r"[a-z]{2,3}:(.{1,156})", tag) if isinstance(tag, str) else None
+        if (slug is None or unicodedata.category(slug[1][0])[0] not in {"L", "N"}
+                or any(char != "-" and unicodedata.category(char)[0] not in {"L", "M", "N"}
+                       for char in slug[1])):
             raise ValueError("Open Prices returned a missing or malformed category tag")
         return None, tag
     raise ValueError("Open Prices returned an unsupported item type")
@@ -54,7 +58,7 @@ def feed(fetch, today):
     """Read one page and project only the fields suitable for price comparisons."""
     page = fetch(FEED_URL)
     items = page.get("items") if isinstance(page, dict) else None
-    if not isinstance(items, list) or len(items) > PAGE_SIZE:
+    if not isinstance(items, list) or not 1 <= len(items) <= PAGE_SIZE:
         raise ValueError("Open Prices returned an invalid observation page")
 
     earliest_date = today - timedelta(days=WINDOW_DAYS - 1)
@@ -84,14 +88,12 @@ def feed(fetch, today):
         price_unit = record.get("price_per")
         if price_unit is None:
             price_unit = "PRODUCT" if item_type == "PRODUCT" else "UNSPECIFIED"
-        if not isinstance(price_unit, str) or not re.fullmatch(r"[A-Z][A-Z_]{0,31}", price_unit):
-            raise ValueError("Open Prices returned a malformed price unit")
+        elif price_unit not in ("KILOGRAM", "UNIT", "LITER"):
+            raise ValueError("Open Prices returned an unsupported price unit")
 
         location = record.get("location")
         country = location.get("osm_address_country_code") if isinstance(location, dict) else None
-        country_code = country.upper() if isinstance(country, str) else None
-        if country_code is not None and not re.fullmatch(r"[A-Z]{2}", country_code):
-            country_code = None
+        country_code = country.upper() if isinstance(country, str) and re.fullmatch(r"[A-Za-z]{2}", country) else None
         is_discounted = record.get("price_is_discounted")
         observations.append({
             "observation_id": observation_id,

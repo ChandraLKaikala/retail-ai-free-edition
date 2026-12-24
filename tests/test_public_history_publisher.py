@@ -39,7 +39,7 @@ class HistoryPublicationTest(unittest.TestCase):
         for matches, can_merge in (([["2", "1"]], False), ([["1", "1"]], True)):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
-                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA"]],
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
                     [["1", "1", "5"]], matches, [], [["1", "1", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
@@ -63,6 +63,83 @@ class HistoryPublicationTest(unittest.TestCase):
                     [call.args[0] for call in files.call_args_list],
                     ["PUT", "DELETE"] if can_merge else ["PUT"],
                 )
+
+    def test_magic_only_is_not_a_parquet_artifact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            for data in (b"PAR1", b"PAR1PAR1"):
+                path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    publisher.file_digest(path)
+
+    def test_invalid_attempt_and_metadata_stop_before_workspace_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            with (
+                patch.object(publisher.refresh, "statement") as sql,
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "invalid", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "run attempt"):
+                    publisher.publish(path, "a" * 40, digest)
+                with patch.object(publisher.history, "METADATA_COLUMNS", ("missing",), create=True):
+                    with self.assertRaisesRegex(ValueError, "metadata contract"):
+                        publisher.publish(path, "a" * 40, digest)
+                sql.assert_not_called()
+
+    def test_external_delta_cannot_be_adopted_using_only_a_marker(self):
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            with (
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "EXTERNAL"]],
+                ]),
+                patch.object(publisher, "files_request") as files,
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "Unrecognized public history table"):
+                    publisher.publish(path, "a" * 40, digest)
+                files.assert_not_called()
+
+    def test_manifest_rejects_duplicate_unknown_and_oversized_fields(self):
+        revision = "a" * 40
+        digest = "b" * 64
+        valid = f'{{"revision": "{revision}", "digest": "{digest}"}}'
+        invalid = (
+            valid.replace('"digest"', '"revision": "wrong", "digest"'),
+            valid.replace('"digest"', '"unknown": 1, "digest"'),
+            valid + " " * 513,
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"RUNNER_TEMP": directory, "GITHUB_SHA": revision,
+                                    "GITHUB_REF": "refs/heads/main"}),
+            patch.object(publisher, "publish") as publish,
+        ):
+            receipt = Path(directory) / "public-history.json"
+            for contents in invalid:
+                receipt.write_text(contents)
+                with self.assertRaises(ValueError):
+                    publisher.main("publish")
+            publish.assert_not_called()
+            receipt.write_text(valid)
+            publisher.main("publish")
+            publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest)
+
+    def test_bad_workflow_revision_rejects_fetch_before_upstream_requests(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"RUNNER_TEMP": directory, "GITHUB_SHA": "unversioned",
+                                    "GITHUB_REF": "refs/heads/main"}),
+            patch.object(publisher.history, "build") as build,
+        ):
+            with self.assertRaisesRegex(ValueError, "revision or branch"):
+                publisher.main("fetch")
+            build.assert_not_called()
 
     def test_foreign_workspace_is_rejected_before_upload(self):
         with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid", "DATABRICKS_TOKEN": "test"}):

@@ -432,36 +432,58 @@ def test_actual_dashboard_bands_separate_model_flag_from_display_and_unknown(spa
     spark.catalog.dropTempView("pinned_churn_predictions")
 
 
-@pytest.mark.parametrize("fault", [None, "mixed", "duplicate", "bad_flag", "stale"])
-def test_app_chat_aggregates_only_one_valid_scored_population(spark, monkeypatch, fault):
+@pytest.mark.parametrize("fault", [None, "mixed", "duplicate", "bad_flag", "stale", "future",
+                                    "invalid_anomaly_flag", "nonfinite_anomaly"])
+def test_app_score_surfaces_require_one_valid_scored_population(spark, monkeypatch, fault):
     from test_app_rendering import load_retail_app
 
     app = load_retail_app(monkeypatch)
     now = datetime.now(timezone.utc)
-    data = [("A", "run", now, "Low frequency", 0, 0.05),
-            ("B", "run", now, "Low frequency", 0, 0.45),
-            ("C", "run", now, "High frequency", 1, 0.75)]
+    data = [("A", "run", now, "Low frequency", 0, 0.05, 0, -0.2),
+            ("B", "run", now, "Low frequency", 0, 0.45, 0, -0.4),
+            ("C", "run", now, "High frequency", 1, 0.75, 1, 0.3)]
     if fault == "mixed":
-        data[0] = ("A", "other", now, "Low frequency", 0, 0.05)
+        data[0] = ("A", "other", *data[0][2:])
     elif fault == "duplicate":
         data.append(data[0])
     elif fault == "bad_flag":
-        data[0] = ("A", "run", now, "Low frequency", 1, 0.05)
+        data[0] = (*data[0][:4], 1, *data[0][5:])
     elif fault == "stale":
-        data[0] = ("A", "run", now - timedelta(hours=49), "Low frequency", 0, 0.05)
+        data[0] = (*data[0][:2], now - timedelta(hours=49), *data[0][3:])
+    elif fault == "future":
+        data[0] = (*data[0][:2], now + timedelta(hours=1), *data[0][3:])
+    elif fault == "invalid_anomaly_flag":
+        data[0] = (*data[0][:6], 1, data[0][7])
+    elif fault == "nonfinite_anomaly":
+        data[0] = (*data[0][:7], float("inf"))
     spark.createDataFrame(data, "customer_id string, scoring_run_id string, scored_at timestamp, "
-                          "segment_label string, churn_predicted int, churn_probability double").createTempView("app_scores")
+                          "segment_label string, churn_predicted int, churn_probability double, "
+                          "is_anomaly int, anomaly_score_raw double").createTempView("app_scores")
     try:
-        def query(name):
-            return spark.sql(app.QUERIES[name].replace(f"{app.CATALOG}.retail_ml.churn_predictions", "app_scores")).collect()
-        churn = query("churn")
-        segments = query("segment")
+        def query(statement):
+            return spark.sql(statement.replace(f"{app.CATALOG}.retail_ml.churn_predictions", "app_scores")).collect()
+
+        dashboard = query(app.METRIC_QUERIES["scores"])
+        anomaly = query(app.QUERIES["anomaly"])
+        churn = query(app.QUERIES["churn"])
+        segments = query(app.QUERIES["segment"])
         if fault:
-            assert not churn and not segments
+            assert dashboard == anomaly == churn == segments == []
         else:
             assert {row.predicted_churn_rate_pct for row in churn} == {33.33}
             assert {row.churn_predicted: row["count"] for row in churn} == {0: 2, 1: 1}
             assert {row.segment_label: row["count"] for row in segments} == {"Low frequency": 2, "High frequency": 1}
+            assert [(row.total_anomalies, row.avg_score) for row in anomaly] == [(1, 0.3)]
+            total, = [row for row in dashboard if row.is_total == 1]
+            assert (total.customers, total.anomaly_count, total.churn_count) == (3, 1, 1)
+            spark.createDataFrame([(*row[:6], 0, -0.5) for row in data],
+                                  spark.table("app_scores").schema).createTempView("clean_scores")
+            try:
+                zero, = spark.sql(app.QUERIES["anomaly"].replace(
+                    f"{app.CATALOG}.retail_ml.churn_predictions", "clean_scores")).collect()
+                assert (zero.total_anomalies, zero.avg_score) == (0, None)
+            finally:
+                spark.catalog.dropTempView("clean_scores")
     finally:
         spark.catalog.dropTempView("app_scores")
 
