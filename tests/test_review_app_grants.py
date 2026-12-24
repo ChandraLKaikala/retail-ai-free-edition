@@ -10,8 +10,8 @@ audit = runpy.run_path(str(ROOT / "scripts/review_app_grants.py"), run_name="ret
 
 
 def fixture(grants, page=None):
-    def read(kind, target, *, principal):
-        assert principal == "fixture"
+    def read(kind, target, *, principal, max_results, page_token):
+        assert (principal, max_results) == ("fixture", 0)
         privileges = [NS(privilege=NS(value=value)) for value in grants.get(target, [])]
         return NS(next_page_token=page, privilege_assignments=[NS(privileges=privileges)])
     return NS(grants=NS(get_effective=read), apps=NS(get=lambda name: NS(
@@ -44,3 +44,27 @@ def test_missing_app_runtime_status_does_not_hide_grant_discrepancies():
     result = audit["review"](client, "workspace", {"retail_ml.churn_predictions"})
     assert result["app_state"] == "UNAVAILABLE"
     assert {"object": "workspace.retail_ml.churn_predictions", "privileges": ["SELECT"]} in result["missing"]
+
+
+def test_effective_grants_consume_empty_and_inherited_pages():
+    tokens = []
+
+    def read(kind, target, *, principal, max_results, page_token):
+        assert (kind, target, principal, max_results) == ("table", "workspace.retail_gold.example", "fixture", 0)
+        tokens.append(page_token)
+        if page_token is None:
+            return NS(next_page_token="later", privilege_assignments=[])
+        assert page_token == "later"
+        return NS(next_page_token=None, privilege_assignments=[NS(privileges=[NS(privilege=NS(value="SELECT"))])])
+
+    assert audit["effective_access"](NS(grants=NS(get_effective=read)), "table", "workspace.retail_gold.example", "fixture") == {"SELECT"}
+    assert tokens == [None, "later"]
+
+
+@pytest.mark.parametrize("page_token", ["repeat", " ", 42])
+def test_invalid_or_repeated_grant_pages_cannot_certify_access(page_token):
+    def read(*args, **kwargs):
+        return NS(next_page_token=page_token, privilege_assignments=[])
+
+    with pytest.raises(RuntimeError, match="incomplete"):
+        audit["effective_access"](NS(grants=NS(get_effective=read)), "table", "workspace.retail_gold.example", "fixture")

@@ -6,6 +6,10 @@ from datetime import date
 
 MAX_INVENTORY_ROWS = 10000
 
+def valid_optional_count(value, *options):
+    return value is None or (type(value) is int and value in options)
+
+
 def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
     """No partial result may be used as evidence that an artifact is unreferenced."""
     deadline = clock() + 90
@@ -39,11 +43,11 @@ def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause
         data = getattr(result, "result", None)
         if (manifest is None or data is None or getattr(manifest, "truncated", None) is not False
                 or getattr(data, "next_chunk_index", None) is not None
-                or getattr(data, "next_chunk_internal_link", None)
-                or getattr(data, "external_links", None)
-                or getattr(data, "chunk_index", None) not in (None, 0)
-                or getattr(data, "row_offset", None) not in (None, 0)
-                or getattr(manifest, "total_chunk_count", None) not in (None, 0, 1)):
+                or getattr(data, "next_chunk_internal_link", None) is not None
+                or getattr(data, "external_links", None) is not None
+                or not valid_optional_count(getattr(data, "chunk_index", None), 0)
+                or not valid_optional_count(getattr(data, "row_offset", None), 0)
+                or not valid_optional_count(getattr(manifest, "total_chunk_count", None), 0, 1)):
             raise RuntimeError("Retention reference inventory is incomplete")
         rows = getattr(data, "data_array", None)
         total = getattr(manifest, "total_row_count", None)
@@ -51,7 +55,7 @@ def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause
             rows = []
         if (not isinstance(rows, list) or type(total) is not int or total != len(rows)
                 or any(not isinstance(row, (list, tuple)) for row in rows)
-                or getattr(data, "row_count", None) not in (None, total)
+                or not valid_optional_count(getattr(data, "row_count", None), total)
                 or (rows and getattr(manifest, "total_chunk_count", None) == 0)):
             raise RuntimeError("Retention reference inventory is incomplete")
         if len(rows) > MAX_INVENTORY_ROWS:

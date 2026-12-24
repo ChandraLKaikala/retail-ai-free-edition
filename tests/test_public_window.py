@@ -120,3 +120,67 @@ class PublicWindowTests(unittest.TestCase):
             path.write_bytes(b"x" * (runner.MAX_SIZE + 513))
             with self.assertRaisesRegex(ValueError, "size bound"):
                 runner.main("publish")
+
+    def test_matching_comment_cannot_adopt_external_table_or_nonview(self):
+        bronze_comment = runner.MARKER + " " + runner.digest(runner.definitions(runner.SCHEMA + ".")["bronze"])
+        for current in (
+            [["snapshots", runner.MARKER, "EXTERNAL", "DELTA"]],
+            [["snapshots", runner.MARKER, "MANAGED", "PARQUET"]],
+            [["bronze", bronze_comment, "MANAGED", "DELTA"]],
+            [["bronze", bronze_comment, "VIEW", None]] * 2,
+        ):
+            with self.subTest(current=current), patch.object(runner, "statement", side_effect=[
+                [], [[runner.MARKER]], current,
+            ]) as sql:
+                with self.assertRaisesRegex(ValueError, "Unrecognized object"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 3)
+
+    def test_current_snapshot_with_invalid_or_future_time_is_rejected(self):
+        now = datetime.now(timezone.utc).isoformat()
+        digest = runner.digest(runner.pack(ROWS))
+        for bad_time in ("not-a-timestamp", (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()):
+            with self.subTest(bad_time=bad_time), patch.object(runner, "install"), patch.object(
+                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, SHA, bad_time]]],
+            ):
+                with self.assertRaisesRegex(ValueError, "snapshot readback"):
+                    runner.publish(ROWS, now, SHA)
+
+    def test_fetch_rejects_duplicate_nested_json_fields_and_nonstandard_constants(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        for body in (b'{"items":[{"price":2,"price":3}]}', b'{"items":[{"price":NaN}]}'):
+            with self.subTest(body=body), patch.object(runner, "build_opener") as opener:
+                context = MagicMock()
+                context.__enter__.return_value = SimpleNamespace(status=200, read=lambda _: body)
+                opener.return_value.open.return_value = context
+                with self.assertRaisesRegex(ValueError, "Duplicate public JSON field|Nonfinite public JSON number"):
+                    runner.fetch(runner.source.FEED_URL)
+
+    def test_staged_window_size_is_checked_in_bytes_not_unicode_characters(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"RUNNER_TEMP": directory}):
+            path = Path(directory) / "public-window.json"
+            path.write_text("é" * (runner.MAX_SIZE // 2 + 513), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "size bound"):
+                runner.main("publish")
+
+    def test_matching_view_comment_cannot_certify_different_definition(self):
+        definitions = runner.definitions(runner.SCHEMA + ".")
+        existing = [[name, runner.MARKER + " " + runner.digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                    for name, query in definitions.items()]
+        existing.append(["snapshots", runner.MARKER, "MANAGED", "DELTA"])
+        expected = [[name, query.strip()] for name, query in definitions.items()]
+        for definitions_info in ([], expected[:-1], [*expected[:-1], ["gold", "SELECT 1"]],
+                                 [*expected[:-1], ["gold", None]], expected + [expected[0]]):
+            with self.subTest(definitions_info=definitions_info), patch.object(
+                runner, "statement", side_effect=[[], [[runner.MARKER]], existing, definitions_info],
+            ) as sql:
+                with self.assertRaisesRegex(ValueError, "view definitions"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 4)
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], existing, expected]) as sql:
+            runner.install()
+            self.assertEqual(sql.call_count, 4)

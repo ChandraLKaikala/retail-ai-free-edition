@@ -113,3 +113,20 @@ class PublicSqlCancelTests(unittest.TestCase):
             }):
                 with self.assertRaisesRegex(RuntimeError, "incomplete"):
                     refresh.statement("SELECT 1")
+
+    def test_success_state_does_not_coerce_malformed_readback_to_empty(self):
+        for manifest, data in (
+            ([], None), ({}, []), ({}, {"data_array": {}}), ({}, {"data_array": ""}),
+            ({"total_row_count": False}, {"data_array": []}),
+            ({"total_chunk_count": True}, {"data_array": [["one"]]}),
+            ({}, {"row_offset": False}), ({}, {"chunk_index": 0.0}),
+            ({}, {"data_array": [[{}]]}), ({}, {"data_array": [["one"], []]}),
+            ({"truncated": 0}, {"data_array": [["one"]]}),
+        ):
+            with self.subTest(manifest=manifest, data=data), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value={
+                "statement_id": ID, "status": {"state": "SUCCEEDED"}, "manifest": manifest, "result": data,
+            }):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    refresh.statement("SELECT 1")

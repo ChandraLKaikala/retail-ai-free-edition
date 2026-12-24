@@ -42,6 +42,11 @@ class OpenPricesDownloadTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "metadata|license"):
                     history._export_revision()
 
+    def test_metadata_cannot_overwrite_a_duplicate_provenance_value(self):
+        with patch.object(history, "_open", return_value=BytesIO(b'{"sha":"first","sha":"second"}')):
+            with self.assertRaisesRegex(ValueError, "Duplicate public JSON field"):
+                history._metadata(history.SOURCE_URL)
+
     def test_https_host_and_port_are_checked_for_redirects(self):
         redirect = history._DatasetRedirect(history._FILE_HOSTS)
         for url in ("http://huggingface.co/file", "https://huggingface.co.evil.invalid/file",
@@ -133,6 +138,15 @@ class OpenPricesProjectionTests(unittest.TestCase):
 
     def test_historical_negative_reference_price_keeps_verified_artifact(self):
         self.connection.execute("UPDATE fixture SET price_without_discount = -0.01 WHERE id = 1")
+        self.path.write_bytes(b"verified")
+        with patch.object(history, "_download_export", side_effect=self._fixture_download):
+            with self.assertRaisesRegex(ValueError, "invalid observation identifiers, counts, or amounts"):
+                history.build(self.path)
+        self.assertEqual(self.path.read_bytes(), b"verified")
+
+    def test_negative_amount_below_projected_scale_is_rejected_before_rounding(self):
+        self.connection.execute("ALTER TABLE fixture ALTER price SET DATA TYPE DECIMAL(18,10)")
+        self.connection.execute("UPDATE fixture SET price = -0.000000001 WHERE id = 1")
         self.path.write_bytes(b"verified")
         with patch.object(history, "_download_export", side_effect=self._fixture_download):
             with self.assertRaisesRegex(ValueError, "invalid observation identifiers, counts, or amounts"):

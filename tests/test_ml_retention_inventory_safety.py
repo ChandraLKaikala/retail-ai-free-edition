@@ -151,3 +151,17 @@ def test_sample_only_run_stays_protected(monkeypatch):
         assert policy.review(client_for(versions), "warehouse", "workspace")[1] == [
             ("churn_model", "2", "unreferenced")
         ]
+
+
+@pytest.mark.parametrize("owner,field,bad", [
+    ("result", "row_offset", False), ("result", "chunk_index", 0.0),
+    ("result", "row_count", True), ("manifest", "total_chunk_count", True),
+    ("result", "next_chunk_internal_link", ""),
+])
+def test_noninteger_and_malformed_pagination_cannot_certify_no_model_references(owner, field, bad):
+    service = Mock()
+    result = response([["model-run"]])
+    setattr(getattr(result, owner), field, bad)
+    service.execute_statement.return_value = result
+    with pytest.raises(RuntimeError, match="incomplete"):
+        policy.read_inventory(service, "warehouse", "SELECT 1")

@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 SOURCE = Path(__file__).resolve().parents[1] / "extensions/app/app.py"
+MAX_GRANT_PAGES = 20
 LEGACY = {
     "retail_gold.active_anomaly_kpi", "retail_gold.anomaly_kpi",
     "retail_ml.active_anomaly_scores", "retail_ml.anomaly_scores",
@@ -24,11 +25,20 @@ def app_tables(source):
 
 
 def effective_access(client, kind, name, principal):
-    result = client.grants.get_effective(kind, name, principal=principal)
-    if result.next_page_token:
-        raise RuntimeError("The grant response is incomplete.")
-    return {grant.privilege.value for row in result.privilege_assignments or ()
-            for grant in row.privileges or ()}
+    privileges = set()
+    page_token = None
+    seen_tokens = set()
+    for _ in range(MAX_GRANT_PAGES):
+        result = client.grants.get_effective(kind, name, principal=principal, max_results=0, page_token=page_token)
+        privileges.update(grant.privilege.value for row in result.privilege_assignments or ()
+                          for grant in row.privileges or ())
+        page_token = result.next_page_token
+        if page_token is None or page_token == "":
+            return privileges
+        if not isinstance(page_token, str) or not page_token.strip() or page_token in seen_tokens:
+            break
+        seen_tokens.add(page_token)
+    raise RuntimeError("The grant response is incomplete.")
 
 
 def review(client, catalog, tables):
