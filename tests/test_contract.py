@@ -1009,6 +1009,15 @@ def test_release_regression_gate_and_fallback():
     validate = scope["validate_candidate"]
     valid = {"pr_auc":.78,"f1":.72,"balanced_accuracy":.65,"tp":60,"tn":30}
     validate(valid,.66,{"pr_auc":.77,"f1":.71})
+    for malformed in (
+        {"f1": True}, {"tp": 60.5}, {"tn": True}, {"fp": -1}, {"fn": 2**63},
+        {"precision": 1.1}, {"recall": -0.1}, {"brier_score": 2.0}, {"unreviewed_metric": 0.8},
+    ):
+        with pytest.raises(ValueError):
+            validate(dict(valid, **malformed), .66)
+    with pytest.raises(ValueError, match="incumbent held-out"):
+        validate(valid, .66, {"pr_auc": True, "f1": .71})
+
     for invalid in ({}, {"pr_auc": float("nan"), "f1": .71},
                     {"pr_auc": .77, "f1": float("inf")}, {"pr_auc": -1, "f1": .71},
                     {"pr_auc": .77, "f1": None}):
@@ -1655,3 +1664,19 @@ def test_customer_projection_uses_a_target_type_for_both_date_casts():
         result = db.execute(sql).fetchone()
         assert result["date_of_birth"] is None
         assert result["registration_date"] == "2026-02-01"
+
+
+def test_quality_rejects_negative_underflow_and_count_overflow():
+    import runpy
+    from decimal import Decimal, localcontext
+
+    gate = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["evaluate_quality"]
+    for malformed in (True, None, Decimal("-1E-500"), "", "not numeric"):
+        with pytest.raises(ValueError, match="threshold"):
+            gate(1, 0, malformed)
+    with pytest.raises(ValueError, match="violation count"):
+        gate(2**63, 1, 0)
+    with localcontext() as context:
+        context.prec = 4
+        assert gate(3, 1, Decimal("33.33333333333333333333")) == (33.3333, "FAIL")
+        assert gate(3, 1, Decimal("33.33333333333333333334")) == (33.3333, "PASS")

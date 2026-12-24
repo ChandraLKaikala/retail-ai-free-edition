@@ -154,16 +154,22 @@ def authorized_query(rule, reviewed):
 
 
 def evaluate_quality(total, failed, threshold):
-    from decimal import Decimal
-    import math
+    from decimal import Decimal, InvalidOperation
+    from fractions import Fraction
 
-    if not math.isfinite(float(threshold)) or not 0 <= float(threshold) <= 100:
-        raise ValueError("Quality threshold must be finite and between 0 and 100.")
-    if type(total) is not int or total < 0 or type(failed) is not int or not 0 <= failed <= total:
+    try:
+        if type(threshold) not in (int, float, str, Decimal):
+            raise TypeError("Unsupported threshold type")
+        canonical = Decimal(str(threshold))
+        if not canonical.is_finite() or not 0 <= canonical <= 100:
+            raise ValueError("Threshold is outside the allowed range")
+    except (TypeError, InvalidOperation, ValueError) as error:
+        raise ValueError("Quality threshold must be finite and between 0 and 100.") from error
+    if type(total) is not int or type(failed) is not int or not 0 <= failed <= total <= 2**63 - 1:
         raise ValueError("Quality violation count is outside the dataset size.")
     if total == 0:
-        return 100.0, "FAIL"  # FIX: Empty dataset is treated as FAIL - cannot verify quality on zero records
-    # Decide using exact decimal cross-multiplication, then round only for display.
-    allowed = Decimal(str(threshold)) * Decimal(total)
-    percentage = round(Decimal(failed) * Decimal(100) / Decimal(total), 4)
-    return float(percentage), "PASS" if Decimal(failed) * 100 <= allowed else "FAIL"  # FIX: Use Decimal for precise comparison
+        return 100.0, "FAIL"
+    # Exact integer ratio for the outcome. Decimal's ambient precision and
+    # the display rounding cannot turn a near-boundary failure into a pass.
+    ratio = Fraction(failed * 100, total)
+    return float(round(ratio, 4)), "PASS" if ratio <= canonical else "FAIL"

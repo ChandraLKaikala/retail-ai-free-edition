@@ -162,3 +162,29 @@ def test_writer_start_during_landing_review_blocks_stream_maintenance(new_writer
                 if isinstance(node, ast.FunctionDef) and node.name == "streaming_recovery_eligible")
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), scope)
     assert scope["streaming_recovery_eligible"]() is (not new_writer)
+
+
+@pytest.mark.parametrize("requested_mode", ["", "INSPECT", "inspec", "inspect "])
+def test_unrecognized_notebook_mode_fails_before_maintenance(requested_mode, monkeypatch):
+    import runpy
+
+    monkeypatch.syspath_prepend(str(SOURCE.parent))
+    statements = []
+
+    def run_sql(query):
+        statements.append(query)
+        if query == "SELECT current_catalog() AS catalog":
+            return SimpleNamespace(first=lambda: {"catalog": "workspace"})
+        return SimpleNamespace(first=detail, collect=lambda: [])
+
+    scope = {
+        "spark": SimpleNamespace(sql=run_sql, conf=SimpleNamespace(set=lambda *_: None)),
+        "dbutils": SimpleNamespace(widgets=SimpleNamespace(
+            text=lambda *_: None, dropdown=lambda *_: None,
+            get={"catalog": "workspace", "maintenance_mode": requested_mode,
+                 "report_row_counts": "false", "verified_consumer_retention": "false"}.__getitem__,
+        )),
+    }
+    with pytest.raises(ValueError, match="Unknown Retail maintenance mode"):
+        runpy.run_path(str(SOURCE), init_globals=scope)
+    assert statements == ["SELECT current_catalog() AS catalog"]

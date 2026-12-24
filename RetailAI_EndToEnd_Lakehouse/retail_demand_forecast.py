@@ -14,7 +14,7 @@ FORECAST_EXTRA_INPUTS = ("fact_order_items", "dim_products")
 def pinned_forecast_versions(spark, catalog, orders_version, expected_publication, published_input):
     """Bind forecasts to the same committed generation and orders used for scoring."""
     validate_table_identifier(catalog)
-    if type(orders_version) is not int or orders_version < 0:
+    if type(orders_version) is not int or not 0 <= orders_version <= 2**63 - 1:
         raise ValueError("Invalid forecast order snapshot")
     if published_input() != expected_publication:
         raise RuntimeError("Curation publication changed before pinning forecast inputs")
@@ -23,7 +23,7 @@ def pinned_forecast_versions(spark, catalog, orders_version, expected_publicatio
     for table in FORECAST_EXTRA_INPUTS:
         source = f"{catalog}.retail_silver.{table}"
         version = getattr(spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first(), "version", None)
-        if type(version) is not int or version < 0:
+        if type(version) is not int or not 0 <= version <= 2**63 - 1:
             raise RuntimeError("Missing or invalid forecast source snapshot")
         versions[table] = version
         spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {source} VERSION AS OF {version}")
@@ -36,11 +36,13 @@ def pinned_forecast_versions(spark, catalog, orders_version, expected_publicatio
 def require_forecast_coverage(spark, operations_schema, as_of):
     """Refuse to equate incomplete date coverage with observed zero sales."""
     validate_table_identifier(operations_schema)
+    if type(as_of) is not date:
+        raise ValueError("Demand coverage requires one explicit business date")
     row = spark.sql(f"""
         SELECT COUNT(DISTINCT business_date) AS observed_days FROM {operations_schema}.ingestion_date_coverage
         WHERE business_date BETWEEN date_sub(:origin, {FORECAST_HISTORY_DAYS - 1}) AND :origin
     """, args={"origin": as_of}).first()
-    if row is None or row.observed_days != FORECAST_HISTORY_DAYS:
+    if row is None or type(row.observed_days) is not int or row.observed_days != FORECAST_HISTORY_DAYS:
         raise RuntimeError("Demand baseline requires uninterrupted certified historical coverage")
 
 
@@ -48,8 +50,17 @@ def preserve_issue(spark, table):
     """Copy one complete Delta snapshot per origin under the job's single-writer policy."""
     validate_table_identifier(table)
     version = getattr(spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first(), "version", None)
-    if type(version) is not int or version < 0:
+    if type(version) is not int or not 0 <= version <= 2**63 - 1:
         raise RuntimeError("Invalid published demand snapshot")
+    support = spark.sql(f"""
+        SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS products,
+               COUNT(DISTINCT forecast_origin) AS origins,
+               COUNT_IF(forecast_origin IS NULL OR predicted_units IS NULL OR predicted_units < 0) AS invalid
+        FROM {table} VERSION AS OF {version}
+    """).first()
+    if (support is None or type(support.total) is not int or support.total <= 0
+            or support.total != support.products or support.origins != 1 or support.invalid != 0):
+        raise RuntimeError("Cannot archive an incomplete or mixed demand issue")
     # Like the active table, the history is a managed Delta table. Never
     # mutate an issued origin or fill it with products from a later revision.
     history = table + "_issues"
@@ -67,6 +78,10 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
     """Validate the candidate before replacing the existing managed Delta output."""
     validate_table_identifier(table)
     expected_version, publication_id = expected_publication
+    if (type(as_of) is not date or any(type(versions.get(key)) is not int
+                or not 0 <= versions[key] <= 2**63 - 1
+                for key in ("fact_orders", *FORECAST_EXTRA_INPUTS))):
+        raise ValueError("Invalid demand forecast origin or source version")
     params = {
         "as_of": as_of, "orders_version": versions["fact_orders"],
         "order_items_version": versions["fact_order_items"], "products_version": versions["dim_products"],
@@ -74,6 +89,9 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
     }
     candidate_frame = spark.sql(candidate, args=params)
     candidate_frame.createOrReplaceTempView("retail_demand_candidate")
+    finite_nonnegative = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae")
+    error_checks = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
+                               for name in finite_nonnegative)
     support = spark.sql(f"""
         WITH source AS (
             SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS unique_products FROM ml_input_dim_products
@@ -82,13 +100,34 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
                    COUNT_IF(NOT (holdout_days <=> {FORECAST_HOLDOUT_DAYS})
                          OR NOT (backtest_days <=> {FORECAST_BACKTEST_DAYS})
                          OR NOT (forecast_days <=> {FORECAST_TARGET_DAYS})
-                         OR predicted_units IS NULL OR predicted_units < 0) AS invalid
+                         OR predicted_units IS NULL OR predicted_units < 0
+                         OR {error_checks}
+                         OR holdout_units IS NULL OR holdout_units < 0
+                         OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
+                         OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
+                         OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
+                         OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
+                             OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))
+                         OR NOT (forecast_origin <=> :as_of)
+                         OR NOT (forecast_start <=> date_add(:as_of, 1))
+                         OR NOT (forecast_end <=> date_add(:as_of, {FORECAST_TARGET_DAYS}))
+                         OR NOT (source_start <=> date_sub(:as_of, {FORECAST_HISTORY_DAYS - 1}))
+                         OR NOT (forecast_period <=> 'next_30d')
+                         OR NOT (curation_version <=> :curation_version)
+                         OR NOT (curation_publication_id <=> :publication_id)
+                         OR NOT (orders_delta_version <=> :orders_version)
+                         OR NOT (order_items_delta_version <=> :order_items_version)
+                         OR NOT (products_delta_version <=> :products_version)) AS invalid
             FROM retail_demand_candidate
+        ), unexpected AS (
+            SELECT COUNT(*) AS unexpected_products
+            FROM retail_demand_candidate c LEFT ANTI JOIN ml_input_dim_products p USING(product_id)
         )
-        SELECT * FROM source CROSS JOIN candidate
-    """).first()
+        SELECT * FROM source CROSS JOIN candidate CROSS JOIN unexpected
+    """, args=params).first()
     if (support is None or not support.total or support.total != support.unique_products
-            or support.total != support.forecasts or support.forecasts != support.products or support.invalid != 0):
+            or support.total != support.forecasts or support.forecasts != support.products
+            or support.invalid != 0 or support.unexpected_products != 0):
         raise RuntimeError("Demand baseline has incomplete or ambiguous observations")
     if published_input() != expected_publication:
         raise RuntimeError("Curation publication changed before publishing demand baseline")
@@ -123,7 +162,7 @@ def verified_forecast_product_version(spark, catalog):
     row = rows[0]
     if (type(row.forecast_origin) is not date or row.curation_version != publication.published_version
             or row.curation_publication_id != publication.publication_id
-            or any(type(version) is not int or version < 0 for version in
+            or any(type(version) is not int or not 0 <= version <= 2**63 - 1 for version in
                    (row.orders_delta_version, row.order_items_delta_version, row.products_delta_version))):
         raise RuntimeError("Demand baseline lineage does not match committed curation")
     require_forecast_coverage(spark, f"{catalog}.retail_monitoring", row.forecast_origin)
