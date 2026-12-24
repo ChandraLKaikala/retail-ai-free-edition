@@ -970,9 +970,10 @@ def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
     assert "if index >= 500:" in source
 
 
-def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
+def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results(monkeypatch):
     import runpy
     from types import SimpleNamespace
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     query = runpy.run_path(str(ROOT / "scripts/review_ml_retention.py"))["read_inventory"]
     now = [0]
     cancelled = []

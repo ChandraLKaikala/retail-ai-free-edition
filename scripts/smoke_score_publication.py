@@ -5,6 +5,7 @@ import time
 import uuid
 from pathlib import Path
 import sys
+from warehouse_inline_rows import checked_inline_rows
 
 from databricks.sdk import WorkspaceClient
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"RetailAI_EndToEnd_Lakehouse"))
@@ -55,22 +56,7 @@ def execute_smoke_statement(api, warehouse, query, expected="SUCCEEDED",
         error = getattr(result.status, "error", None)
         if "injected score failure" not in (getattr(error, "message", "") or ""):
             raise RuntimeError("Smoke test failed for a reason other than the injected failure.")
-    data = result.result
-    manifest = getattr(result, "manifest", None)
-    if ((manifest and (getattr(manifest, "truncated", None) is True
-                      or getattr(manifest, "total_chunk_count", None) not in (None, 0, 1)))
-            or (data and (getattr(data, "external_links", None)
-                or getattr(data, "next_chunk_index", None) is not None
-                or getattr(data, "next_chunk_internal_link", None)
-                or getattr(data, "chunk_index", None) not in (None, 0)
-                or getattr(data, "row_offset", None) not in (None, 0)))):
-        raise RuntimeError("Smoke statement returned incomplete readback")
-    rows = (data.data_array or []) if data else []
-    total = getattr(manifest, "total_row_count", None)
-    if (not isinstance(rows, list) or (total is not None and (type(total) is not int or total != len(rows)))
-            or getattr(data, "row_count", None) not in (None, len(rows))):
-        raise RuntimeError("Smoke statement returned incomplete readback")
-    return rows
+    return checked_inline_rows(result, "Smoke statement returned incomplete readback")
 
 
 def check(client, warehouse):

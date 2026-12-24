@@ -4,6 +4,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from warehouse_inline_rows import checked_inline_rows
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.catalog import PermissionsChange, Privilege
@@ -90,15 +91,7 @@ def execute_reader_statement(service, warehouse, statement, *, clock=time.monoto
         raise
     if state != "SUCCEEDED":
         raise RuntimeError(f"Score reader SQL statement ended in {state}")
-    result, manifest = run.result, run.manifest
-    rows = result.data_array or [] if result is not None else []
-    if ((manifest is not None and (manifest.truncated is True or manifest.total_chunk_count not in (None, 0, 1)
-            or manifest.total_row_count not in (None, len(rows))))
-            or (result is not None and (result.next_chunk_index is not None or result.next_chunk_internal_link
-                or result.external_links or result.row_offset not in (None, 0) or result.chunk_index not in (None, 0)
-                or result.row_count not in (None, len(rows))))):
-        raise RuntimeError("Incomplete score reader SQL evidence")
-    return rows
+    return checked_inline_rows(run, "Incomplete score reader SQL evidence")
 
 
 def prepare(client, warehouse, catalog):

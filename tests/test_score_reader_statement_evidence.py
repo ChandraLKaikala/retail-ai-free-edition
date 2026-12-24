@@ -1,6 +1,7 @@
 """Exercise score-reader SQL transport with generated receipts."""
 import ast
 from pathlib import Path
+from runpy import run_path
 import re
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
@@ -13,6 +14,7 @@ def helper():
     tree = ast.parse(path.read_text())
     fn = next(node for node in tree.body if getattr(node, "name", None) == "execute_reader_statement")
     scope = {"re": re, "time": NS(monotonic=lambda: 0, sleep=lambda _: None)}
+    scope.update(run_path(str(Path(__file__).resolve().parents[1] / "scripts/warehouse_inline_rows.py")))
     exec(compile(ast.Module(body=[fn], type_ignores=[]), str(path), "exec"), scope)
     return scope["execute_reader_statement"]
 
@@ -60,6 +62,11 @@ def test_poll_timeout_does_not_fetch_again_after_expiring_and_cancels_receipt():
     reply("SUCCEEDED", manifest=manifest(total_row_count=2), result=result()),
     reply("SUCCEEDED", manifest=manifest(), result=result(next_chunk_index=1)),
     reply("SUCCEEDED", manifest=manifest(), result=result(row_offset=1)),
+    reply("SUCCEEDED", manifest=manifest(total_chunk_count=0), result=result()),
+    reply("SUCCEEDED", manifest=manifest(total_row_count=True), result=result()),
+    reply("SUCCEEDED", manifest=manifest(truncated=0), result=result()),
+    reply("SUCCEEDED", manifest=manifest(), result=result(row_offset=False)),
+    reply("SUCCEEDED", manifest=manifest(), result=result(data_array={"broken": ["1"]})),
 ])
 def test_terminal_success_does_not_certify_malformed_or_partial_results(evidence):
     api = Mock()
