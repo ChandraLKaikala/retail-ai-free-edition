@@ -23,3 +23,5 @@ FROM workspace.retail_public_history.observations
 ```
 
 The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
+
+Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
