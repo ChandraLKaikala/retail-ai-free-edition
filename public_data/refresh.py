@@ -50,12 +50,28 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def decode_json(data, *, parse_float=float):
+    def unique_object(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("Duplicate public JSON field")
+            result[key] = value
+        return result
+
+    def reject_constant(_value):
+        raise ValueError("Nonfinite public JSON number")
+
+    return json.loads(data, parse_float=parse_float, object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
-        return json.loads(data, parse_float=parse_float)
+        return decode_json(data, parse_float=parse_float)
 
 
 def fetch(url):
@@ -277,11 +293,11 @@ def main(command):
                 output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"], digest(payload)]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        with path.open(encoding="utf-8") as staged:
+        with path.open("rb") as staged:
             receipt = staged.read(MAX_SIZE + 513)
         if len(receipt) > MAX_SIZE + 512:
             raise ValueError("Staged observation window exceeds its reviewed size bound")
-        observed, rows, revision, expected_digest = json.loads(receipt)
+        observed, rows, revision, expected_digest = decode_json(receipt)
         if expected_digest != digest(pack(rows)):
             raise ValueError("Staged observation window does not match its payload digest")
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":

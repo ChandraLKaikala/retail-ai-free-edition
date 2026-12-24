@@ -145,3 +145,24 @@ class PublicWindowTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "snapshot readback"):
                     runner.publish(ROWS, now, SHA)
+
+    def test_fetch_rejects_duplicate_nested_json_fields_and_nonstandard_constants(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        for body in (b'{"items":[{"price":2,"price":3}]}', b'{"items":[{"price":NaN}]}'):
+            with self.subTest(body=body), patch.object(runner, "build_opener") as opener:
+                context = MagicMock()
+                context.__enter__.return_value = SimpleNamespace(status=200, read=lambda _: body)
+                opener.return_value.open.return_value = context
+                with self.assertRaisesRegex(ValueError, "Duplicate public JSON field|Nonfinite public JSON number"):
+                    runner.fetch(runner.source.FEED_URL)
+
+    def test_staged_window_size_is_checked_in_bytes_not_unicode_characters(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"RUNNER_TEMP": directory}):
+            path = Path(directory) / "public-window.json"
+            path.write_text("é" * (runner.MAX_SIZE // 2 + 513), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "size bound"):
+                runner.main("publish")

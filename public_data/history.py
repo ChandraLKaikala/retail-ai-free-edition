@@ -1,7 +1,6 @@
 """Build a privacy-minimized historical dataset from the public Open Prices export."""
 
 import hashlib
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -9,6 +8,12 @@ from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+if __package__:
+    from .refresh import decode_json
+else:
+    from refresh import decode_json
 
 
 HOST = "huggingface.co"
@@ -58,7 +63,7 @@ def _metadata(url):
         body = response.read(_MAX_METADATA_BYTES + 1)
     if len(body) > _MAX_METADATA_BYTES:
         raise ValueError("Open Prices dataset metadata exceeded the size limit")
-    return json.loads(body)
+    return decode_json(body)
 
 
 def _export_revision():
@@ -148,12 +153,14 @@ def _project(raw_path, output_path):
     with duckdb.connect(config=config) as connection:
         connection.read_parquet(str(raw_path)).create_view("raw_prices")
         connection.execute(f"CREATE TEMP TABLE observations AS {_PROJECT_SQL}")
-        source_rows, duplicate_rows = connection.execute("""
-            SELECT count(*), count(duplicate_of) FROM raw_prices
+        source_rows, duplicate_rows, negative_amounts = connection.execute("""
+            SELECT count(*), count(duplicate_of), count(*) FILTER (
+                WHERE duplicate_of IS NULL AND (price < 0 OR price_without_discount < 0)
+            ) FROM raw_prices
         """).fetchall()[0]
         metrics = connection.execute("""
             SELECT count(*), count(DISTINCT observation_id),
-                   count(*) FILTER (WHERE observation_id <= 0 OR price < 0 OR price_without_discount < 0),
+                   count(*) FILTER (WHERE observation_id <= 0),
                    min(observation_date), max(observation_date), count(DISTINCT currency),
                    count(DISTINCT country_code), count(*) FILTER (WHERE observation_date IS NULL),
                    count(*) FILTER (WHERE currency IS NULL), count(*) FILTER (WHERE item_label IS NULL),
@@ -162,7 +169,7 @@ def _project(raw_path, output_path):
         """).fetchall()[0]
         (rows, distinct_ids, invalid_rows, first, last, currencies, countries, missing_dates,
          missing_currencies, missing_items, missing_countries) = metrics
-        if not rows or rows != source_rows - duplicate_rows or distinct_ids != rows or invalid_rows:
+        if not rows or rows != source_rows - duplicate_rows or distinct_ids != rows or invalid_rows or negative_amounts:
             raise ValueError("Open Prices export has invalid observation identifiers, counts, or amounts")
         connection.sql("SELECT * FROM observations ORDER BY observation_id").write_parquet(
             str(output_path), compression="zstd",
