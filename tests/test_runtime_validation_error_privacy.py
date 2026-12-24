@@ -49,7 +49,9 @@ def _checks(monkeypatch, workflow_id="123", gold=None, silver=None):
     fs = SimpleNamespace(head=lambda *_: "b" * 32)
     scope = {**contract, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets, fs=fs),
              "COMMITTED_ROWS_SQL": runpy.run_path(str(NOTEBOOK.with_name("retail_stream_recovery.py")))["COMMITTED_ROWS_SQL"],
-             "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "NOW_UTC": None, "checks": checks}
+             "CAT": "workspace", "Row": dict,
+             **runpy.run_path(str(NOTEBOOK.with_name("retail_stream_policy.py"))),
+             **runpy.run_path(str(NOTEBOOK.with_name("retail_demand_forecast.py"))), "RUN_ID": "fixture", "NOW": None, "NOW_UTC": None, "checks": checks}
     scope["required_business_date_queries"] = runpy.run_path(
         str(NOTEBOOK.with_name("retail_quality_policy.py"))
     )["required_business_date_queries"]

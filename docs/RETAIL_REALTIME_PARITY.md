@@ -11,7 +11,7 @@ Both Gold results must be nonempty, have unique minute and channel keys, and agr
 `MATCH` means the retained inputs agree, both serving outputs agree and the latest order states support the groups and counts. Money values are compared between the streams only. The query does not independently certify v1 monetary calculations or compare pipeline ingestion timestamps. A Lakeflow version that still sums historical events can legitimately report `OUTPUT_MISMATCH` when the AvailableNow path resolves current order state. Save the Databricks run and update IDs and compare again after the current-order implementation is deployed. The query uses the existing SQL warehouse and does not refresh either stream, write to a table, or change a checkpoint.
 
 
-AvailableNow execution evidence accepts only a completed, uniquely identified
+The streaming task and runtime validator require canonical positive Databricks workflow IDs. An empty ID means standalone inspection or execution. AvailableNow execution evidence accepts only a completed, uniquely identified
 non-future attempt for the current checkpoint. Spark source-log filenames use
 canonical numeric names such as `0` and `9.compact`. Zero-padded aliases make
 maintenance evidence ambiguous. The notebook opens an attempt receipt after target setup, landing and source

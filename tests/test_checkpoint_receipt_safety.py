@@ -191,3 +191,35 @@ def test_source_log_directory_cannot_be_ignored_as_an_unrelated_entry():
     for filename in ("0/", "0.compact/"):
         with pytest.raises(ValueError, match="directory"):
             processed(0, ["0", filename], read([receipt()]))
+
+
+@pytest.mark.parametrize("value", ["0", "001", "١٢٣", str(2**63), " 42", "42 ", "{{job.run_id}}"])
+def test_stream_and_validator_reject_noncanonical_workflow_identity(value):
+    import ast
+    from types import SimpleNamespace
+
+    for filename, variable in (("06_realtime_streaming.py", "WORKFLOW_RUN_ID"), ("07_runtime_validation.py", "workflow_id")):
+        path = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse" / filename
+        tree = ast.parse(path.read_text())
+        seen = False
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == variable for target in node.targets):
+                assignment = node
+                seen = True
+                continue
+            if seen:
+                after = node
+                break
+        # Exercise the actual input binding, before stream/checkpoint resources.
+        scope = {**POLICY, "dbutils": SimpleNamespace(widgets=SimpleNamespace(get=lambda _: value))}
+        block = [assignment]
+        if filename.startswith("06") and isinstance(after, ast.If):
+            block.append(after)
+        with pytest.raises(ValueError, match="workflow run ID"):
+            exec(compile(ast.Module(body=block, type_ignores=[]), str(path), "exec"), scope)
+
+
+def test_stream_keeps_existing_standalone_execution_marker():
+    bind = POLICY["stream_workflow_id"]
+    assert bind("") == ""
+    assert bind("42") == "42"

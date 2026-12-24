@@ -22,7 +22,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
-from retail_stream_policy import verified_stream_attempt
+from retail_stream_policy import stream_workflow_id, verified_stream_attempt
 from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_agent_contract import (
     EVALUATION_CASES, evaluation_data_identity, evaluation_identity, evaluation_quality_identity,
@@ -158,7 +158,7 @@ if validate_optional:
 else:
     add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
 dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
-workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
+workflow_id = stream_workflow_id(dbutils.widgets.get("stream_workflow_run_id"))
 # Standalone inspection can precede stream initialization. A workflow that
 # already completed notebook 06 must have populated both downstream outputs.
 if workflow_id:

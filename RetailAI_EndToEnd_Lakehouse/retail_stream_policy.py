@@ -11,6 +11,15 @@ MAX_SOURCE_RECEIPTS = 100_000
 MAX_SPARK_LOG_INDEX = 2**63 - 1
 
 
+def stream_workflow_id(value):
+    if value == "":
+        return ""
+    if (not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", value)
+            or int(value) > MAX_SPARK_LOG_INDEX):
+        raise ValueError("Invalid Retail stream workflow run ID")
+    return value
+
+
 def checkpoint_object(line):
     def unique_pairs(pairs):
         result = {}

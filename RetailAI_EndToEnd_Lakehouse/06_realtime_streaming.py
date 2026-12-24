@@ -41,6 +41,7 @@ import json
 import time, uuid
 
 from retail_realtime_sales import EVENT_PAYLOAD_COLUMNS, minute_sales_fields, order_net_revenue, order_state_rank
+from retail_stream_policy import stream_workflow_id
 
 AVAILABLE_ORDER_STATE_RANK = order_state_rank("b")
 AVAILABLE_ORDER_NET = order_net_revenue("c")
@@ -55,15 +56,13 @@ INPUT_PATH = f"{VOLUME_ROOT}/incoming_orders"
 CHECKPOINT = f"{VOLUME_ROOT}/checkpoints/orders_available_now_v4"
 dbutils.widgets.text("events_per_run", "500", "New events this run")
 EVENTS_PER_RUN = max(10, min(5000, int(dbutils.widgets.get("events_per_run"))))
+dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
+WORKFLOW_RUN_ID = stream_workflow_id(dbutils.widgets.get("stream_workflow_run_id"))
 try:
     spark.sql(f"CREATE VOLUME IF NOT EXISTS {CAT}.retail_monitoring.{FILE_VOLUME} COMMENT 'Retail AI Free Edition landing files and streaming checkpoints'")
 except Exception as e:
     raise RuntimeError(f"A writable Unity Catalog volume is required ({type(e).__name__}). Run 00_setup or check permission to create {CAT}.retail_monitoring.{FILE_VOLUME}.") from None
 dbutils.widgets.text("event_batch_id", "", "Landing batch ID")
-dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
-WORKFLOW_RUN_ID = dbutils.widgets.get("stream_workflow_run_id").strip()
-if WORKFLOW_RUN_ID and not WORKFLOW_RUN_ID.isdecimal():
-    raise ValueError("Stream workflow run ID must contain only digits.")
 
 dbutils.widgets.dropdown("recover_missing_dates", "false", ["false", "true"], "Recover missing scheduled dates")
 RUN_ID = uuid.uuid4().hex
