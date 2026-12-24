@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlsplit
 
 
 MAX_SOURCE_RECEIPTS = 100_000
+MAX_SPARK_LOG_INDEX = 2**63 - 1
 
 
 def checkpoint_object(line):
@@ -43,9 +44,15 @@ def committed_source_offset(content):
     if len(lines) != 2:
         raise ValueError("Expected exactly one file-source offset.")
     # Spark writes offset-sequence metadata ahead of the source offset.
-    checkpoint_object(lines[0])
+    metadata = checkpoint_object(lines[0])
+    for field in ("batchTimestampMs", "batchWatermarkMs"):
+        if field in metadata and (type(metadata[field]) is not int
+                or not 0 <= metadata[field] <= MAX_SPARK_LOG_INDEX):
+            raise ValueError("Invalid Spark offset-sequence timestamp.")
+    if "conf" in metadata and not isinstance(metadata["conf"], dict):
+        raise ValueError("Invalid Spark offset-sequence configuration.")
     offset = checkpoint_object(lines[1]).get("logOffset")
-    if type(offset) is not int or offset < 0:
+    if type(offset) is not int or not 0 <= offset <= MAX_SPARK_LOG_INDEX:
         raise ValueError("No committed file-source offset is available.")
     return offset
 
@@ -58,8 +65,10 @@ def certified_checkpoint_end(commits, offsets):
             name = file.name
             if not name.isascii() or not name.isdecimal():
                 continue
+            if len(name) > 19 or (len(name) > 1 and name.startswith("0")):
+                raise ValueError("Ambiguous numeric checkpoint log identity.")
             index = int(name)
-            if name != str(index) or index in logs:
+            if index > MAX_SPARK_LOG_INDEX or index in logs:
                 raise ValueError("Ambiguous numeric checkpoint log identity.")
             logs[index] = file
         return logs
@@ -103,16 +112,18 @@ def verified_stream_attempt(attempts, generation, *, now=None):
 
 
 def processed_landing_files(committed_offset, log_names, read_log, *, expected_parent=None):
-    if type(committed_offset) is not int or committed_offset < 0:
+    if type(committed_offset) is not int or not 0 <= committed_offset <= MAX_SPARK_LOG_INDEX:
         raise ValueError("Invalid committed source offset.")
     numeric, compacted = {}, {}
     for name in log_names:
         stem = name[:-8] if name.endswith(".compact") else name
         if not stem.isascii() or not stem.isdecimal():
             continue
-        index = int(stem)
         target = compacted if name.endswith(".compact") else numeric
-        if stem != str(index) or index in target:
+        if len(stem) > 19 or (len(stem) > 1 and stem.startswith("0")):
+            raise ValueError("Ambiguous checkpoint source log identity.")
+        index = int(stem)
+        if index > MAX_SPARK_LOG_INDEX or index in target:
             raise ValueError("Ambiguous checkpoint source log identity.")
         target[index] = name
     last_compaction = max((offset for offset in compacted if offset <= committed_offset), default=-1)
@@ -142,14 +153,17 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
             path = entry.get("path")
             if not isinstance(path, str) or not path:
                 raise ValueError("Checkpoint source entry is missing its path.")
+            if ("?" in path or "#" in path or any(ord(char) < 32 or ord(char) == 127 for char in path)
+                    or not path.startswith(("/", "dbfs:/")) or path.startswith(("//", "dbfs://"))
+                    or re.search(r"%(?![0-9a-fA-F]{2})", path)):
+                raise ValueError("Checkpoint source URI is not an absolute Databricks landing path.")
             parsed = urlsplit(path)
             if (parsed.scheme not in ("", "dbfs") or parsed.netloc
-                    or parsed.query or parsed.fragment
-                    or not parsed.path.startswith("/")):
+                    or not parsed.path.startswith("/") or parsed.path.startswith("//")):
                 raise ValueError("Checkpoint source URI is not an absolute Databricks landing path.")
             normalized = unquote(parsed.path, errors="strict")
             if (not normalized.startswith("/") or normalized.startswith("//")
-                    or any(part in (".", "..") for part in normalized.split("/"))
+                    or any(part in ("", ".", "..") for part in normalized[1:].split("/"))
                     or any(ord(char) < 32 or ord(char) == 127 for char in normalized)
                     or "\\" in normalized):
                 raise ValueError("Checkpoint receipt refers outside the expected landing directory.")
