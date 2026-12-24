@@ -50,6 +50,28 @@ def load_retail_app(monkeypatch):
     return app
 
 
+
+def test_app_rejects_noninteger_or_malformed_inline_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
+    query = app.QUERIES["quality"]
+    for group, name, invalid in (
+        ("manifest", "truncated", 0), ("manifest", "total_chunk_count", True),
+        ("manifest", "total_row_count", 1.0), ("result", "row_count", True),
+        ("result", "row_offset", False), ("result", "external_links", []),
+        ("result", "data_array", {}), ("result", "data_array", [[{}]]),
+    ):
+        response = SimpleNamespace(
+            status=SimpleNamespace(state="SUCCEEDED"),
+            manifest=SimpleNamespace(schema=SimpleNamespace(columns=[SimpleNamespace(name="x")])),
+            result=SimpleNamespace(data_array=[["1"]]),
+        )
+        setattr(getattr(response, group), name, invalid)
+        app.w = SimpleNamespace(statement_execution=SimpleNamespace(execute_statement=lambda **_: response))
+        assert "error" in app.run_sql(query)[0], (group, name, invalid)
+
 def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     import types
     app = load_retail_app(monkeypatch)
