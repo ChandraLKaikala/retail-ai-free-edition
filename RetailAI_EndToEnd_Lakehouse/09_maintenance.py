@@ -49,11 +49,14 @@ from zoneinfo import ZoneInfo
 from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_stream_policy import certified_checkpoint_end, committed_source_offset, landing_backlog, processed_landing_files
 
-dbutils.widgets.dropdown("maintenance_mode", "weekly", ["weekly", "inspect", "execute"], "Maintenance mode")
+maintenance_modes = ["weekly", "inspect", "execute"]
+dbutils.widgets.dropdown("maintenance_mode", "weekly", maintenance_modes, "Maintenance mode")
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
 dbutils.widgets.dropdown("verified_consumer_retention", "false", ["false", "true"], "Operator confirms consumer recovery window")
 consumer_retention_verified = dbutils.widgets.get("verified_consumer_retention") == "true"
 mode = dbutils.widgets.get("maintenance_mode")
+if mode not in maintenance_modes:
+    raise ValueError("Unknown Retail maintenance mode. Use weekly, inspect, or execute.")
 report_row_counts = dbutils.widgets.get("report_row_counts") == "true"
 local_day = datetime.now(ZoneInfo("America/Chicago"))
 if mode == "weekly" and local_day.weekday() != 6:

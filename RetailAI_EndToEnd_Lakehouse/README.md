@@ -308,7 +308,7 @@ The final job task performs maintenance after validation on Sundays in America/C
 
 `sql/maintenance.sql` inspects ten nonstreaming tables using the `target_catalog` parameter on the existing SQL warehouse. It contains no executable OPTIMIZE or VACUUM statement. Use the maintenance notebook for a separately authorized mutation after reviewing writer, checkpoint, reader and retention evidence.
 
-Use `maintenance_mode=inspect` for Delta file diagnostics without table writes. This mode skips checkpoint eligibility checks. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
+Use `maintenance_mode=inspect` for Delta file diagnostics without table writes. The notebook rejects unrecognized maintenance modes before reading checkpoints or attempting table maintenance. This mode skips checkpoint eligibility checks. Set `report_row_counts=true` to include exact row counts in an investigation. Each inspected table reports elapsed time.
 
 **Warning: `VACUUM` is not undoable.** It permanently deletes unreferenced Delta data files, so time travel to versions older than the retention threshold is lost. The maintenance notebook deliberately uses `RETAIN 168 HOURS` (7 days) — never `RETAIN 0 HOURS` — and it must only be run when no job or stream is writing to the table being vacuumed. Read the header comment in `sql/maintenance.sql` before running it.
 
