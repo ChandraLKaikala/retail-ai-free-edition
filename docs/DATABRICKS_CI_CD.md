@@ -300,3 +300,5 @@ The read-only schedule reporter treats an absent or malformed schedule object as
 The required repository check exercises the public history Parquet contract with its hash-pinned DuckDB dependency on Python 3.12. A wheel installation or import failure fails this check.
 
 The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
+
+The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
