@@ -98,19 +98,20 @@ def test_runtime_rejects_mixed_stale_or_invalid_forecast_lineage(monkeypatch):
     publication = SimpleNamespace(status="PUBLISHED", published_version=COMMITTED[0], publication_id=COMMITTED[1])
     readback = Mock(return_value=publication)
     monkeypatch.setattr(forecast, "read_publication", readback)
+    monkeypatch.setattr(forecast, "table_pin", lambda _, name: {"table": name, "version": 9, "table_id": name})
     row = dict(forecast_origin=ORIGIN, curation_version=COMMITTED[0], curation_publication_id=COMMITTED[1],
                orders_delta_version=8, order_items_delta_version=13, products_delta_version=4)
     for invalid in ([], [row, dict(row, products_delta_version=5)], [dict(row, curation_publication_id="OLD")],
                     [dict(row, orders_delta_version=-1)]):
         spark.sql.return_value.collect.return_value = [SimpleNamespace(**item) for item in invalid]
         with pytest.raises(RuntimeError, match="lineage"):
-            forecast.verified_forecast_product_version(spark, "workspace")
+            forecast.verified_forecast_input_versions(spark, "workspace")
 
     spark.sql.return_value.collect.return_value = [SimpleNamespace(**row)]
-    assert forecast.verified_forecast_product_version(spark, "workspace") == 4
+    assert forecast.verified_forecast_input_versions(spark, "workspace") == (9, 4)
     readback.side_effect = [publication, SimpleNamespace(status="VERIFYING")]
     with pytest.raises(RuntimeError, match="changed"):
-        forecast.verified_forecast_product_version(spark, "workspace")
+        forecast.verified_forecast_input_versions(spark, "workspace")
 
 
 def test_first_issue_is_preserved_before_replacing_active_and_after_success(monkeypatch):
@@ -252,3 +253,28 @@ def test_forecast_additional_sources_cannot_rotate_under_same_version(monkeypatc
     spark.sql.side_effect = sql
     with pytest.raises(RuntimeError, match="forecast source identity"):
         forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, lambda: COMMITTED)
+
+
+def test_forecast_lineage_and_product_validation_use_one_pinned_generation(monkeypatch):
+    spark = Mock()
+    publication = SimpleNamespace(status="PUBLISHED", published_version=COMMITTED[0], publication_id=COMMITTED[1])
+    monkeypatch.setattr(forecast, "read_publication", lambda *_: publication)
+    forecast_table = "workspace.retail_ml.demand_forecast"
+    product_table = "workspace.retail_silver.dim_products"
+    forecast_pin = {"table": forecast_table, "version": 3, "table_id": "forecast"}
+    product_pin = {"table": product_table, "version": 9, "table_id": "products"}
+    pins = {forecast_table: forecast_pin, product_table: product_pin}
+    monkeypatch.setattr(forecast, "table_pin", lambda _, name: pins[name])
+    spark.sql.return_value.collect.return_value = [SimpleNamespace(
+        forecast_origin=ORIGIN, curation_version=COMMITTED[0], curation_publication_id=COMMITTED[1],
+        orders_delta_version=8, order_items_delta_version=13, products_delta_version=4,
+    )]
+    spark.sql.return_value.first.return_value = SimpleNamespace(observed_days=84)
+    version, product_version = forecast.verified_forecast_input_versions(spark, "workspace")
+    assert (version, product_version) == (3, 4)
+    assert "demand_forecast VERSION AS OF 3" in spark.sql.call_args_list[0].args[0]
+
+    calls = iter([forecast_pin, product_pin, {**forecast_pin, "table_id": "replacement"}])
+    monkeypatch.setattr(forecast, "table_pin", lambda *_: next(calls))
+    with pytest.raises(RuntimeError, match="forecast table identity"):
+        forecast.verified_forecast_input_versions(spark, "workspace")

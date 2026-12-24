@@ -30,7 +30,7 @@ from retail_agent_contract import (
     evaluation_quality_identity as core_quality_identity,
 )
 from retail_quality_policy import required_business_date_queries
-from retail_demand_forecast import invalid_forecast_evidence, verified_forecast_product_version
+from retail_demand_forecast import invalid_forecast_evidence, verified_forecast_input_versions
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW_UTC=datetime.now(timezone.utc); NOW=NOW_UTC.replace(tzinfo=None); checks=[]
@@ -97,11 +97,12 @@ except Exception as error:
     add("quality_gate_curation_readback", "core", "FAIL", "ERROR", "PASSED", type(error).__name__)
 
 try:
-    products_version = verified_forecast_product_version(spark, CAT)
+    forecast_version, products_version = verified_forecast_input_versions(spark, CAT)
+    forecast_rows = f"{CAT}.retail_ml.demand_forecast VERSION AS OF {forecast_version} f"
     forecast_products = f"(SELECT product_id FROM {CAT}.retail_silver.dim_products VERSION AS OF {products_version})"
     product_checks = (
-        ("forecast_missing_products", f"{forecast_products} p", f"{CAT}.retail_ml.demand_forecast f"),
-        ("forecast_unexpected_products", f"{CAT}.retail_ml.demand_forecast f", f"{forecast_products} p"),
+        ("forecast_missing_products", f"{forecast_products} p", forecast_rows),
+        ("forecast_unexpected_products", forecast_rows, f"{forecast_products} p"),
     )
     for name, left, right in product_checks:
         unmatched = scalar(f"SELECT COUNT(*) FROM {left} LEFT ANTI JOIN {right} ON p.product_id=f.product_id")
