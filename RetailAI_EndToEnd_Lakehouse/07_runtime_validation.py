@@ -39,6 +39,12 @@ def scalar(sql): return spark.sql(sql).first()[0]
 
 # COMMAND ----------
 
+dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
+optional_mode = dbutils.widgets.get("validate_optional_paths")
+if optional_mode not in {"false", "true"}:
+    raise ValueError("validate_optional_paths must be true or false")
+validate_optional = optional_mode == "true"
+
 expected = [
 'retail_bronze.customers','retail_bronze.orders','retail_bronze.order_items','retail_silver.fact_orders',
 'retail_gold.customer_360','retail_gold.product_kpis','retail_quality.quality_results',
@@ -108,8 +114,6 @@ try:
     add("score_curation_lineage", "ml", "PASS", True, True)
 except Exception as error:
     add("score_curation_lineage", "ml", "FAIL", False, True, type(error).__name__)
-dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
-validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:
     dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
     dbutils.widgets.text("evaluation_run_id", "", "Agent evaluation run ID")
