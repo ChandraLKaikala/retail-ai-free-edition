@@ -9,7 +9,7 @@ import pytest
 def choose(current, previous):
     folder = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
     source = (folder / "04_ml_training.py").read_text(encoding="utf-8")
-    names = {"previous_release","verified_week_payload","get_or_train","select_release","AmbiguousTrainingCandidate"}
+    names = {"previous_release","verified_week_payload","get_or_train","select_release","AmbiguousTrainingCandidate", "rejection_code", "classify_release_fallback"}
     nodes = [n for n in ast.parse(source).body if getattr(n,"name","") in names]
     scope = dict(current_row=current, previous_row=previous,
                  decode_model_release=run_path(str(folder / "retail_score_contract.py"))["decode_model_release"])
