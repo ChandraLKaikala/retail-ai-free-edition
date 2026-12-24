@@ -1621,12 +1621,12 @@ def test_historical_certification_requires_one_completed_receipt():
 
 def test_weekly_release_receipt_requires_unique_valid_payload():
     import ast
-    import json
+    from runpy import run_path
     from types import SimpleNamespace
     import pytest
     source = read_notebook("04_ml_training.py")
     fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_week_payload")
-    scope = {"json": json}
+    scope = {"decode_model_release": run_path(str(NB_DIR / "retail_score_contract.py"))["decode_model_release"]}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), "<weekly-receipt>", "exec"), scope)
     check = scope["verified_week_payload"]
     assert check(SimpleNamespace(copies=1, payload='{"release":"fixture"}')) == {"release": "fixture"}

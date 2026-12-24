@@ -1,6 +1,29 @@
 """Public projections of one canonical Retail score snapshot."""
 
+import json
 import re
+
+MAX_MODEL_RELEASE_BYTES = 2_000_000
+
+
+def decode_model_release(payload):
+    if not isinstance(payload, str) or len(payload.encode("utf-8")) > MAX_MODEL_RELEASE_BYTES:
+        raise ValueError("Missing or oversized model release metadata")
+
+    def unique(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError("Duplicate weekly release JSON key")
+            fields[key] = value
+        return fields
+
+    value = json.loads(payload, object_pairs_hook=unique)
+    json.dumps(value, allow_nan=False)
+    if not isinstance(value, dict) or not value:
+        raise ValueError("Malformed model release metadata")
+    return value
+
 
 def output_queries(scores):
     if not isinstance(scores, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}", scores):

@@ -441,27 +441,17 @@ if not evaluation_only:
         spark, CAT, source_versions["fact_orders"], (curation_version, publication_id), published_input
     )
 week = started.date() - timedelta(days=started.weekday())
+from retail_score_contract import decode_model_release
+
+
 def verified_week_payload(row):
     """A release week must identify exactly one immutable receipt."""
     if row is None or row.copies != 1 or not isinstance(row.payload, str):
         raise RuntimeError("Missing or ambiguous weekly release receipt")
-    def unique_keys(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate weekly release JSON key")
-            result[key] = value
-        return result
-
     try:
-        payload = json.loads(row.payload, object_pairs_hook=unique_keys)
-        # parse_constant alone misses valid JSON exponents that overflow float.
-        json.dumps(payload, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+        return decode_model_release(row.payload)
+    except (TypeError, ValueError, RecursionError) as exc:
         raise RuntimeError("Malformed weekly release receipt") from exc
-    if not isinstance(payload, dict) or not payload:
-        raise RuntimeError("Malformed weekly release receipt")
-    return payload
 
 
 release_rows = spark.sql(f"""SELECT release_week,count(*) AS copies,max(payload) AS payload
