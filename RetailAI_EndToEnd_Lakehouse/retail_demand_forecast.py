@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from retail_candidate_release import table_pin
 from retail_publication import read_publication, validate_table_identifier
 
 FORECAST_HISTORY_DAYS = 84
@@ -9,6 +10,23 @@ FORECAST_TARGET_DAYS = 30
 FORECAST_BACKTEST_DAYS = 21
 FORECAST_HOLDOUT_DAYS = 7
 FORECAST_EXTRA_INPUTS = ("fact_order_items", "dim_products")
+
+
+
+def invalid_forecast_evidence():
+    """The same warehouse predicate guards publication and runtime acceptance."""
+    measures = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae", "predicted_units", "holdout_units")
+    invalid_measure = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
+                                  for name in measures)
+    return f"""{invalid_measure}
+        OR NOT (backtest_mae <=> least(flat_mae, seasonal_mae, last_week_mae))
+        OR NOT (forecast_method <=> CASE WHEN flat_mae <= least(seasonal_mae, last_week_mae) THEN '8_week_mean'
+             WHEN seasonal_mae <= last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END)
+        OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
+        OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
+        OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
+        OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
+            OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))"""
 
 
 def pinned_forecast_versions(spark, catalog, orders_version, expected_publication, published_input):
@@ -20,13 +38,15 @@ def pinned_forecast_versions(spark, catalog, orders_version, expected_publicatio
         raise RuntimeError("Curation publication changed before pinning forecast inputs")
 
     versions = {"fact_orders": orders_version}
+    extra_pins = []
     for table in FORECAST_EXTRA_INPUTS:
         source = f"{catalog}.retail_silver.{table}"
-        version = getattr(spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first(), "version", None)
-        if type(version) is not int or not 0 <= version <= 2**63 - 1:
-            raise RuntimeError("Missing or invalid forecast source snapshot")
-        versions[table] = version
-        spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {source} VERSION AS OF {version}")
+        pin = table_pin(spark, source)
+        versions[table] = pin["version"]
+        extra_pins.append(pin)
+        spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {source} VERSION AS OF {pin['version']}")
+    if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in extra_pins):
+        raise RuntimeError("Physical Retail forecast source identity changed during pinning")
 
     if published_input() != expected_publication:
         raise RuntimeError("Curation publication changed while pinning forecast inputs")
@@ -89,9 +109,6 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
     }
     candidate_frame = spark.sql(candidate, args=params)
     candidate_frame.createOrReplaceTempView("retail_demand_candidate")
-    finite_nonnegative = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae")
-    error_checks = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
-                               for name in finite_nonnegative)
     support = spark.sql(f"""
         WITH source AS (
             SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS unique_products FROM ml_input_dim_products
@@ -100,14 +117,7 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
                    COUNT_IF(NOT (holdout_days <=> {FORECAST_HOLDOUT_DAYS})
                          OR NOT (backtest_days <=> {FORECAST_BACKTEST_DAYS})
                          OR NOT (forecast_days <=> {FORECAST_TARGET_DAYS})
-                         OR predicted_units IS NULL OR predicted_units < 0
-                         OR {error_checks}
-                         OR holdout_units IS NULL OR holdout_units < 0
-                         OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
-                         OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
-                         OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
-                         OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
-                             OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))
+                         OR {invalid_forecast_evidence()}
                          OR NOT (forecast_origin <=> :as_of)
                          OR NOT (forecast_start <=> date_add(:as_of, 1))
                          OR NOT (forecast_end <=> date_add(:as_of, {FORECAST_TARGET_DAYS}))
@@ -144,17 +154,22 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
     preserve_issue(spark, table)
 
 
-def verified_forecast_product_version(spark, catalog):
+def verified_forecast_input_versions(spark, catalog):
     """Read one forecast lineage tied to the current committed curation."""
     validate_table_identifier(catalog)
     marker = f"{catalog}.retail_monitoring.curation_publication"
     publication = read_publication(spark, marker)
     if publication is None or publication.status != "PUBLISHED":
         raise RuntimeError("Demand baseline has no committed curation")
+    forecast_table = f"{catalog}.retail_ml.demand_forecast"
+    product_table = f"{catalog}.retail_silver.dim_products"
+    forecast_pin = table_pin(spark, forecast_table)
+    product_pin = table_pin(spark, product_table)
+    forecast_version = forecast_pin["version"]
     rows = spark.sql(f"""
         SELECT forecast_origin, curation_version, curation_publication_id, orders_delta_version,
                order_items_delta_version, products_delta_version
-        FROM {catalog}.retail_ml.demand_forecast
+        FROM {forecast_table} VERSION AS OF {forecast_version}
         GROUP BY ALL LIMIT 2
     """).collect()
     if len(rows) != 1:
@@ -165,7 +180,12 @@ def verified_forecast_product_version(spark, catalog):
             or any(type(version) is not int or not 0 <= version <= 2**63 - 1 for version in
                    (row.orders_delta_version, row.order_items_delta_version, row.products_delta_version))):
         raise RuntimeError("Demand baseline lineage does not match committed curation")
+    if row.products_delta_version > product_pin["version"]:
+        raise RuntimeError("Demand baseline lineage points past the current product Delta version")
     require_forecast_coverage(spark, f"{catalog}.retail_monitoring", row.forecast_origin)
+    if (table_pin(spark, forecast_table)["table_id"] != forecast_pin["table_id"]
+            or table_pin(spark, product_table)["table_id"] != product_pin["table_id"]):
+        raise RuntimeError("Physical Retail forecast table identity changed during validation")
     if read_publication(spark, marker) != publication:
         raise RuntimeError("Curation publication changed during demand baseline validation")
-    return row.products_delta_version
+    return forecast_version, row.products_delta_version

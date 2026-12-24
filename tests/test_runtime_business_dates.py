@@ -19,7 +19,7 @@ def runtime_sql():
     nodes = ast.parse((ROOT / "07_runtime_validation.py").read_text()).body
     query_list = next(node.value for node in nodes if isinstance(node, ast.Assign)
                       and any(getattr(t, "id", None) == "queries" for t in node.targets))
-    scope = {"CAT": "workspace"}
+    scope = {"CAT": "workspace", "invalid_forecast_evidence": lambda: "TRUE"}
     if "required_business_date_queries" in POLICY:
         scope["reviewed_date_queries"] = POLICY["required_business_date_queries"]("workspace")
     return {name: query for name, query, _ in eval(compile(ast.Expression(query_list), "<validation>", "eval"),

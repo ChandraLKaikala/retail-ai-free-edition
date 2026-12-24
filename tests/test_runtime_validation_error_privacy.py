@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "RetailAI_EndToEnd_Lakehouse/07_runtime_validation.py"
 
 
-def _checks(monkeypatch, workflow_id="123", gold=None, silver=None):
+def _checks(monkeypatch, workflow_id="123", gold=None, silver=None, optional_paths="true", quality_result=("run-1", "PASSED")):
     # Exercise real sibling imports even when this file runs independently;
     # another test's sys.path mutation must not provide the notebook directory.
     monkeypatch.syspath_prepend(str(NOTEBOOK.parent))
@@ -41,7 +41,7 @@ def _checks(monkeypatch, workflow_id="123", gold=None, silver=None):
         dropdown=lambda *args: None, text=lambda *args: None,
         get=lambda name: {
             "stream_workflow_run_id": workflow_id,
-            "validate_optional_paths": "true", "deployed_source_revision": "a" * 64, "evaluation_run_id": "b" * 32,
+            "validate_optional_paths": optional_paths, "deployed_source_revision": "a" * 64, "evaluation_run_id": "b" * 32,
         }.get(name, "123"),
     )
     checks = []
@@ -49,7 +49,15 @@ def _checks(monkeypatch, workflow_id="123", gold=None, silver=None):
     fs = SimpleNamespace(head=lambda *_: "b" * 32)
     scope = {**contract, "spark": fixture, "dbutils": SimpleNamespace(widgets=widgets, fs=fs),
              "COMMITTED_ROWS_SQL": runpy.run_path(str(NOTEBOOK.with_name("retail_stream_recovery.py")))["COMMITTED_ROWS_SQL"],
-             "CAT": "workspace", "Row": dict, "RUN_ID": "fixture", "NOW": None, "NOW_UTC": None, "checks": checks}
+             "CAT": "workspace", "Row": dict,
+             **runpy.run_path(str(NOTEBOOK.with_name("retail_stream_policy.py"))),
+             **runpy.run_path(str(NOTEBOOK.with_name("retail_demand_forecast.py"))), "RUN_ID": "fixture", "NOW": None, "NOW_UTC": None, "checks": checks}
+    def quality_identity(*_):
+        if isinstance(quality_result, Exception):
+            raise quality_result
+        return quality_result
+
+    scope["core_quality_identity"] = quality_identity
     scope["required_business_date_queries"] = runpy.run_path(
         str(NOTEBOOK.with_name("retail_quality_policy.py"))
     )["required_business_date_queries"]
@@ -100,3 +108,18 @@ def test_stream_volume_setup_failure_keeps_raw_provider_error_out_of_job_trace()
         exec(compile(ast.Module(body=[setup], type_ignores=[]), str(notebook), "exec"), scope)
     assert "fixture credentials" not in str(captured.value)
     assert captured.value.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("value", ["", "TRUE", "tru", "false ", "yes"])
+def test_optional_acceptance_cannot_silently_skip_invalid_mode(monkeypatch, value):
+    with pytest.raises(ValueError, match="validate_optional_paths"):
+        _checks(monkeypatch, optional_paths=value)
+
+
+@pytest.mark.parametrize("quality,status", [(('run-1', 'PASSED'), 'PASS'), (('run-1', 'FAILED'), 'FAIL'),
+                                             (RuntimeError('private-example.invalid'), 'FAIL')])
+def test_core_runtime_requires_current_reconciled_passed_quality_gate(monkeypatch, quality, status):
+    checks = _checks(monkeypatch, optional_paths="false", quality_result=quality)
+    result = checks["quality_gate_curation_readback"]
+    assert result["status"] == status
+    assert "private-example.invalid" not in str(result)

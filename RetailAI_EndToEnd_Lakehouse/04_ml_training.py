@@ -30,6 +30,7 @@ from sklearn.metrics import average_precision_score, balanced_accuracy_score, br
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
+from retail_candidate_release import table_pin
 from retail_publication import read_publication
 from retail_demand_forecast import (
     FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
@@ -39,6 +40,11 @@ dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0]
 CAT = dbutils.widgets.get("catalog")
 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Invalid catalog")
+dbutils.widgets.dropdown("run_mode", "production", ["production", "evaluate_only"])
+run_mode = dbutils.widgets.get("run_mode")
+if run_mode not in {"production", "evaluate_only"}:
+    raise ValueError("Unknown Retail ML run mode. Use production or evaluate_only.")
+evaluation_only = run_mode == "evaluate_only"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "True"
 mlflow.set_registry_uri("databricks-uc")
@@ -52,8 +58,6 @@ FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
 CHURN_FEAT = FEAT + ["tenure_days"]
 started = datetime.now(timezone.utc)
 RUN_ID = uuid.uuid4().hex
-dbutils.widgets.dropdown("run_mode","production",["production","evaluate_only"])
-evaluation_only = dbutils.widgets.get("run_mode") == "evaluate_only"
 sample_limit = 4000
 TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
                 "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-tenure-v2",
@@ -71,11 +75,15 @@ def published_input():
 curation_version,publication_id = published_input()
 TRAIN_CONFIG["transformation_version"] = curation_version
 source_versions = {}
-for table in ("fact_orders","dim_customers"):
+source_pins = {}
+for table in ("fact_orders", "dim_customers"):
     name = f"{CAT}.retail_silver.{table}"
-    version = int(spark.sql(f"DESCRIBE HISTORY {name} LIMIT 1").first().version)
-    source_versions[table] = version
-    spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {name} VERSION AS OF {version}")
+    pin = table_pin(spark, name)
+    source_pins[table] = pin
+    source_versions[table] = pin["version"]
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {name} VERSION AS OF {pin['version']}")
+if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in source_pins.values()):
+    raise RuntimeError("Physical Retail feature input identity changed during pinning")
 if published_input() != (curation_version,publication_id):
     raise RuntimeError("Curation publication changed while pinning feature inputs")
 CONFIG_DIGEST = hashlib.sha256(json.dumps(TRAIN_CONFIG,sort_keys=True).encode()).hexdigest()
@@ -529,9 +537,43 @@ def get_or_train():
         FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
     return verified_week_payload(row)
 
+def classify_release_fallback(error, stage):
+    """Use reviewed codes only; provider exception text may contain secrets."""
+    if not isinstance(error, ValueError):
+        return type(error).__name__
+    message = str(error)
+    code = rejection_code(message)
+    if code is not None:
+        return f"gate_{code}"
+    weekly = re.fullmatch(r"Candidate failed weekly gate \((prevalence|two_class|regression), run ([a-zA-Z0-9_-]{1,64})\)", message)
+    if weekly:
+        return f"weekly_gate_{weekly[1]}:{weekly[2]}"
+    reviewed = {
+        "No uninterrupted 210-day interval for temporal training": "training_window_incomplete",
+        "Temporal evaluation requires both classes in each window": "training_window_single_class",
+        "Incomplete or unexpected held-out metrics": "gate_metrics_shape_invalid",
+        "Nonfinite or malformed held-out metrics": "gate_metrics_values_invalid",
+        "Held-out metrics require valid probability ranges and both classes": "gate_metrics_range_invalid",
+        "Invalid held-out confusion counts": "gate_confusion_counts_invalid",
+        "Invalid incumbent held-out evidence": "incumbent_gate_evidence_invalid",
+        "Release URI and version mismatch": "registry_uri_mismatch",
+        "Release registration identity, status or run mismatch": "registry_receipt_mismatch",
+        "Release models belong to different training runs": "release_training_run_mismatch",
+        "Release anomaly artifact must match the approved training run": "release_anomaly_identity_mismatch",
+        "Model directory lacks MLmodel metadata": "artifact_metadata_missing",
+        "Downloaded registry metadata does not match requested version": "artifact_metadata_mismatch",
+        "Registered files differ from the original training artifacts": "artifact_content_mismatch",
+        "Invalid registered class probabilities": "artifact_predictions_invalid",
+        "Anomaly artifact smoke test failed": "anomaly_artifact_smoke_failed",
+    }
+    return reviewed.get(message, f"{stage}_value_error")
+
+
 def select_release(select_current, read_previous, loader):
+    stage = "candidate"
     try:
         payload = select_current()
+        stage = "release_load"
         return payload, loader(payload), None
     except AmbiguousTrainingCandidate:
         # Ambiguous input cannot produce correct release or fallback provenance.
@@ -542,10 +584,7 @@ def select_release(select_current, read_previous, loader):
             raise
         # The fallback must load all three original artifacts. Its provenance is
         # written to today's rows and the failed candidate is never marked active.
-        reason = type(exc).__name__
-        if isinstance(exc,ValueError) and str(exc).startswith(("Candidate failed","Candidate regressed","No uninterrupted","Release ")):
-            reason += ": "+str(exc)
-        return previous, loader(previous), reason
+        return previous, loader(previous), classify_release_fallback(exc, stage)
 
 input_digest = hashlib.sha256(json.dumps(source_versions,sort_keys=True).encode()).hexdigest()
 release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}-{input_digest}"
@@ -557,7 +596,6 @@ if evaluation_only:
     dbutils.notebook.exit(json.dumps({"mlflow_run_id":evaluation_run,"report":"evaluation/report.json"}))
 # A second scorer may publish while this run verifies models or computes predictions.
 # Remember absence as well as identity so a concurrent first install cannot be overwritten.
-from retail_candidate_release import table_pin
 
 active_table = f"{ML}.churn_predictions"
 active_predecessor = table_pin(spark, active_table) if spark.catalog.tableExists(active_table) else None

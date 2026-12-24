@@ -41,7 +41,7 @@ def _eligible(schema):
         -- Some older scheduled receipts predate started_at. Only independently
         -- corroborated successes ending before the interruption can be ignored.
         SELECT count(*) AS total, max(h.finished_at) AS latest_finish,
-               count_if(h.workflow_run_id RLIKE '^[1-9][0-9]*$'
+               count_if(h.workflow_run_id RLIKE '^[1-9][0-9]{{0,18}}$' AND try_cast(h.workflow_run_id AS BIGINT) IS NOT NULL
                    AND h.invocation_id RLIKE '^[a-f0-9]{{32}}$' AND h.copies = 1
                    AND h.status = 'SUCCEEDED' AND h.rows_written >= 0
                    AND h.rows_written = s.committed AND s.started <= s.ended AND s.ended <= h.finished_at
@@ -62,12 +62,13 @@ def _eligible(schema):
     WHERE a.invocation_id = :interrupted AND a.workflow_run_id = '' AND a.copies = 1
       AND a.checkpoint_id = :generation AND a.status = 'RUNNING' AND a.running = 1
       AND a.finished_at IS NULL AND a.rows_written IS NULL AND a.started_at < :stopped
-      AND b.invocation_id = :replay AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
+      AND b.invocation_id = :replay AND b.workflow_run_id RLIKE '^[1-9][0-9]{{0,18}}$' AND try_cast(b.workflow_run_id AS BIGINT) IS NOT NULL
       AND b.copies = 1 AND b.same_start = 1
       AND u.total = u.verified AND (u.total = 0 OR u.latest_finish < a.started_at)
       AND b.started_at = b.latest AND b.started_at > :stopped
       AND b.workflow_undated = 0 AND b.workflow_same_start = 1 AND b.started_at = b.workflow_latest
       AND b.status = 'SUCCEEDED' AND b.finished_at BETWEEN b.started_at AND current_timestamp()
+      AND s.started <= b.started_at AND s.ended BETWEEN b.started_at AND b.finished_at
       AND b.rows_written >= 0
       AND NOT EXISTS (SELECT 1 FROM {schema}.pipeline_runs
                       WHERE run_id = :interrupted AND notebook = '06_realtime_streaming')
@@ -91,11 +92,13 @@ def reconcile_interrupted_start(spark, fs, *, catalog, generation, interrupted, 
         raise ValueError("An independently verified termination instant with timezone is required")
     if type(apply) is not bool or (apply and (exclusive_window is not True or type(reviewed) is not dict)):
         raise ValueError("Apply requires a reviewed preview and an exclusive writer window")
+    stopped = stopped_at.astimezone(timezone.utc)
+    if stopped > datetime.now(timezone.utc):
+        raise ValueError("The verified termination instant cannot be in the future")
     schema = f"{catalog}.retail_monitoring"
     marker = f"/Volumes/{catalog}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4/_retail_generation"
     if fs.head(marker, 64) != generation:
         raise RuntimeError("Checkpoint generation changed")
-    stopped = stopped_at.astimezone(timezone.utc)
     args = dict(interrupted=interrupted, replay=replay, generation=generation, stopped=stopped)
     eligible = _eligible(schema)
     matches = spark.sql(eligible, args=args).limit(2).collect()

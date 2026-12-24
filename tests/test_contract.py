@@ -203,7 +203,8 @@ def test_ml_training_uses_pinned_sdk_artifact_upload_environment():
     assert "databricks-sdk==0.174.0" in dependencies
 
 
-def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
+def test_runtime_validation_detects_missing_extra_and_duplicate_keys(monkeypatch):
+    monkeypatch.syspath_prepend(str(NB_DIR))
     source = read_notebook("07_runtime_validation.py")
     tree = ast.parse(source)
     queries = next(n for n in tree.body if isinstance(n, ast.Assign)
@@ -211,6 +212,7 @@ def test_runtime_validation_detects_missing_extra_and_duplicate_keys():
     scope = {"CAT": "workspace"}
     date_queries = runpy.run_path(str(NB_DIR / "retail_quality_policy.py"))["required_business_date_queries"]
     scope["reviewed_date_queries"] = date_queries(scope["CAT"])
+    scope["invalid_forecast_evidence"] = runpy.run_path(str(NB_DIR / "retail_demand_forecast.py"))["invalid_forecast_evidence"]
     exec(compile(ast.Module(body=[queries], type_ignores=[]), "<runtime queries>", "exec"), scope)
     checks = {name: (sql, expected) for name, sql, expected in scope["queries"]}
     for name in ("silver_bronze_order_reconciliation", "gold_silver_customer_reconciliation",
@@ -1004,7 +1006,7 @@ def test_release_regression_gate_and_fallback():
     import math
     import pytest
     tree = ast.parse(read_notebook("04_ml_training.py"))
-    funcs = [n for n in tree.body if getattr(n,"name","") in {"select_release","validate_candidate","AmbiguousTrainingCandidate"}]
+    funcs = [n for n in tree.body if getattr(n,"name","") in {"select_release","validate_candidate","AmbiguousTrainingCandidate", "rejection_code", "classify_release_fallback"}]
     scope = {"math":math}
     exec(compile(ast.Module(funcs,type_ignores=[]),"<release>","exec"),scope)
     validate = scope["validate_candidate"]

@@ -53,3 +53,50 @@ def test_restore_only_a_unique_finished_training_candidate(run_ids):
         with pytest.raises(RuntimeError, match="training candidate"):
             scope["get_or_train"]()
         assert operations == [("read", 2)]
+
+
+@pytest.mark.parametrize("supplied", ["", "evaluate-only", " production", "EVALUATE_ONLY"])
+def test_ml_rejects_unknown_widget_mode_before_setting_up_production(supplied):
+    tree = ast.parse(SOURCE.read_text())
+    index = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Expr)
+                 and isinstance(node.value, ast.Call) and any(isinstance(arg, ast.Constant)
+                 and arg.value == "run_mode" for arg in node.value.args))
+    stop = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "evaluation_only" for target in node.targets))
+    widgets = SimpleNamespace(dropdown=lambda *_args: None, get=lambda _name: supplied)
+    scope = {"dbutils": SimpleNamespace(widgets=widgets)}
+    with pytest.raises(ValueError, match="Unknown Retail ML run mode"):
+        exec(compile(ast.Module(body=tree.body[index:stop + 1], type_ignores=[]), str(SOURCE), "exec"), scope)
+
+
+def test_model_inputs_reject_same_numeric_version_replacement(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.syspath_prepend(str(SOURCE.parent))
+    from retail_candidate_release import table_pin
+
+    tree = ast.parse(SOURCE.read_text())
+    start = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "source_versions" for target in node.targets))
+    stop = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "CONFIG_DIGEST" for target in node.targets))
+    spark = Mock()
+    current_id = "12345678-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    replacement_id = "12345678-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    observed = {"fact_orders": current_id, "dim_customers": current_id}
+
+    def sql(query):
+        if query.startswith("DESCRIBE DETAIL"):
+            table = query.split(".")[-1]
+            return SimpleNamespace(first=lambda: SimpleNamespace(id=observed[table], format="delta"))
+        if query.startswith("DESCRIBE HISTORY"):
+            return SimpleNamespace(first=lambda: SimpleNamespace(version=7))
+        if query.startswith("CREATE") and "ml_input_fact_orders" in query:
+            observed["fact_orders"] = replacement_id
+        return None
+
+    spark.sql.side_effect = sql
+    scope = dict(spark=spark, CAT="workspace", table_pin=table_pin, curation_version="v4", publication_id="committed",
+                 published_input=lambda: ("v4", "committed"))
+    with pytest.raises(RuntimeError, match="feature input identity"):
+        exec(compile(ast.Module(body=tree.body[start:stop], type_ignores=[]), str(SOURCE), "exec"), scope)

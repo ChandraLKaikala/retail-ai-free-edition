@@ -581,14 +581,14 @@ def chat():
             candidate["finish"]()
         except Exception as exc:
             app.logger.warning("Candidate chat release unavailable (%s)", type(exc).__name__)
-            return jsonify({"response": "The approved candidate financial release is unavailable."}), 503
+            return jsonify({"response": "The approved candidate financial release is unavailable.", "code": "candidate_release_unavailable"}), 503
     elif matched in CURATED_CHAT:
         generation = published_generation(read_publication())
         if not generation:
-            return jsonify({"response": "Published Retail data is temporarily unavailable."}), 503
+            return jsonify({"response": "Published Retail data is temporarily unavailable.", "code": "publication_unavailable"}), 503
         rows = run_sql(sql)
         if published_generation(read_publication()) != generation:
-            return jsonify({"response": "Published Retail data changed during this request. Try again shortly."}), 503
+            return jsonify({"response": "Published Retail data changed during this request. Try again shortly.", "code": "publication_changed"}), 503
     else:
         rows = run_sql(sql)
     if matched == "total_revenue" and not (rows and "error" in rows[0]):
@@ -639,54 +639,67 @@ HTML = '''
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; }
-  .header { background: #161b22; padding: 20px; border-bottom: 1px solid #30363d; display: flex; align-items: center; gap: 12px; }
+  .header { flex-wrap: wrap; background: #161b22; padding: 20px; border-bottom: 1px solid #30363d; display: flex; align-items: center; gap: 12px; }
   .header h1 { font-size: 22px; font-weight: 600; }
-  .header .badge { background: #238636; color: white; padding: 3px 10px; border-radius: 12px; font-size: 12px; }
+  .header .badge { background: #207531; color: white; padding: 3px 10px; border-radius: 12px; font-size: 12px; }
   .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
   .section-title { font-size: 18px; font-weight: 600; margin: 24px 0 12px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
-  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { min-width: 0; overflow-wrap: anywhere; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
   .card .label { font-size: 12px; color: #8b949e; text-transform: uppercase; margin-bottom: 6px; }
   .card .value { font-size: 28px; font-weight: 700; }
   .card .sub { font-size: 13px; color: #8b949e; margin-top: 4px; }
   .chat-container { background: #161b22; border: 1px solid #30363d; border-radius: 8px; height: 500px; display: flex; flex-direction: column; }
   .chat-messages { flex: 1; overflow-y: auto; padding: 16px; }
   .msg { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; max-width: 80%; }
-  .msg.user { background: #1f6feb; margin-left: auto; }
+  .msg.user { background: #15439a; margin-left: auto; }
   .msg.bot { background: #21262d; }
   .msg pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin-top: 4px; }
   .chat-input { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 1px solid #30363d; }
   .chat-input label { flex-basis: 100%; font-size: 14px; }
   .chat-input input, .chat-input button { min-width: 0; }
-  .chat-input :focus-visible, .chat-messages:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
+  button:focus-visible, .chat-input :focus-visible, .chat-messages:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
   .chat-input input { flex: 1; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
-  .chat-input button { background: #238636; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; }
-  .chat-input button:hover { background: #2ea043; }
+  .chat-input button { background: #207531; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .chat-input button:hover { background: #1b6930; }
   .chat-input button:disabled { background: #30363d; cursor: not-allowed; }
   .table-list { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
   .table-list h3 { font-size: 15px; margin-bottom: 8px; }
   .table-list ul { list-style: none; }
   .table-list li { padding: 4px 0; font-size: 13px; color: #8b949e; }
-  .table-list li code { color: #79c0ff; }
+  .table-list li code { overflow-wrap: anywhere; color: #79c0ff; }
   .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .status-dot.pass { background: #3fb950; }
   .status-dot.fail { background: #f85149; }
   .status-dot.skip { background: #d29922; }
+  .status-dot.active { background: #79c0ff; }
+  .status-dot.unknown { background: #8b949e; }
+  .metrics-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .metrics-controls button { background: #21262d; color: #e6edf3; border: 1px solid #8b949e; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .metrics-controls button:disabled { cursor: wait; }
+  .status-note { color: #8b949e; font-size: 13px; }
+  .chat-status { padding: 0 12px 6px; }
+  .chat-status:empty { padding-bottom: 0; }
+  #pipeline-runs { margin-bottom: 24px; }
 </style>
 </head>
 <body>
-<div class="header">
+<header class="header">
   <h1>RetailHub AI Platform</h1>
   <span class="badge">Free Edition</span>
-</div>
-<div class="container">
-  <h2 class="section-title">Dashboard Metrics</h2>
-  <div class="grid" id="metrics-grid">
+</header>
+<main class="container">
+  <h2 class="section-title" id="metrics-heading">Dashboard Metrics</h2>
+  <div class="metrics-controls">
+    <button id="refresh-metrics" type="button">Refresh metrics</button>
+    <p id="metrics-status" class="status-note" role="status"></p>
+  </div>
+  <div class="grid" id="metrics-grid" aria-labelledby="metrics-heading">
     <div class="card"><div class="label">Loading...</div></div>
   </div>
 
-  <h2 class="section-title">Pipeline Runs</h2>
-  <div class="card" id="pipeline-runs"><div class="sub">Loading...</div></div>
+  <h2 class="section-title" id="pipeline-heading">Pipeline Runs</h2>
+  <div class="card" id="pipeline-runs" aria-labelledby="pipeline-heading"><div class="sub">Loading...</div></div>
 
   <h2 class="section-title">Ask the Retail AI Agent</h2>
   <div class="chat-container">
@@ -701,6 +714,7 @@ HTML = '''
       <input type="text" id="chat-input" maxlength="2000" required />
       <button id="chat-btn" type="submit">Send</button>
     </form>
+    <p id="chat-status" class="status-note chat-status" role="status"></p>
   </div>
 
   <h2 class="section-title">Available Tables</h2>
@@ -720,7 +734,7 @@ HTML = '''
       <li><code>workspace.retail_monitoring.streaming_metrics</code> — Streaming health</li>
     </ul>
   </div>
-</div>
+</main>
 
 <script>
 function scoreFreshness(value, now = Date.now()) {
@@ -734,91 +748,130 @@ function scoreFreshness(value, now = Date.now()) {
   return now - parsed > 48 * 60 * 60 * 1000 ? 'Stale: more than 48 hours old' : 'Updated within 48 hours';
 }
 
+let metricsPending = false;
+
 async function loadMetrics() {
+  if (metricsPending) return;
+  const grid = document.getElementById('metrics-grid');
+  const runs = document.getElementById('pipeline-runs');
+  const button = document.getElementById('refresh-metrics');
+  const status = document.getElementById('metrics-status');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 65000);
+  metricsPending = true;
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Loading Retail metrics…';
   try {
-    const resp = await fetch('/api/metrics');
+    const resp = await fetch('/api/metrics', {signal: controller.signal});
     if (!resp.ok) throw new Error('Metrics unavailable');
     const data = await resp.json();
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid metrics response');
-    const grid = document.getElementById('metrics-grid');
-    grid.replaceChildren();
-    if (data.unavailable?.length) {
-      grid.append(card('Some metrics are unavailable', data.unavailable.join(', '), 'Try again or check app logs.'));
-    }
+    if (!record(data)) throw new Error('Invalid metrics response');
+    const unavailable = new Set(Array.isArray(data.unavailable) ? data.unavailable.filter(nonblankText) : []);
+    const cards = [];
+    const show = (key, render) => {
+      if (unavailable.has(key) || !Object.hasOwn(data, key)) return;
+      const content = render(data[key]);
+      if (content) cards.push(content);
+      else unavailable.add(key);
+    };
+    show('revenue', value => record(value) && card('Total Revenue', displayValue(value.total_revenue, '$'), displayCount(value.total_orders, ' orders')));
+    show('customers', value => record(value) && card('Customers', displayCount(value.customer_count), 'Avg revenue: ' + displayValue(value.avg_revenue, '$')));
+    show('quality', value => {
+      if (!record(value)) return null;
+      const gate = ['PASSED', 'FAILED'].includes(value.quality_gate_status) ? value.quality_gate_status : 'Unavailable';
+      return card('DQ Pass Rate', displayValue(value.overall_pass_rate_pct, '', '%'),
+        displayCount(value.total_rules, ' rules checked') + ' · Gate ' + gate);
+    });
+    show('anomaly', value => record(value) && card('Anomalies', displayCount(value.anomaly_count), displayValue(value.anomaly_rate_pct, '', '% of customers')));
+    show('churn', value => record(value) && card('30-day inactivity risk', displayValue(value.churn_rate_pct, '', '%'), displayCount(value.churn_count, ' predicted inactive')));
+    show('publication', value => record(value) && card('Data publication', nonblankText(value.status) ? value.status : 'Unavailable',
+      'Published: ' + textOrUnavailable(value.published_at) + ' | Version: ' + textOrUnavailable(value.published_version)));
+    show('financial_release', value => record(value) && nonblankText(value.release_id) && card('Financial release', value.release_id.slice(0, 12),
+      textOrUnavailable(value.basis) + ' · ' + textOrUnavailable(value.other_metrics)));
+    show('scored_at', value => nonblankText(value) && card('Model scores updated', value, scoreFreshness(value)));
+    show('segments', value => validGroupList(value, 'segment_label') && card('Segments', value.length, 'customer groups identified'));
+    show('channels', value => validGroupList(value, 'channel') && card('Sales Channels', value.length, value.map(item => item.channel).join(', ')));
+    show('validation', validationCard);
 
-    if (data.revenue) {
-      grid.append(card('Total Revenue', displayValue(data.revenue.total_revenue, '$'), displayValue(data.revenue.total_orders, '', ' orders')));
-    }
-    if (data.customers) {
-      grid.append(card('Customers', displayValue(data.customers.customer_count), 'Avg revenue: ' + displayValue(data.customers.avg_revenue, '$')));
-    }
-    if (data.quality) {
-      const gate = ['PASSED', 'FAILED'].includes(data.quality.quality_gate_status)
-        ? data.quality.quality_gate_status : 'Unavailable';
-      grid.append(card('DQ Pass Rate', displayValue(data.quality.overall_pass_rate_pct, '', '%'),
-        displayValue(data.quality.total_rules, '', ' rules checked') + ' · Gate ' + gate));
-    }
-    if (data.anomaly) {
-      grid.append(card('Anomalies', displayValue(data.anomaly.anomaly_count), displayValue(data.anomaly.anomaly_rate_pct, '', '% of customers')));
-    }
-    if (data.churn) {
-      grid.append(card('30-day inactivity risk', displayValue(data.churn.churn_rate_pct, '', '%'), displayValue(data.churn.churn_count, '', ' predicted inactive')));
-    }
-    if (data.publication) {
-      const p = data.publication;
-      grid.append(card('Data publication', p.status ?? 'Unavailable',
-        'Published: ' + (p.published_at ?? 'Unavailable') + ' | Version: ' + (p.published_version ?? 'Unavailable')));
-    }
-    if (data.financial_release) {
-      const financial = data.financial_release;
-      grid.append(card('Financial release', String(financial.release_id ?? '').slice(0, 12),
-        String(financial.basis ?? '') + ' · ' + String(financial.other_metrics ?? '')));
-    }
-    if (data.scored_at) {
-      grid.append(card('Model scores updated', data.scored_at, scoreFreshness(data.scored_at)));
-    }
-    if (data.segments) {
-      grid.append(card('Segments', (data.segments.length || 0), 'customer groups identified'));
-    }
-    if (data.channels) {
-      grid.append(card('Sales Channels', (data.channels.length || 0), data.channels.map(c => c.channel).join(', ')));
-    }
-    if (data.validation) {
-      const passed = data.validation.find(v => v.status === 'PASS')?.count || 0;
-      const failed = data.validation.find(v => v.status === 'FAIL')?.count || 0;
-      const skipped = data.validation.find(v => v.status === 'SKIP')?.count || 0;
-      grid.append(card('Validation', passed + ' passed', failed + ' failed · ' + skipped + ' skipped'));
-    }
-
-    const runs = document.getElementById('pipeline-runs');
-    runs.replaceChildren();
-    if (data.unavailable?.includes('pipeline_runs') || !Array.isArray(data.pipeline_runs)) {
-      runs.append(card('Pipeline runs unavailable', '', 'Retry or check app logs.'));
+    if (unavailable.has('pipeline_runs') || !validRunList(data.pipeline_runs)) {
+      unavailable.add('pipeline_runs');
+      runs.replaceChildren(card('Pipeline runs unavailable', '', 'Refresh metrics to try again.'));
     } else if (data.pipeline_runs.length) {
-      for (const run of data.pipeline_runs) {
+      // Status text stays visible when colors are unavailable.
+      runs.replaceChildren(...data.pipeline_runs.map(run => {
         const row = document.createElement('div');
         row.style.padding = '6px 0';
         const dot = document.createElement('span');
-        dot.className = 'status-dot ' + (run.status === 'SUCCEEDED' ? 'pass' : run.status === 'FAILED' ? 'fail' : 'skip');
+        const states = {SUCCEEDED: 'pass', FAILED: 'fail', RUNNING: 'active', PENDING: 'active', SKIPPED: 'skip'};
+        dot.className = 'status-dot ' + (Object.hasOwn(states, run.status) ? states[run.status] : 'unknown');
         const timestamp = document.createElement('span');
         timestamp.style.color = '#8b949e';
         timestamp.style.fontSize = '12px';
-        timestamp.textContent = run.start_time || '';
-        row.append(dot, document.createTextNode(String(run.notebook ?? '') + ' — ' + String(run.status ?? '') + ' '), timestamp);
-        runs.append(row);
-      }
+        timestamp.textContent = run.start_time;
+        row.append(dot, document.createTextNode(run.notebook + ' — ' + run.status + ' '), timestamp);
+        return row;
+      }));
     } else {
       const empty = document.createElement('div');
       empty.className = 'sub';
       empty.textContent = 'No pipeline runs found. Run the E2E job first.';
-      runs.append(empty);
+      runs.replaceChildren(empty);
     }
-  } catch (e) {
-    const grid = document.getElementById('metrics-grid');
-    grid.replaceChildren(card('Retail metrics are temporarily unavailable.', '', 'Retry or check app logs.'));
-    const runs = document.getElementById('pipeline-runs');
-    runs.replaceChildren(card('Pipeline runs unavailable', '', 'Retry or check app logs.'));
+    if (unavailable.size) cards.unshift(card('Some metrics are unavailable', [...unavailable].join(', '), 'Refresh metrics to try again.'));
+    grid.replaceChildren(...(cards.length ? cards : [card('No dashboard metrics are available.', '', 'Refresh metrics to try again.')]));
+    if (status) status.textContent = !cards.length || unavailable.size ? 'Retail dashboard data is incomplete.' : 'Retail dashboard refreshed.';
+  } catch {
+    grid.replaceChildren(card('Retail metrics are temporarily unavailable.', '', 'Refresh metrics to try again.'));
+    runs.replaceChildren(card('Pipeline runs unavailable', '', 'Refresh metrics to try again.'));
+    if (status) status.textContent = 'Retail metrics and pipeline history are unavailable.';
+  } finally {
+    clearTimeout(timeout);
+    metricsPending = false;
+    if (button) button.disabled = false;
   }
+}
+
+function record(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function nonblankText(value) {
+  return typeof value === 'string' && Boolean(value.trim());
+}
+
+function textOrUnavailable(value) {
+  return nonblankText(value) ? value : 'Unavailable';
+}
+
+function validGroupList(rows, key) {
+  return Array.isArray(rows) && rows.every(row => record(row) && nonblankText(row[key]) && row[key] === row[key].trim())
+    && new Set(rows.map(row => row[key])).size === rows.length;
+}
+
+function validRunList(rows) {
+  return Array.isArray(rows) && rows.every(row => record(row) && ['notebook', 'status', 'start_time'].every(key => nonblankText(row[key])));
+}
+
+function validationCard(rows) {
+  const counts = {PASS: '0', FAIL: '0', SKIP: '0'};
+  const seen = new Set();
+  if (!Array.isArray(rows) || !rows.length) return null;
+  for (const row of rows) {
+    if (!record(row) || !Object.hasOwn(counts, row.status) || seen.has(row.status)) return null;
+    const value = displayCount(row.count);
+    if (value === 'Unavailable') return null;
+    seen.add(row.status);
+    counts[row.status] = value;
+  }
+  return card('Validation', counts.PASS + ' passed', counts.FAIL + ' failed · ' + counts.SKIP + ' skipped');
+}
+
+function displayCount(value, suffix = '') {
+  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value < 0)) return 'Unavailable';
+  if (typeof value !== 'string' && typeof value !== 'number') return 'Unavailable';
+  const text = String(value);
+  if (!/^(?:0|[1-9][0-9]{0,18})$/.test(text) || BigInt(text) > 9223372036854775807n) return 'Unavailable';
+  return BigInt(text).toLocaleString('en-US') + suffix;
 }
 
 function displayMoney(value) {
@@ -849,8 +902,10 @@ function displayValue(value, prefix = '', suffix = '') {
     const money = displayMoney(value);
     return money === 'Unavailable' ? money : money + suffix;
   }
-  const number = Number(value);
-  if (!Number.isFinite(number)) return 'Unavailable';
+  const text = String(value).trim();
+  if (!/^[+-]?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(text)) return 'Unavailable';
+  const number = Number(text);
+  if (!Number.isFinite(number) || (suffix.startsWith('%') && (number < 0 || number > 100))) return 'Unavailable';
   return prefix + number.toLocaleString('en-US', {maximumFractionDigits: 2}) + suffix;
 }
 
@@ -880,33 +935,53 @@ function appendMessage(messages, sender, text, className) {
 async function sendChat() {
   const input = document.getElementById('chat-input');
   const btn = document.getElementById('chat-btn');
+  const status = document.getElementById('chat-status');
   const msg = input.value.trim();
   if (!msg || btn.disabled) return;
+  // Keep the keyboard on the input when disabling a focused submit button.
+  if (document.activeElement === btn) input.focus();
   input.value = '';
   btn.disabled = true;
+  if (status) status.textContent = 'Waiting for Retail AI…';
 
   const messages = document.getElementById('chat-messages');
   appendMessage(messages, 'You', msg, 'user');
   messages.scrollTop = messages.scrollHeight;
-
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 65000);
+  let failureMessage = 'Retail AI is temporarily unavailable. Please try again.';
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({message: msg})
+      body: JSON.stringify({message: msg}),
+      signal: controller.signal,
     });
-    if (!resp.ok) throw new Error('Chat request failed');
+    if (!resp.ok) {
+      if (resp.status === 503) {
+        const error = await resp.json();
+        const messagesByCode = new Map([
+          ['candidate_release_unavailable', 'The approved candidate financial release is unavailable.'],
+          ['publication_unavailable', 'Published Retail data is temporarily unavailable.'],
+          ['publication_changed', 'Published Retail data changed during this request. Try again shortly.'],
+        ]);
+        failureMessage = messagesByCode.get(error?.code) ?? failureMessage;
+      }
+      throw new Error('Chat request failed');
+    }
     const data = await resp.json();
     if (!data || typeof data.response !== 'string' || !data.response.trim()) {
       throw new Error('Invalid chat response');
     }
     appendMessage(messages, 'Retail AI Agent', data.response, 'bot');
-  } catch(e) {
-    appendMessage(messages, 'Retail AI Agent', 'Retail AI is temporarily unavailable. Please try again.', 'bot');
-  }
-  finally {
+  } catch {
+    if (!input.value) input.value = msg;
+    appendMessage(messages, 'Retail AI Agent', failureMessage, 'bot');
+  } finally {
+    clearTimeout(timeout);
     messages.scrollTop = messages.scrollHeight;
     btn.disabled = false;
+    if (status) status.textContent = '';
   }
 }
 
@@ -915,6 +990,7 @@ document.getElementById('chat-form').addEventListener('submit', event => {
   sendChat();
 });
 
+document.getElementById('refresh-metrics').addEventListener('click', loadMetrics);
 loadMetrics();
 </script>
 </body>

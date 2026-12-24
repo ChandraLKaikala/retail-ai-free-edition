@@ -68,3 +68,19 @@ def test_invalid_or_repeated_grant_pages_cannot_certify_access(page_token):
 
     with pytest.raises(RuntimeError, match="incomplete"):
         audit["effective_access"](NS(grants=NS(get_effective=read)), "table", "workspace.retail_gold.example", "fixture")
+
+
+def test_grant_readback_rejects_unreviewable_principal_before_fetching_acl():
+    client = fixture({})
+    client.apps.get = lambda _: NS(service_principal_client_id=" mixed-scope ",
+                                    app_status=None, active_deployment=None)
+    client.grants.get_effective = lambda *a, **k: pytest.fail("Unsafe principal reached grants query")
+    with pytest.raises(RuntimeError, match="service identity"):
+        audit["review"](client, "workspace", {"retail_ml.churn_predictions"})
+
+
+def test_grant_readback_requires_a_typed_privilege_value():
+    result = NS(next_page_token=None, privilege_assignments=[NS(privileges=[NS(privilege=NS(value=None))])])
+    client = NS(grants=NS(get_effective=lambda *a, **k: result))
+    with pytest.raises(RuntimeError, match="privilege"):
+        audit["effective_access"](client, "table", "workspace.retail_ml.churn_predictions", "fixture")

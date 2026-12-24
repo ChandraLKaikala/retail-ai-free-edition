@@ -22,14 +22,15 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 from datetime import datetime, timezone
 from pyspark.sql import Row
-from retail_stream_policy import verified_stream_attempt
+from retail_stream_policy import stream_workflow_id, verified_stream_attempt
 from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_agent_contract import (
     EVALUATION_CASES, evaluation_data_identity, evaluation_identity, evaluation_quality_identity,
     fresh, verified_evaluation_rows,
+    evaluation_quality_identity as core_quality_identity,
 )
 from retail_quality_policy import required_business_date_queries
-from retail_demand_forecast import verified_forecast_product_version
+from retail_demand_forecast import invalid_forecast_evidence, verified_forecast_input_versions
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW_UTC=datetime.now(timezone.utc); NOW=NOW_UTC.replace(tzinfo=None); checks=[]
@@ -38,6 +39,12 @@ def add(name,category,status,value,expected,detail=""):
 def scalar(sql): return spark.sql(sql).first()[0]
 
 # COMMAND ----------
+
+dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
+optional_mode = dbutils.widgets.get("validate_optional_paths")
+if optional_mode not in {"false", "true"}:
+    raise ValueError("validate_optional_paths must be true or false")
+validate_optional = optional_mode == "true"
 
 expected = [
 'retail_bronze.customers','retail_bronze.orders','retail_bronze.order_items','retail_silver.fact_orders',
@@ -60,7 +67,6 @@ queries=[
 ("negative_inventory_stock",f"SELECT COUNT(*) FROM (SELECT product_id,warehouse_id,SUM(quantity) stock FROM {CAT}.retail_bronze.inventory_events GROUP BY product_id,warehouse_id) x WHERE stock<0",0),
 ("shipment_delivery_temporal",reviewed_date_queries["QR035"],0),
 ("return_date_temporal",reviewed_date_queries["QR036"],0),
-("dq_rule_errors",f"SELECT COUNT(*) FROM {CAT}.retail_quality.quality_results WHERE status='ERROR'",0),
 ("bronze_silver_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders b LEFT ANTI JOIN {CAT}.retail_silver.fact_orders s ON b.order_id=s.order_id",0),
 ("silver_gold_customer_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_gold.customer_360 g ON s.customer_id=g.customer_id",0),
 ("silver_bronze_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.fact_orders s LEFT ANTI JOIN {CAT}.retail_bronze.orders b ON s.order_id=b.order_id",0),
@@ -77,18 +83,26 @@ queries=[
 ("forecast_invalid_evaluation",f"""SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE forecast_period IS NULL OR forecast_period <> 'next_30d' OR backtest_days IS NULL OR backtest_days <> 21 OR holdout_days IS NULL OR holdout_days <> 7 OR NOT (forecast_days <=> 30)
  OR forecast_origin IS NULL OR forecast_origin > current_date() OR NOT (forecast_start <=> date_add(forecast_origin,1))
  OR NOT (forecast_end <=> date_add(forecast_origin,30)) OR NOT (source_start <=> date_sub(forecast_origin,83))
- OR backtest_mae IS NULL OR isnan(backtest_mae) OR backtest_mae < 0 OR backtest_mae >= double('Infinity') OR forecast_method IS NULL OR forecast_method NOT IN ('8_week_mean','8_week_weekday_mean','last_week_repeat')""",0)]
+ OR {invalid_forecast_evidence()}""",0)]
 for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)
     except Exception as e: add(name,"core","FAIL","ERROR",exp,type(e).__name__)
 
 try:
-    products_version = verified_forecast_product_version(spark, CAT)
+    _, quality_gate = core_quality_identity(spark, CAT)
+    add("quality_gate_curation_readback", "core", "PASS" if quality_gate == "PASSED" else "FAIL",
+        quality_gate, "PASSED")
+except Exception as error:
+    add("quality_gate_curation_readback", "core", "FAIL", "ERROR", "PASSED", type(error).__name__)
+
+try:
+    forecast_version, products_version = verified_forecast_input_versions(spark, CAT)
+    forecast_rows = f"{CAT}.retail_ml.demand_forecast VERSION AS OF {forecast_version} f"
     forecast_products = f"(SELECT product_id FROM {CAT}.retail_silver.dim_products VERSION AS OF {products_version})"
     product_checks = (
-        ("forecast_missing_products", f"{forecast_products} p", f"{CAT}.retail_ml.demand_forecast f"),
-        ("forecast_unexpected_products", f"{CAT}.retail_ml.demand_forecast f", f"{forecast_products} p"),
+        ("forecast_missing_products", f"{forecast_products} p", forecast_rows),
+        ("forecast_unexpected_products", forecast_rows, f"{forecast_products} p"),
     )
     for name, left, right in product_checks:
         unmatched = scalar(f"SELECT COUNT(*) FROM {left} LEFT ANTI JOIN {right} ON p.product_id=f.product_id")
@@ -108,8 +122,6 @@ try:
     add("score_curation_lineage", "ml", "PASS", True, True)
 except Exception as error:
     add("score_curation_lineage", "ml", "FAIL", False, True, type(error).__name__)
-dbutils.widgets.dropdown("validate_optional_paths", "false", ["false", "true"], "Validate manual GenAI and Lakeflow")
-validate_optional = dbutils.widgets.get("validate_optional_paths") == "true"
 if validate_optional:
     dbutils.widgets.text("deployed_source_revision", "", "Reviewed deployed source SHA-256")
     dbutils.widgets.text("evaluation_run_id", "", "Agent evaluation run ID")
@@ -158,7 +170,7 @@ if validate_optional:
 else:
     add("agent_routing_eval", "genai", "SKIP", "manual task", "requested")
 dbutils.widgets.text("stream_workflow_run_id", "", "Scheduled workflow run ID")
-workflow_id = dbutils.widgets.get("stream_workflow_run_id").strip()
+workflow_id = stream_workflow_id(dbutils.widgets.get("stream_workflow_run_id"))
 # Standalone inspection can precede stream initialization. A workflow that
 # already completed notebook 06 must have populated both downstream outputs.
 if workflow_id:

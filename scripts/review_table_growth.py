@@ -60,10 +60,13 @@ def summarize(rows, *, include_genai=False):
     result = {}
     report_dates = set()
     for row in rows:
-        if len(row) != 9 or row[0] not in tables or row[0] in result:
+        if (not isinstance(row, (list, tuple)) or len(row) != 9
+                or not isinstance(row[0], str) or row[0] not in tables or row[0] in result):
             raise ValueError("Unexpected or duplicate growth inventory row")
         asset, *values = row
-        if any(type(x) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]*", str(x)) for x in values[:5]):
+        if any(not (type(value) is int and 0 <= value <= 2**63 - 1
+                   or isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]{0,18}", value))
+               for value in values[:5]):
             raise ValueError("Invalid growth inventory count")
         total, missing, future, recent, older = map(int, values[:5])
         if total > 2**63 - 1 or missing + future + recent + older > total:

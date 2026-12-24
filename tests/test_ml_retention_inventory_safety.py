@@ -168,3 +168,16 @@ def test_noninteger_and_malformed_pagination_cannot_certify_no_model_references(
     service.execute_statement.return_value = result
     with pytest.raises(RuntimeError, match="incomplete"):
         policy.read_inventory(service, "warehouse", "SELECT 1")
+
+
+def test_inventory_limits_warehouse_result_and_cancels_overlong_execution(monkeypatch):
+    monkeypatch.setattr(policy, "MAX_INVENTORY_ROWS", 8)
+    service = Mock()
+    service.execute_statement.return_value = response([])
+    assert policy.read_inventory(service, "warehouse", "SELECT 1") == []
+    assert service.execute_statement.call_args.kwargs["row_limit"] == 9
+
+    service.execute_statement.return_value = response([["run"]])
+    ticks = iter([0, 91])
+    with pytest.raises(TimeoutError, match="polling budget"):
+        policy.read_inventory(service, "warehouse", "SELECT 1", clock=lambda: next(ticks))

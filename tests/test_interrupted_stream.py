@@ -22,6 +22,7 @@ ARGS = dict(catalog="demo", interrupted=ORIGINAL, replay=REPLAY, generation=GEN,
     {"catalog": "demo;delete"}, {"replay": ORIGINAL}, {"generation": "a" * 31},
     {"termination_reference": ""}, {"termination_reference": "   "},
     {"stopped_at": "yesterday"}, {"stopped_at": datetime(2020, 1, 1)},
+    {"stopped_at": datetime(2999, 1, 1, tzinfo=timezone.utc)},
     {"apply": "true"}, {"apply": True}, {"apply": True, "reviewed": {}, "exclusive_window": 1},
 ])
 def test_rejects_unreviewed_or_invalid_repairs_before_io(changes):
@@ -80,6 +81,8 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
             return reconcile_interrupted_start(SimpleNamespace(sql=sql), SimpleNamespace(head=lambda *_: GEN),
                                                 **{**ARGS, **extra})
         assert check()["replay_rows"] == 1
+        assert check(summary="SELECT run_id, notebook, status, rows_written, "
+                             "TIMESTAMP '2020-01-01 00:01:30' start_time, end_time FROM fixture_summary")["replay_rows"] == 1
         legacy = f"""SELECT '41', repeat('f', 32), '{GEN}', 'SUCCEEDED', 0L,
                     TIMESTAMP '2019-12-31 23:59:59', CAST(NULL AS TIMESTAMP)"""
         historical = """SELECT repeat('f', 32), '06_realtime_streaming', 'SUCCEEDED', 0L,
@@ -125,6 +128,12 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
                           "status, rows_written, finished_at, started_at FROM fixture_receipts WHERE status='RUNNING'"),
             dict(receipts="SELECT * FROM fixture_receipts UNION ALL SELECT '43', repeat('f', 32), checkpoint_id, "
                           "'FAILED', rows_written, finished_at, started_at FROM fixture_receipts WHERE status='SUCCEEDED'"),
+            dict(summary="SELECT run_id, notebook, status, rows_written, "
+                         "TIMESTAMP '2020-01-01 00:02:01' start_time, end_time FROM fixture_summary"),
+            dict(summary="SELECT run_id, notebook, status, rows_written, start_time, "
+                         "TIMESTAMP '2020-01-01 00:04:00' end_time FROM fixture_summary"),
+            dict(summary="SELECT run_id, notebook, status, rows_written, start_time, "
+                         "CAST(NULL AS TIMESTAMP) end_time FROM fixture_summary"),
             dict(summary="SELECT * FROM fixture_summary UNION ALL SELECT * FROM fixture_summary"),
             dict(summary="SELECT run_id, notebook, 'FAILED' status, rows_written, start_time, end_time FROM fixture_summary"),
             dict(metrics="SELECT * FROM fixture_metrics WHERE FALSE"),
