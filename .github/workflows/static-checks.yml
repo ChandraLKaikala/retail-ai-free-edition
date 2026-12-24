@@ -72,6 +72,8 @@ jobs:
           python-version: "3.12"
       - name: Verify public history with the pinned Parquet dependency
         timeout-minutes: 3
+        env:
+          SPARK_LOCAL_IP: 127.0.0.1
         shell: bash
         run: |
           python -m pip --isolated install --disable-pip-version-check --require-hashes \
