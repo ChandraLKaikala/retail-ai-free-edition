@@ -129,23 +129,41 @@ def statement(sql, params=None):
             except (OSError, ValueError):
                 print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
-    if state != "SUCCEEDED" or (result.get("manifest") or {}).get("truncated"):
-        raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
-    manifest = result.get("manifest") or {}
-    data = result.get("result") or {}
-    rows = data.get("data_array") or []
-    if (not isinstance(rows, list)
-            or any(not isinstance(row, list) for row in rows)
-            or manifest.get("total_row_count") not in (None, len(rows))
-            or manifest.get("total_chunk_count") not in (None, 0, 1)
-            or (rows and manifest.get("total_chunk_count") == 0)
-            or data.get("row_count") not in (None, len(rows))
-            or data.get("row_offset") not in (None, 0)
-            or data.get("chunk_index") not in (None, 0)
-            or data.get("next_chunk_index") is not None
-            or data.get("next_chunk_internal_link")
-            or data.get("external_links")):
-        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    if state != "SUCCEEDED":
+        raise RuntimeError("Warehouse execution failed. Inspect the statement in query history.")
+    return complete_rows(result)
+
+
+def complete_rows(response):
+    error = "Warehouse result is incomplete. Inspect the statement in query history."
+    manifest = response.get("manifest")
+    data = response.get("result")
+    if manifest is None:
+        manifest = {}
+    if data is None:
+        data = {}
+    if not isinstance(manifest, dict) or not isinstance(data, dict):
+        raise RuntimeError(error)
+    rows = data.get("data_array")
+    if rows is None:
+        rows = []
+    if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
+        raise RuntimeError(error)
+    column_count = len(rows[0]) if rows else 0
+    if any(len(row) != column_count or any(cell is not None and not isinstance(cell, str) for cell in row)
+           for row in rows):
+        raise RuntimeError(error)
+    counts = ((manifest, "total_row_count", (len(rows),)),
+              (manifest, "total_chunk_count", (1,) if rows else (0, 1)),
+              (data, "row_count", (len(rows),)), (data, "row_offset", (0,)),
+              (data, "chunk_index", (0,)))
+    for source, name, expected in counts:
+        value = source.get(name)
+        if value is not None and (type(value) is not int or value not in expected):
+            raise RuntimeError(error)
+    if (manifest.get("truncated") is not None and manifest["truncated"] is not False
+            or any(data.get(name) is not None for name in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+        raise RuntimeError(error)
     return rows
 
 
@@ -181,17 +199,26 @@ def install():
     objects = definitions(SCHEMA + ".")
     expected = {"snapshots": MARKER}
     expected.update({key: MARKER + " " + digest(query) for key, query in objects.items()})
-    current = statement("SELECT table_name, comment FROM workspace.information_schema.tables WHERE table_schema = :schema",
+    current = statement("SELECT table_name, comment, table_type, data_source_format "
+                        "FROM workspace.information_schema.tables WHERE table_schema = :schema",
                         {"schema": SCHEMA.split(".")[1]})
-    if any(name not in expected or expected[name] != tag for name, tag in current):
-        raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
-    if "snapshots" not in dict(current):
+    installed = set()
+    for row in current:
+        if len(row) != 4:
+            raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
+        name, comment, kind, storage_format = row
+        known_type = ((kind, storage_format) == ("MANAGED", "DELTA") if name == "snapshots"
+                      else kind == "VIEW" and storage_format in (None, "UNKNOWN_DATA_SOURCE_FORMAT"))
+        if name in installed or name not in expected or expected[name] != comment or not known_type:
+            raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
+        installed.add(name)
+    if "snapshots" not in installed:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
             source_name STRING NOT NULL, source_url STRING NOT NULL, source_revision STRING NOT NULL
         ) USING DELTA COMMENT '{MARKER}'""")
     for key, query in objects.items():
-        if key not in dict(current):
+        if key not in installed:
             statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
 
 
@@ -226,9 +253,14 @@ def publish(rows, observed, revision):
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
     if (after != before or len(receipt) != 1 or len(receipt[0]) != 4
             or receipt[0][:2] != [params["id"]] * 2
-            or not re.fullmatch(r"[0-9a-f]{40}", receipt[0][2] or "")
-            or not isinstance(receipt[0][3], str) or not receipt[0][3].strip()):
+            or not re.fullmatch(r"[0-9a-f]{40}", receipt[0][2] or "")):
         raise ValueError("Current snapshot readback did not match the validated window")
+    try:
+        committed_at = datetime.fromisoformat(receipt[0][3])
+    except (TypeError, ValueError):
+        raise ValueError("Current snapshot readback has an invalid observation timestamp") from None
+    if committed_at.utcoffset() != timedelta(0) or committed_at > datetime.now(timezone.utc):
+        raise ValueError("Current snapshot readback has an invalid observation timestamp")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
 

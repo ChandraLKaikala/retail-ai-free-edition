@@ -120,3 +120,28 @@ class PublicWindowTests(unittest.TestCase):
             path.write_bytes(b"x" * (runner.MAX_SIZE + 513))
             with self.assertRaisesRegex(ValueError, "size bound"):
                 runner.main("publish")
+
+    def test_matching_comment_cannot_adopt_external_table_or_nonview(self):
+        bronze_comment = runner.MARKER + " " + runner.digest(runner.definitions(runner.SCHEMA + ".")["bronze"])
+        for current in (
+            [["snapshots", runner.MARKER, "EXTERNAL", "DELTA"]],
+            [["snapshots", runner.MARKER, "MANAGED", "PARQUET"]],
+            [["bronze", bronze_comment, "MANAGED", "DELTA"]],
+            [["bronze", bronze_comment, "VIEW", None]] * 2,
+        ):
+            with self.subTest(current=current), patch.object(runner, "statement", side_effect=[
+                [], [[runner.MARKER]], current,
+            ]) as sql:
+                with self.assertRaisesRegex(ValueError, "Unrecognized object"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 3)
+
+    def test_current_snapshot_with_invalid_or_future_time_is_rejected(self):
+        now = datetime.now(timezone.utc).isoformat()
+        digest = runner.digest(runner.pack(ROWS))
+        for bad_time in ("not-a-timestamp", (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()):
+            with self.subTest(bad_time=bad_time), patch.object(runner, "install"), patch.object(
+                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, SHA, bad_time]]],
+            ):
+                with self.assertRaisesRegex(ValueError, "snapshot readback"):
+                    runner.publish(ROWS, now, SHA)
