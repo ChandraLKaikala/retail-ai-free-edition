@@ -106,4 +106,4 @@ consumer cutover. Existing releases, raw events, physical tables and checkpoints
 remain preserved. Do not shift historical timestamps without evidence of their
 originating runtime and separate approval for the exact repair.
 
-Maintenance rejects out-of-range signed Spark log offsets, malformed known offset-sequence metadata, and ambiguous raw or decoded landing URIs. Legacy normalized timestamp receipts may represent exact integral milliseconds as floats. It accepts valid percent escapes and decodes once before verifying the reviewed landing directory.
+Maintenance rejects checkpoint directories masquerading as numeric or compacted Spark logs, out-of-range signed Spark log offsets, malformed known offset-sequence metadata, and ambiguous raw or decoded landing URIs. Legacy normalized timestamp receipts may represent exact integral milliseconds as floats. It accepts valid percent escapes and decodes once before verifying the reviewed landing directory.

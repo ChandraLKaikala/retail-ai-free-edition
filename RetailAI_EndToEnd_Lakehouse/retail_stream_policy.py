@@ -68,8 +68,12 @@ def certified_checkpoint_end(commits, offsets):
         logs = {}
         for file in files:
             name = file.name
-            if not name.isascii() or not name.isdecimal():
+            stem = name.rstrip("/")
+            if not stem.isascii() or not stem.isdecimal():
                 continue
+            is_directory = getattr(file, "isDir", None)
+            if stem != name or (callable(is_directory) and is_directory()):
+                raise ValueError("Checkpoint log identity refers to a directory.")
             if len(name) > 19 or (len(name) > 1 and name.startswith("0")):
                 raise ValueError("Ambiguous numeric checkpoint log identity.")
             index = int(name)
@@ -121,9 +125,12 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
         raise ValueError("Invalid committed source offset.")
     numeric, compacted = {}, {}
     for name in log_names:
-        stem = name[:-8] if name.endswith(".compact") else name
+        filename = name.rstrip("/")
+        stem = filename.removesuffix(".compact")
         if not stem.isascii() or not stem.isdecimal():
             continue
+        if filename != name:
+            raise ValueError("Checkpoint source log identity refers to a directory.")
         target = compacted if name.endswith(".compact") else numeric
         if len(stem) > 19 or (len(stem) > 1 and stem.startswith("0")):
             raise ValueError("Ambiguous checkpoint source log identity.")

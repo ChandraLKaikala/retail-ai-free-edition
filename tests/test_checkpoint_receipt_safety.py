@@ -174,3 +174,20 @@ def test_spark_long_offsets_cannot_be_certified_outside_the_type():
         processed(0, [f"{overflow}.compact"], read([]))
     with pytest.raises(ValueError, match="Ambiguous"):
         POLICY["certified_checkpoint_end"]([SimpleNamespace(name=str(overflow))], [])
+
+
+def test_checkpoint_directory_cannot_certify_a_terminal_log_file():
+    from types import SimpleNamespace
+
+    file = SimpleNamespace(name="7", isDir=lambda: False)
+    directory = SimpleNamespace(name="7/", isDir=lambda: True)
+    assert POLICY["certified_checkpoint_end"]([file], [file]) is file
+    for commits, offsets in (([directory, file], [file]), ([file], [directory, file])):
+        with pytest.raises(ValueError, match="directory"):
+            POLICY["certified_checkpoint_end"](commits, offsets)
+
+
+def test_source_log_directory_cannot_be_ignored_as_an_unrelated_entry():
+    for filename in ("0/", "0.compact/"):
+        with pytest.raises(ValueError, match="directory"):
+            processed(0, ["0", filename], read([receipt()]))
