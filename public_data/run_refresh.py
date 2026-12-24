@@ -1,24 +1,28 @@
-"""Run the current and historical public refreshes independently."""
+"""Publish only inputs whose protected fetch steps completed successfully."""
 
 import subprocess
 import sys
 from pathlib import Path
 
 
-def run(phase, fetch_outcome=None):
-    if phase not in {"fetch", "publish"}:
-        raise ValueError("Expected fetch or publish")
-    if phase == "publish" and fetch_outcome not in {"success", "failure"}:
-        raise ValueError("Missing protected fetch step outcome")
+def run(phase, snapshot_outcome, history_outcome):
+    if phase != "publish" or any(
+        outcome not in {"success", "failure"} for outcome in (snapshot_outcome, history_outcome)
+    ):
+        raise ValueError("Expected publish with both protected fetch step outcomes")
+
     failed = []
-    for script in ("refresh.py", "publish_history.py"):
+    for script, outcome in (("refresh.py", snapshot_outcome), ("publish_history.py", history_outcome)):
+        if outcome == "failure":
+            failed.append(f"{script} fetch")
+            continue
         path = Path(__file__).with_name(script)
         result = subprocess.run([sys.executable, "-B", str(path), phase], check=False)
         if result.returncode:
-            failed.append(script)
+            failed.append(f"{script} publish")
     if failed:
-        print(f"Public {phase} failed in {', '.join(failed)}", file=sys.stderr)
-    return bool(failed) or (phase == "publish" and fetch_outcome == "failure")
+        print(f"Public refresh failed in {', '.join(failed)}", file=sys.stderr)
+    return bool(failed)
 
 
 if __name__ == "__main__":

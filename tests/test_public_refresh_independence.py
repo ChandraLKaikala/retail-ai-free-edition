@@ -1,4 +1,4 @@
-"""Exercise independent public refresh outcomes through the CLI entry point."""
+"""Exercise per-input public refresh outcomes through the CLI entry point."""
 import shutil
 import subprocess
 import sys
@@ -10,21 +10,39 @@ from public_data import run_refresh
 
 
 class IndependentRefreshTest(unittest.TestCase):
-    def test_both_lanes_are_attempted_and_failure_is_preserved(self):
-        for first_fails, second_fails in ((True, False), (False, True), (False, False)):
-            with self.subTest(first_fails=first_fails, second_fails=second_fails):
-                with tempfile.TemporaryDirectory() as temp:
-                    root = Path(temp)
-                    shutil.copyfile(run_refresh.__file__, root / "run_refresh.py")
-                    for name, fails in (("refresh", first_fails), ("publish_history", second_fails)):
-                        (root / (name + ".py")).write_text(
-                            f"print('{name}', flush=True)\nraise SystemExit({int(fails)})\n"
-                        )
-                    for arguments, prior_failure in ((["fetch"], False),
-                            (["publish", "success"], False), (["publish", "failure"], True)):
-                        result = subprocess.run(
-                            [sys.executable, str(root / "run_refresh.py"), *arguments],
-                            check=False, capture_output=True, text=True,
-                        )
-                        self.assertEqual(result.stdout.splitlines(), ["refresh", "publish_history"])
-                        self.assertEqual(result.returncode, int(first_fails or second_fails or prior_failure))
+    def test_failed_fetch_cannot_publish_even_if_it_left_a_staged_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copyfile(run_refresh.__file__, root / "run_refresh.py")
+            for name in ("refresh", "publish_history"):
+                (root / (name + ".staged")).touch()
+                (root / (name + ".py")).write_text(
+                    "from pathlib import Path\n"
+                    f"assert Path(__file__).with_name('{name}.staged').is_file()\n"
+                    f"print('{name}')\n"
+                    "raise SystemExit(int(Path(__file__).with_suffix('.fail').exists()))\n"
+                )
+
+            cases = (
+                ("failure", "success", ["publish_history"], 1),
+                ("success", "failure", ["refresh"], 1),
+                ("failure", "failure", [], 1),
+                ("success", "success", ["refresh", "publish_history"], 0),
+                ("skipped", "success", [], 1),
+            )
+            for snapshot, history, published, code in cases:
+                with self.subTest(snapshot=snapshot, history=history):
+                    result = subprocess.run(
+                        [sys.executable, str(root / "run_refresh.py"), "publish", snapshot, history],
+                        check=False, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.stdout.splitlines(), published)
+                    self.assertEqual(result.returncode, code)
+
+            (root / "refresh.fail").touch()
+            result = subprocess.run(
+                [sys.executable, str(root / "run_refresh.py"), "publish", "success", "success"],
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.stdout.splitlines(), ["refresh", "publish_history"])
+            self.assertEqual(result.returncode, 1)
