@@ -30,6 +30,7 @@ from sklearn.metrics import average_precision_score, balanced_accuracy_score, br
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
+from retail_candidate_release import table_pin
 from retail_publication import read_publication
 from retail_demand_forecast import (
     FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
@@ -74,11 +75,15 @@ def published_input():
 curation_version,publication_id = published_input()
 TRAIN_CONFIG["transformation_version"] = curation_version
 source_versions = {}
-for table in ("fact_orders","dim_customers"):
+source_pins = {}
+for table in ("fact_orders", "dim_customers"):
     name = f"{CAT}.retail_silver.{table}"
-    version = int(spark.sql(f"DESCRIBE HISTORY {name} LIMIT 1").first().version)
-    source_versions[table] = version
-    spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {name} VERSION AS OF {version}")
+    pin = table_pin(spark, name)
+    source_pins[table] = pin
+    source_versions[table] = pin["version"]
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {name} VERSION AS OF {pin['version']}")
+if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in source_pins.values()):
+    raise RuntimeError("Physical Retail feature input identity changed during pinning")
 if published_input() != (curation_version,publication_id):
     raise RuntimeError("Curation publication changed while pinning feature inputs")
 CONFIG_DIGEST = hashlib.sha256(json.dumps(TRAIN_CONFIG,sort_keys=True).encode()).hexdigest()
@@ -560,7 +565,6 @@ if evaluation_only:
     dbutils.notebook.exit(json.dumps({"mlflow_run_id":evaluation_run,"report":"evaluation/report.json"}))
 # A second scorer may publish while this run verifies models or computes predictions.
 # Remember absence as well as identity so a concurrent first install cannot be overwritten.
-from retail_candidate_release import table_pin
 
 active_table = f"{ML}.churn_predictions"
 active_predecessor = table_pin(spark, active_table) if spark.catalog.tableExists(active_table) else None
