@@ -30,8 +30,12 @@ def effective_access(client, kind, name, principal):
     seen_tokens = set()
     for _ in range(MAX_GRANT_PAGES):
         result = client.grants.get_effective(kind, name, principal=principal, max_results=0, page_token=page_token)
-        privileges.update(grant.privilege.value for row in result.privilege_assignments or ()
-                          for grant in row.privileges or ())
+        for assignment in result.privilege_assignments or ():
+            for grant in assignment.privileges or ():
+                value = getattr(grant.privilege, "value", None)
+                if not isinstance(value, str) or not re.fullmatch(r"[A-Z][A-Z_0-9]{0,79}", value):
+                    raise RuntimeError("Databricks returned an invalid privilege in the grant response.")
+                privileges.add(value)
         page_token = result.next_page_token
         if page_token is None or page_token == "":
             return privileges
@@ -48,7 +52,7 @@ def review(client, catalog, tables):
         raise ValueError("Expected a nonempty set of Retail App tables.")
     app = client.apps.get("retail-ai-platform")
     principal = app.service_principal_client_id
-    if not principal:
+    if not isinstance(principal, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", principal):
         raise RuntimeError("The existing Retail App has no observable service identity.")
     result = {"missing": [], "extra": []}
     scopes = {("catalog", catalog): {"USE_CATALOG"}}
