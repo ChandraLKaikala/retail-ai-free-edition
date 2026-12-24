@@ -5,7 +5,7 @@ import time
 from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from itertools import islice
 from flask import Flask, request, jsonify
@@ -306,15 +306,19 @@ def published_generation(publication):
     identity = publication.get("publication_id")
     version = publication.get("published_version")
     stamp = publication.get("published_at")
-    if (not isinstance(identity, str) or not identity.strip()
-            or not isinstance(version, str) or not version.strip()
+    if (not isinstance(identity, str) or not identity or identity != identity.strip()
+            or not isinstance(version, str) or not version or version != version.strip()
             or publication.get("candidate_version") != version
             or not isinstance(stamp, str)
             or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?", stamp)):
         return None
     try:
-        datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
-    except ValueError:
+        committed = datetime.fromisoformat(stamp)
+        if committed.tzinfo is None:
+            committed = committed.replace(tzinfo=timezone.utc)
+        if committed > datetime.now(timezone.utc):
+            return None
+    except (ValueError, OverflowError):
         return None
     return identity, version, stamp
 

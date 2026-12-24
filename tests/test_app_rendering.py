@@ -206,7 +206,8 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
         {"published_version": " ", "candidate_version": " "},
         {"published_version": 5, "candidate_version": 5},
         {"published_at": "not a timestamp"}, {"published_at": "2026-02-30 12:00:00"},
-        {"published_at": "2026-12-10"},
+        {"published_at": "2026-12-10"}, {"published_at": "2999-12-10T00:00:00Z"},
+        {"publication_id": " first"}, {"published_version": "v2 ", "candidate_version": "v2 "},
     ):
         calls.clear()
         def invalid_receipt(statement):
@@ -519,7 +520,7 @@ def test_metrics_endpoint_preserves_empty_history_through_actual_renderer(tmp_pa
     import re
     import time
     from concurrent.futures import ThreadPoolExecutor
-    from datetime import datetime
+    from datetime import datetime, timezone
     from threading import Lock
 
     source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
@@ -533,7 +534,7 @@ def test_metrics_endpoint_preserves_empty_history_through_actual_renderer(tmp_pa
     queries = {"publication": "publication", "revenue": "revenue", "pipeline_runs": "pipeline_runs"}
     scope = {"METRIC_QUERIES": queries, "CURATED_METRICS": {"revenue"}, "ThreadPoolExecutor": ThreadPoolExecutor,
              "metrics_lock": Lock(), "metrics_refresh_lock": Lock(), "metrics_cache": {"value": None, "expires": 0},
-             "jsonify": lambda value: value, "datetime": datetime, "re": re, "time": time}
+             "jsonify": lambda value: value, "datetime": datetime, "timezone": timezone, "re": re, "time": time}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<metrics-endpoint>", "exec"), scope)
     rendered_cases = []
     valid_scalar = [{"total_revenue": "27.00", "total_orders": "1"}]
