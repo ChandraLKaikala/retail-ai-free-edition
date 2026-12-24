@@ -355,6 +355,27 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIsNone(handler.redirect_request(None, None, 302, None, {}, "https://elsewhere.example"))
 
     @patch("databricks_release_check.build_opener")
+    def test_authentication_does_not_certify_ambiguous_or_oversized_json(self, build_opener):
+        response = MagicMock()
+        response.status = 200
+        build_opener.return_value.open.return_value.__enter__.return_value = response
+        for payload in (
+            b'{"error_code":"UNAUTHENTICATED"}',
+            b'{"jobs":null}',
+            b'{"jobs":[{"job_id":true}]}',
+            b'{"jobs":[{"job_id":1},{"job_id":2}]}',
+            b'{"jobs":[],"has_more":"false"}',
+            b'{"jobs":null,"jobs":[]}',
+            b'{"jobs":[],"ignored":NaN}',
+            b'{"jobs":[]}' + b" " * (1024 * 1024),
+        ):
+            with self.subTest(payload_size=len(payload)):
+                response.read.return_value = payload
+                with self.assertRaisesRegex(SystemExit, "authentication response|valid JSON"):
+                    check_authentication()
+        response.read.assert_called_with(1024 * 1024 + 1)
+
+    @patch("databricks_release_check.build_opener")
     def test_authentication_failure_reports_status_without_response_or_token(self, build_opener):
         build_opener.return_value.open.side_effect = HTTPError(
             "https://example.invalid", 401, "mock-secret-value", {}, io.BytesIO(b"raw provider body")
