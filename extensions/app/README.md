@@ -53,7 +53,7 @@ The app validates the configured SQL warehouse ID before submitting any statemen
 
 ### Review effective data grants
 
-Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. Missing runtime state is reported as unavailable while the permission results remain visible. The command uses read-only requests and exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
+Run `python scripts/review_app_grants.py --catalog workspace` from the repository root using workspace authentication. It reports effective read access for the current App SQL tables, catalog, and schemas, plus surplus access on the retired anomaly and segmentation projections. The App status and active snapshot indicator help distinguish a grant review from a successful live App smoke test. Missing runtime state is reported as unavailable while the permission results remain visible. The read-only grant inventory follows up to 20 pages per resource, including empty intermediate pages. It stops if paging is incomplete or inconsistent. The command exits with a nonzero status when it finds a grant discrepancy. Check old snapshot dependencies before changing grants.
 # Optional exact-decimal candidate reader
 
 The original reader remains the default. An approved deployment can opt into
