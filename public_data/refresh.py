@@ -228,6 +228,14 @@ def install():
         if name in installed or name not in expected or expected[name] != comment or not known_type:
             raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
         installed.add(name)
+    if installed & objects.keys():
+        current_views = statement("SELECT table_name, view_definition FROM workspace.information_schema.views "
+                                  "WHERE table_schema = :schema", {"schema": SCHEMA.split(".")[1]})
+        actual = sorted((row[0], row[1].strip()) for row in current_views
+                        if len(row) == 2 and isinstance(row[0], str) and isinstance(row[1], str))
+        expected_views = sorted((name, query.strip()) for name, query in objects.items() if name in installed)
+        if len(actual) != len(current_views) or actual != expected_views:
+            raise ValueError("Unrecognized or inaccessible public view definitions. Review migration before publishing.")
     if "snapshots" not in installed:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,

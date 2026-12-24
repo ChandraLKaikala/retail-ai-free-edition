@@ -166,3 +166,21 @@ class PublicWindowTests(unittest.TestCase):
             path.write_text("é" * (runner.MAX_SIZE // 2 + 513), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "size bound"):
                 runner.main("publish")
+
+    def test_matching_view_comment_cannot_certify_different_definition(self):
+        definitions = runner.definitions(runner.SCHEMA + ".")
+        existing = [[name, runner.MARKER + " " + runner.digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                    for name, query in definitions.items()]
+        existing.append(["snapshots", runner.MARKER, "MANAGED", "DELTA"])
+        expected = [[name, query.strip()] for name, query in definitions.items()]
+        for definitions_info in ([], expected[:-1], [*expected[:-1], ["gold", "SELECT 1"]],
+                                 [*expected[:-1], ["gold", None]], expected + [expected[0]]):
+            with self.subTest(definitions_info=definitions_info), patch.object(
+                runner, "statement", side_effect=[[], [[runner.MARKER]], existing, definitions_info],
+            ) as sql:
+                with self.assertRaisesRegex(ValueError, "view definitions"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 4)
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], existing, expected]) as sql:
+            runner.install()
+            self.assertEqual(sql.call_count, 4)
