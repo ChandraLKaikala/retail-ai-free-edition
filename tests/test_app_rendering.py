@@ -201,7 +201,8 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
     mixed = app.metrics()
     assert app.CURATED_METRICS <= set(mixed["unavailable"])
     assert not (app.CURATED_METRICS & mixed.keys())
-    assert mixed["scoring_run_id"] == "generation"
+    assert "scoring_run_id" not in mixed
+    assert {"churn", "segments", "anomaly"} <= set(mixed["unavailable"])
     assert app.metrics_cache["value"] is None
 
     calls.clear()

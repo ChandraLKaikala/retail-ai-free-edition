@@ -433,7 +433,9 @@ def test_actual_dashboard_bands_separate_model_flag_from_display_and_unknown(spa
 
 
 @pytest.mark.parametrize("fault", [None, "mixed", "duplicate", "bad_flag", "stale", "future",
-                                    "invalid_anomaly_flag", "nonfinite_anomaly"])
+                                    "invalid_anomaly_flag", "nonfinite_anomaly", "other_publication",
+                                    "duplicate_publication", "pending_publication", "mixed_stamp",
+                                    "mixed_model", "mixed_cutoff", "future_cutoff"])
 def test_app_score_surfaces_require_one_valid_scored_population(spark, monkeypatch, fault):
     from test_app_rendering import load_retail_app
 
@@ -456,12 +458,35 @@ def test_app_score_surfaces_require_one_valid_scored_population(spark, monkeypat
         data[0] = (*data[0][:6], 1, data[0][7])
     elif fault == "nonfinite_anomaly":
         data[0] = (*data[0][:7], float("inf"))
+    date = now.date()
+    data = [(*row, "publication", "training", date) for row in data]
+    if fault == "other_publication":
+        data[0] = (*data[0][:8], "older", "training", date)
+    elif fault == "mixed_stamp":
+        data[0] = (*data[0][:2], now - timedelta(minutes=1), *data[0][3:])
+    elif fault == "mixed_model":
+        data[0] = (*data[0][:9], "other-training", date)
+    elif fault == "mixed_cutoff":
+        data[0] = (*data[0][:10], date - timedelta(days=1))
+    elif fault == "future_cutoff":
+        data = [(*row[:10], date + timedelta(days=1)) for row in data]
+    receipts = [("retail_silver_gold", "publication", "PUBLISHED", "v1", "v1", now)]
+    if fault == "duplicate_publication":
+        receipts.append(("retail_silver_gold", "other", "VERIFYING", "v1", "v2", now))
+    elif fault == "pending_publication":
+        receipts = [("retail_silver_gold", "publication", "VERIFYING", "v1", "v2", now)]
+    spark.createDataFrame(receipts, "dataset_group string, publication_id string, status string, "
+                          "published_version string, candidate_version string, published_at timestamp"
+                          ).createTempView("app_score_publication")
     spark.createDataFrame(data, "customer_id string, scoring_run_id string, scored_at timestamp, "
                           "segment_label string, churn_predicted int, churn_probability double, "
-                          "is_anomaly int, anomaly_score_raw double").createTempView("app_scores")
+                          "is_anomaly int, anomaly_score_raw double, scoring_publication_id string, "
+                          "model_run_id string, feature_cutoff date").createTempView("app_scores")
     try:
-        def query(statement):
-            return spark.sql(statement.replace(f"{app.CATALOG}.retail_ml.churn_predictions", "app_scores")).collect()
+        def query(statement, source="app_scores"):
+            return spark.sql(statement.replace(f"{app.CATALOG}.retail_ml.churn_predictions", source)
+                             .replace(f"{app.CATALOG}.retail_monitoring.curation_publication",
+                                      "app_score_publication")).collect()
 
         dashboard = query(app.METRIC_QUERIES["scores"])
         anomaly = query(app.QUERIES["anomaly"])
@@ -476,16 +501,16 @@ def test_app_score_surfaces_require_one_valid_scored_population(spark, monkeypat
             assert [(row.total_anomalies, row.avg_score) for row in anomaly] == [(1, 0.3)]
             total, = [row for row in dashboard if row.is_total == 1]
             assert (total.customers, total.anomaly_count, total.churn_count) == (3, 1, 1)
-            spark.createDataFrame([(*row[:6], 0, -0.5) for row in data],
+            spark.createDataFrame([(*row[:6], 0, -0.5, *row[8:]) for row in data],
                                   spark.table("app_scores").schema).createTempView("clean_scores")
             try:
-                zero, = spark.sql(app.QUERIES["anomaly"].replace(
-                    f"{app.CATALOG}.retail_ml.churn_predictions", "clean_scores")).collect()
+                zero, = query(app.QUERIES["anomaly"], "clean_scores")
                 assert (zero.total_anomalies, zero.avg_score) == (0, None)
             finally:
                 spark.catalog.dropTempView("clean_scores")
     finally:
         spark.catalog.dropTempView("app_scores")
+        spark.catalog.dropTempView("app_score_publication")
 
 
 def test_app_quality_rejects_ambiguous_stale_and_inconsistent_receipts(spark, monkeypatch):

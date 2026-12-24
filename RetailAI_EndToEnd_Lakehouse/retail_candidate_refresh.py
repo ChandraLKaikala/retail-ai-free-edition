@@ -150,7 +150,10 @@ def apply_candidate_refresh(spark, review, approval_reference=None, opt_in=False
     if review["status"] == "NO_SOURCE_OR_CONTRACT_CHANGE":
         if current != review["expected_head"] or not _same_contract(review["receipt"]) or not _same_sources(spark, review["receipt"]):
             raise RuntimeError("No-change receipt is stale")
-        release.resolve_candidate_release(spark, catalog, kind)
+        resolved = release.resolve_candidate_release(spark, catalog, kind)
+        if (resolved["head"] != current or not _same_sources(spark, review["receipt"])
+                or release.read_release_head(spark, catalog, kind) != current):
+            raise RuntimeError("No-change receipt is stale")
         return {"status": "NO_SOURCE_OR_CONTRACT_CHANGE", "head": current, "persistent_mutations": False}
     expected = review["expected_head"]
     # Retry after a successful pointer update: recover the exact persisted

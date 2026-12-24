@@ -66,9 +66,11 @@ def summarize(rows, *, include_genai=False):
         if any(type(x) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]*", str(x)) for x in values[:5]):
             raise ValueError("Invalid growth inventory count")
         total, missing, future, recent, older = map(int, values[:5])
-        if min(total, missing, future, recent, older) < 0 or missing + future + recent + older > total:
+        if total > 2**63 - 1 or missing + future + recent + older > total:
             raise ValueError("Inconsistent growth inventory counts")
         measured = parse_date(values[7])
+        if not date.min + timedelta(days=366) <= measured < date.max:
+            raise ValueError("Growth inventory date cannot support its age intervals")
         report_dates.add(measured)
         middle = total - missing - future - recent - older
         if total == missing:
@@ -81,7 +83,8 @@ def summarize(rows, *, include_genai=False):
                          (measured-timedelta(days=29), measured, recent),
                          (measured+timedelta(days=1), None, future)]
             occupied = [(low, high) for low, high, count in intervals if count]
-            if first > last or not contains(occupied[0], first) or not contains(occupied[-1], last):
+            if (first > last or (total - missing == 1 and first != last)
+                    or not contains(occupied[0], first) or not contains(occupied[-1], last)):
                 raise ValueError("Growth inventory date bounds contradict age counts")
         result[asset] = dict(measured_on=measured.isoformat(), days_30_to_365=middle, rows=total, undated=missing, future=future, recent_30d=recent,
                              older_than_365d=older, earliest=values[5], latest=values[6],

@@ -182,13 +182,30 @@ def metrics():
 # Keep scored populations separate from the named customer leaderboard.
 # Class and segment output cardinalities follow the reviewed model contract.
 SCORE_INVENTORY = f"""
-    WITH scores AS (SELECT * FROM {CATALOG}.retail_ml.churn_predictions), population AS (
+    WITH publication AS (
+        SELECT publication_id
+        FROM (
+            SELECT *, COUNT(*) OVER () AS receipts
+            FROM {CATALOG}.retail_monitoring.curation_publication
+            WHERE dataset_group = 'retail_silver_gold'
+        ) AS marker
+        WHERE receipts = 1
+            AND status = 'PUBLISHED' AND publication_id IS NOT NULL AND trim(publication_id) <> ''
+            AND published_version = candidate_version AND trim(published_version) <> ''
+            AND published_at <= current_timestamp()
+    ), scores AS (SELECT * FROM {CATALOG}.retail_ml.churn_predictions), population AS (
         SELECT COUNT(*) AS size, SUM(churn_predicted) AS churn_count
-        FROM scores
+        FROM scores CROSS JOIN publication
         HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT customer_id)
            AND COUNT(DISTINCT scoring_run_id) = 1
+           AND COUNT(DISTINCT scored_at) = 1
+           AND COUNT(DISTINCT model_run_id) = 1
+           AND COUNT(DISTINCT feature_cutoff) = 1
            AND COUNT_IF(customer_id IS NULL OR trim(customer_id) = ''
                OR scoring_run_id IS NULL OR trim(scoring_run_id) = ''
+               OR NOT (scoring_publication_id <=> publication_id)
+               OR model_run_id IS NULL OR trim(model_run_id) = ''
+               OR feature_cutoff IS NULL OR feature_cutoff > CAST(scored_at AS DATE)
                OR scored_at IS NULL OR scored_at < current_timestamp() - INTERVAL 48 HOURS
                OR scored_at > current_timestamp()
                OR segment_label IS NULL OR segment_label NOT IN ('Low frequency','Medium frequency','High frequency')
@@ -343,6 +360,10 @@ def collect_metrics(candidate=None):
     else:
         unavailable.append("publication")
     if not generation or published_generation(after) != generation:
+        if "scoring_run_id" in result:
+            for name in ("scoring_run_id", "scored_at", "churn", "segments", "anomaly"):
+                result.pop(name, None)
+            unavailable.extend(["churn", "segments", "anomaly"])
         legacy_curated = CURATED_METRICS - set(financial_queries)
         for name in legacy_curated:
             result.pop(name, None)
