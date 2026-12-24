@@ -27,6 +27,7 @@ from retail_stream_recovery import COMMITTED_ROWS_SQL
 from retail_agent_contract import (
     EVALUATION_CASES, evaluation_data_identity, evaluation_identity, evaluation_quality_identity,
     fresh, verified_evaluation_rows,
+    evaluation_quality_identity as core_quality_identity,
 )
 from retail_quality_policy import required_business_date_queries
 from retail_demand_forecast import invalid_forecast_evidence, verified_forecast_product_version
@@ -66,7 +67,6 @@ queries=[
 ("negative_inventory_stock",f"SELECT COUNT(*) FROM (SELECT product_id,warehouse_id,SUM(quantity) stock FROM {CAT}.retail_bronze.inventory_events GROUP BY product_id,warehouse_id) x WHERE stock<0",0),
 ("shipment_delivery_temporal",reviewed_date_queries["QR035"],0),
 ("return_date_temporal",reviewed_date_queries["QR036"],0),
-("dq_rule_errors",f"SELECT COUNT(*) FROM {CAT}.retail_quality.quality_results WHERE status='ERROR'",0),
 ("bronze_silver_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_bronze.orders b LEFT ANTI JOIN {CAT}.retail_silver.fact_orders s ON b.order_id=s.order_id",0),
 ("silver_gold_customer_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.dim_customers s LEFT ANTI JOIN {CAT}.retail_gold.customer_360 g ON s.customer_id=g.customer_id",0),
 ("silver_bronze_order_reconciliation",f"SELECT COUNT(*) FROM {CAT}.retail_silver.fact_orders s LEFT ANTI JOIN {CAT}.retail_bronze.orders b ON s.order_id=b.order_id",0),
@@ -88,6 +88,13 @@ for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)
     except Exception as e: add(name,"core","FAIL","ERROR",exp,type(e).__name__)
+
+try:
+    _, quality_gate = core_quality_identity(spark, CAT)
+    add("quality_gate_curation_readback", "core", "PASS" if quality_gate == "PASSED" else "FAIL",
+        quality_gate, "PASSED")
+except Exception as error:
+    add("quality_gate_curation_readback", "core", "FAIL", "ERROR", "PASSED", type(error).__name__)
 
 try:
     products_version = verified_forecast_product_version(spark, CAT)
