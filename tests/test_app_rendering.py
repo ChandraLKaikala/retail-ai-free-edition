@@ -383,8 +383,10 @@ const fetch = async () => {
   calls++;
   if (mode === 'network') throw new Error('untrusted internal diagnostic');
   if (mode === 'pending') await new Promise(resolve => {unblock = resolve;});
-  return {ok: mode !== 'http503', json: async () => {
+  return {ok: mode !== 'http503' && mode !== 'safe503', status: mode.endsWith('503') ? 503 : 200, json: async () => {
     parsed++;
+    if (mode === 'safe503') return {code: 'publication_changed', response: 'unsafe provider detail'};
+    if (mode === 'http503') return {code: 'unknown', response: 'untrusted provider error'};
     if (mode === 'malformed') throw new SyntaxError('untrusted response contents');
     if (mode === 'missing') return {};
     if (mode === 'numeric') return {response: 42};
@@ -399,7 +401,7 @@ const fetch = async () => {
   await sendChat();
   assert.equal(calls, 0);
   assert.equal(nodes['chat-messages'].children.length, 0);
-  for (const scenario of ['success', 'http503', 'malformed', 'missing', 'numeric', 'empty', 'network']) {
+  for (const scenario of ['success', 'safe503', 'http503', 'malformed', 'missing', 'numeric', 'empty', 'network']) {
     mode = scenario;
     nodes['chat-input'].value = 'show revenue';
     const beforeParsed = parsed;
@@ -408,8 +410,10 @@ const fetch = async () => {
     assert.equal(nodes['chat-input'].value, scenario === 'success' ? '' : 'show revenue');
     assert.equal(lastReply(), scenario === 'success'
       ? '<test>Exact answer $9,007,199,254,740,993.01</test>'
+      : scenario === 'safe503' ? 'Published Retail data changed during this request. Try again shortly.'
       : 'Retail AI is temporarily unavailable. Please try again.');
-    if (scenario === 'http503') assert.equal(parsed, beforeParsed);
+    if (scenario.endsWith('503')) assert.equal(parsed, beforeParsed + 1);
+    assert.ok(!lastReply().includes('unsafe provider'));
     assert.ok(!lastReply().includes('untrusted'));
   }
   mode = 'pending';

@@ -34,7 +34,7 @@ The metrics and chat require a published curation receipt with a nonblank public
 
 Null or nonnumeric metric values display as unavailable. Runtime validation separately shows passed, failed and skipped checks. When model scores are available, the dashboard shows their latest source timestamp.
 
-The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL.
+The app accepts only exact, predefined dashboard and chat SQL statements for execution; user messages are used solely for fixed routing and cannot supply SQL. The browser recognizes specific publication failure codes and gives a relevant retry message without rendering untrusted error text.
 
 The App uses a fixed query router. “Customer segmentation” returns up to three frequency groups. “Predicted customer churn rate” reports the overall percentage of scored customers with probability at least 0.5, alongside counts and mean probabilities for each predicted class. These are synthetic predictions. Requests for observed or matured churn, unsupported model breakdowns, profit or gross revenue are declined. The dashboard metrics and all three model chat queries require scores for the current singleton Gold publication, one scoring run, one model run, one cutoff date, one score timestamp, unique nonblank customer identities, valid groups and churn/anomaly flags, and scores no older than 48 hours or later than the warehouse clock. Zero anomalies is meaningful only with a complete eligible score population.
 

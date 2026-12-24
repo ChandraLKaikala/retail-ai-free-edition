@@ -581,14 +581,14 @@ def chat():
             candidate["finish"]()
         except Exception as exc:
             app.logger.warning("Candidate chat release unavailable (%s)", type(exc).__name__)
-            return jsonify({"response": "The approved candidate financial release is unavailable."}), 503
+            return jsonify({"response": "The approved candidate financial release is unavailable.", "code": "candidate_release_unavailable"}), 503
     elif matched in CURATED_CHAT:
         generation = published_generation(read_publication())
         if not generation:
-            return jsonify({"response": "Published Retail data is temporarily unavailable."}), 503
+            return jsonify({"response": "Published Retail data is temporarily unavailable.", "code": "publication_unavailable"}), 503
         rows = run_sql(sql)
         if published_generation(read_publication()) != generation:
-            return jsonify({"response": "Published Retail data changed during this request. Try again shortly."}), 503
+            return jsonify({"response": "Published Retail data changed during this request. Try again shortly.", "code": "publication_changed"}), 503
     else:
         rows = run_sql(sql)
     if matched == "total_revenue" and not (rows and "error" in rows[0]):
@@ -949,6 +949,7 @@ async function sendChat() {
   messages.scrollTop = messages.scrollHeight;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 65000);
+  let failureMessage = 'Retail AI is temporarily unavailable. Please try again.';
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
@@ -956,7 +957,18 @@ async function sendChat() {
       body: JSON.stringify({message: msg}),
       signal: controller.signal,
     });
-    if (!resp.ok) throw new Error('Chat request failed');
+    if (!resp.ok) {
+      if (resp.status === 503) {
+        const error = await resp.json();
+        const messagesByCode = new Map([
+          ['candidate_release_unavailable', 'The approved candidate financial release is unavailable.'],
+          ['publication_unavailable', 'Published Retail data is temporarily unavailable.'],
+          ['publication_changed', 'Published Retail data changed during this request. Try again shortly.'],
+        ]);
+        failureMessage = messagesByCode.get(error?.code) ?? failureMessage;
+      }
+      throw new Error('Chat request failed');
+    }
     const data = await resp.json();
     if (!data || typeof data.response !== 'string' || !data.response.trim()) {
       throw new Error('Invalid chat response');
@@ -964,7 +976,7 @@ async function sendChat() {
     appendMessage(messages, 'Retail AI Agent', data.response, 'bot');
   } catch {
     if (!input.value) input.value = msg;
-    appendMessage(messages, 'Retail AI Agent', 'Retail AI is temporarily unavailable. Please try again.', 'bot');
+    appendMessage(messages, 'Retail AI Agent', failureMessage, 'bot');
   } finally {
     clearTimeout(timeout);
     messages.scrollTop = messages.scrollHeight;
