@@ -34,6 +34,36 @@ class HistoryPublicationTest(unittest.TestCase):
                 publisher.publish(file, "invalid", "missing")
             sql.assert_not_called()
 
+    def test_existing_keys_are_checked_before_the_merge(self):
+        marker = publisher.MARKER
+        for matches, can_merge in (([["2", "1"]], False), ([["1", "1"]], True)):
+            with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
+                responses = [
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA"]],
+                    [["1", "1", "5"]], matches, [], [["1", "1", "0"]],
+                ]
+                batch = Path(directory) / "batch.parquet"
+                batch.write_bytes(b"PAR1fixturePAR1")
+                digest = publisher.file_digest(batch)
+                with (
+                    patch.object(publisher.refresh, "statement", side_effect=responses) as sql,
+                    patch.object(publisher, "files_request") as files,
+                    patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+                ):
+                    if can_merge:
+                        publisher.publish(batch, "a" * 40, digest)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
+                            publisher.publish(batch, "a" * 40, digest)
+                queries = [call.args[0] for call in sql.call_args_list]
+                self.assertIn("LEFT JOIN", queries[6])
+                self.assertTrue(queries[6].startswith("SELECT count(*)"))
+                self.assertEqual(sum("MERGE INTO" in query for query in queries), int(can_merge))
+                self.assertEqual(
+                    [call.args[0] for call in files.call_args_list],
+                    ["PUT", "DELETE"] if can_merge else ["PUT"],
+                )
+
     def test_foreign_workspace_is_rejected_before_upload(self):
         with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid", "DATABRICKS_TOKEN": "test"}):
             with self.assertRaisesRegex(ValueError, "authorized workspace"):

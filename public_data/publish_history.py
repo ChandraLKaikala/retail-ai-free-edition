@@ -145,7 +145,13 @@ def publish(path, revision, expected_digest):
     if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
             or result[0][0] != result[0][1] or int(result[0][2]) < 1):
         raise ValueError("History batch keys are missing, duplicated or oversized")
-    if not table_info:
+    if table_info:
+        matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
+FROM {staging} src
+LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+        if matches != [[result[0][0], result[0][0]]]:
+            raise ValueError("Public history preflight found duplicate existing history keys")
+    else:
         sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
