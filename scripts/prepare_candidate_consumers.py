@@ -10,12 +10,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "RetailAI_EndToEnd_Lakehouse"
+MAX_METADATA_BYTES = 4_000_000
 sys.path.insert(0, str(SOURCE))
 from retail_candidate_consumers import render_consumer_artifacts
 
 
 def read_json(path):
-    if path.stat().st_size > 4_000_000:
+    if not path.is_file():
+        raise ValueError("Consumer input must be a regular file")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_METADATA_BYTES + 1)
+    if len(data) > MAX_METADATA_BYTES:
         raise ValueError("Consumer input exceeds its bounded metadata budget")
     def unique(items):
         result = {}
@@ -24,7 +29,10 @@ def read_json(path):
                 raise ValueError("Duplicate JSON keys are not accepted")
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    def reject_constant(_value):
+        raise ValueError("Nonfinite JSON values are not accepted")
+
+    return json.loads(data, object_pairs_hook=unique, parse_constant=reject_constant)
 
 
 def prepare(money_path, stream_path, output):

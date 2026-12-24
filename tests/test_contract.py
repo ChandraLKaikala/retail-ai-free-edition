@@ -970,9 +970,10 @@ def test_retention_review_uses_semijoin_and_bounded_registry_inventory():
     assert "if index >= 500:" in source
 
 
-def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results():
+def test_ml_retention_inventory_cancels_unfinished_and_rejects_partial_results(monkeypatch):
     import runpy
     from types import SimpleNamespace
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     query = runpy.run_path(str(ROOT / "scripts/review_ml_retention.py"))["read_inventory"]
     now = [0]
     cancelled = []
@@ -1053,6 +1054,8 @@ def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
     calls = []
     def sql(query):
         calls.append(query)
+        if query.startswith("DESCRIBE DETAIL"):
+            return SimpleNamespace(first=lambda: SimpleNamespace(id="11111111-1111-1111-1111-111111111111", format="delta"))
         return SimpleNamespace(first=lambda: SimpleNamespace(version=1.5))
     spark = SimpleNamespace(sql=sql)
     with pytest.raises(ValueError, match="catalog"):
@@ -1060,7 +1063,7 @@ def test_score_pin_rejects_invalid_history_and_catalog_before_view_creation():
     assert not calls
     with pytest.raises(ValueError, match="Delta score version"):
         module.pin_score_views(spark, "workspace")
-    assert len(calls) == 1 and calls[0].startswith("DESCRIBE HISTORY")
+    assert len(calls) == 2 and calls[-1].startswith("DESCRIBE HISTORY")
 
 
 def test_scoring_publish_failures_keep_previous_generation():
@@ -1618,12 +1621,12 @@ def test_historical_certification_requires_one_completed_receipt():
 
 def test_weekly_release_receipt_requires_unique_valid_payload():
     import ast
-    import json
+    from runpy import run_path
     from types import SimpleNamespace
     import pytest
     source = read_notebook("04_ml_training.py")
     fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_week_payload")
-    scope = {"json": json}
+    scope = {"decode_model_release": run_path(str(NB_DIR / "retail_score_contract.py"))["decode_model_release"]}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), "<weekly-receipt>", "exec"), scope)
     check = scope["verified_week_payload"]
     assert check(SimpleNamespace(copies=1, payload='{"release":"fixture"}')) == {"release": "fixture"}

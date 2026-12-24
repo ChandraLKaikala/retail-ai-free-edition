@@ -20,7 +20,6 @@
 
 # DBTITLE 1,Agent Tools & Routing
 from pyspark.sql import functions as F
-import json
 import re
 _default_catalog = spark.sql("SELECT current_catalog() AS catalog").first()["catalog"]
 if not isinstance(_default_catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", _default_catalog):
@@ -31,7 +30,7 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Catalog must contain only letters, numbers, and underscores and cannot start with a number.")
 PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-from retail_score_contract import pin_score_views
+from retail_score_contract import decode_model_release, pin_score_views
 from retail_knowledge_guides import render_guide, reviewed_guide
 from retail_publication import read_publication
 from retail_agent_contract import format_money
@@ -222,10 +221,8 @@ def get_release_model_labels():
     if len(rows) != 1 or not isinstance(rows[0].payload, str) or not rows[0].payload.strip():
         return None
     try:
-        payload = json.loads(rows[0].payload)
-    except ValueError:
-        return None
-    if not isinstance(payload, dict):
+        payload = decode_model_release(rows[0].payload)
+    except (TypeError, ValueError, RecursionError):
         return None
     algorithm = payload.get("churn_algorithm_name")
     k = payload.get("segmentation_k")

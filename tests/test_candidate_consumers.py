@@ -129,7 +129,11 @@ def test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queri
     assert not calls
 
 
-@pytest.mark.parametrize("rows", [[{"epoch": True}], [{"epoch": "-1"}], [{"epoch": "1.0"}], [{"error": "private diagnostic"}], [{}, {}, {}]])
+@pytest.mark.parametrize("rows", [
+    [{"epoch": True}], [{"epoch": "-1"}], [{"epoch": "1.0"}], [{"error": "private diagnostic"}], [{}, {}, {}],
+    [{"version": 2**63}], [{"version": str(2**63)}], [{"epoch": 2**63}],
+    [{"version": "0"}, {"epoch": "0"}], [{"version": "0", "VERSION": "0"}],
+])
 def test_transport_errors_and_ambiguous_integer_shapes_are_rejected(rows):
     session = consumers._SqlReleaseSession(lambda _: rows, storage.CAT)
     with pytest.raises((RuntimeError, ValueError)):
@@ -194,6 +198,23 @@ def test_offline_export_is_create_only_and_packages_exact_optional_app_sources(t
     money_file.write_text('{"head":{},"head":{}}')
     with pytest.raises(ValueError, match="Duplicate JSON"):
         module.read_json(money_file)
+
+
+
+def test_offline_input_requires_a_bounded_regular_strict_json_file(tmp_path):
+    spec = importlib.util.spec_from_file_location("prepare_candidate_consumers", ROOT / "scripts/prepare_candidate_consumers.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    evidence = tmp_path / "input.json"
+    for raw in (b'{"metadata":NaN}', b'{"metadata":Infinity}', b'{"metadata":-Infinity}'):
+        evidence.write_bytes(raw)
+        with pytest.raises(ValueError, match="Nonfinite JSON"):
+            module.read_json(evidence)
+    evidence.write_text("é" * 2_000_001, encoding="utf-8")
+    with pytest.raises(ValueError, match="bounded metadata"):
+        module.read_json(evidence)
+    with pytest.raises(ValueError, match="regular file"):
+        module.read_json(tmp_path)
 
 
 def load_app(monkeypatch):

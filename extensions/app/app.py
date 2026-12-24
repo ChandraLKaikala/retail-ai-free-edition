@@ -5,7 +5,7 @@ import time
 from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from itertools import islice
 from flask import Flask, request, jsonify
@@ -105,23 +105,28 @@ def _execute_sql(sql):
             app.logger.warning("Retail SQL ended in state %s", state)
             return [{"error": "The Retail data query did not complete."}]
         manifest, result = response.manifest, response.result
-        if (manifest is None or result is None or getattr(manifest, "truncated", False)
-                or getattr(manifest, "total_chunk_count", None) not in (None, 0, 1)
-                or getattr(result, "next_chunk_index", None) is not None
-                or getattr(result, "next_chunk_internal_link", None) is not None
-                or getattr(result, "row_offset", None) not in (None, 0)
-                or getattr(result, "chunk_index", None) not in (None, 0)
-                or getattr(result, "external_links", None)):
+        truncated = getattr(manifest, "truncated", None)
+        if (manifest is None or result is None or (truncated is not None and truncated is not False)
+                or any(getattr(result, key, None) is not None
+                       for key in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
             return [{"error": "Retail query result is incomplete."}]
+        rows = getattr(result, "data_array", None)
+        if rows is None:
+            rows = []
+        if not isinstance(rows, list):
+            return [{"error": "Retail query result has an unexpected schema."}]
+        counts = ((manifest, "total_chunk_count", (1,) if rows else (0, 1)),
+                  (manifest, "total_row_count", (len(rows),)), (result, "row_count", (len(rows),)),
+                  (result, "row_offset", (0,)), (result, "chunk_index", (0,)))
+        for source, key, expected in counts:
+            value = getattr(source, key, None)
+            if value is not None and (type(value) is not int or value not in expected):
+                return [{"error": "Retail query result is incomplete."}]
         columns = [column.name for column in manifest.schema.columns]
-        rows = result.data_array or []
-        if (getattr(manifest, "total_row_count", None) not in (None, len(rows))
-                or getattr(result, "row_count", None) not in (None, len(rows))
-                or (rows and getattr(manifest, "total_chunk_count", None) == 0)):
-            return [{"error": "Retail query result is incomplete."}]
         if (any(not isinstance(column, str) or not column.strip() for column in columns)
                 or len({column.casefold() for column in columns}) != len(columns)
-                or any(not isinstance(row, (list, tuple)) or len(row) != len(columns) for row in rows)):
+                or any(not isinstance(row, (list, tuple)) or len(row) != len(columns)
+                       or any(cell is not None and not isinstance(cell, str) for cell in row) for row in rows)):
             return [{"error": "Retail query result has an unexpected schema."}]
         if len(rows) > MAX_RESULT_ROWS or len(json.dumps(rows, ensure_ascii=False).encode("utf-8")) > MAX_RESULT_BYTES:
             return [{"error": "Retail query result exceeds the display budget."}]
@@ -301,15 +306,19 @@ def published_generation(publication):
     identity = publication.get("publication_id")
     version = publication.get("published_version")
     stamp = publication.get("published_at")
-    if (not isinstance(identity, str) or not identity.strip()
-            or not isinstance(version, str) or not version.strip()
+    if (not isinstance(identity, str) or not identity or identity != identity.strip()
+            or not isinstance(version, str) or not version or version != version.strip()
             or publication.get("candidate_version") != version
             or not isinstance(stamp, str)
             or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?", stamp)):
         return None
     try:
-        datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
-    except ValueError:
+        committed = datetime.fromisoformat(stamp)
+        if committed.tzinfo is None:
+            committed = committed.replace(tzinfo=timezone.utc)
+        if committed > datetime.now(timezone.utc):
+            return None
+    except (ValueError, OverflowError):
         return None
     return identity, version, stamp
 
@@ -397,14 +406,14 @@ def collect_metrics(candidate=None):
 # ---------- Chat Agent ----------
 
 ROUTING = {
-    "revenue": ["revenue", "sales", "money", "income"],
-    "quality": ["quality", "dq", "rule", "rules", "fail"],
-    "anomaly": ["anomaly", "anomalies", "outlier", "unusual", "fraud"],
-    "status": ["status", "pipeline", "run", "running", "executed"],
-    "validation": ["validation", "validate", "check", "checks", "verify"],
-    "streaming": ["streaming", "realtime", "real-time", "stream", "live"],
-    "products": ["product", "products", "inventory", "stock"],
-    "stores": ["store", "stores", "location", "locations"],
+    "revenue": r"(?:net )?(?:revenue|sales)(?: by channel)?|channel (?:revenue|sales)",
+    "quality": r"(?:data )?quality(?: rules?| results?| failures?)?|dq(?: rules?| results?)?",
+    "anomaly": r"(?:anomal(?:y|ies)|outliers?)(?: results?| detection)?|fraud alerts?",
+    "status": r"(?:pipeline )?(?:run )?status|(?:recent )?(?:pipeline )?runs",
+    "validation": r"(?:runtime )?validation(?: results?| checks?| failures?)?",
+    "streaming": r"(?:help with )?(?:real[- ]?time )?stream(?:ing)?(?: metrics?| status)?",
+    "products": r"(?:top (?:10 )?)?products?|product performance",
+    "stores": r"(?:top (?:10 )?)?stores?|store performance",
 }
 
 
@@ -517,8 +526,8 @@ def chat_route(message):
         match = re.fullmatch(r"(?:(?:top (?:10 )?)?(products|stores) by (?:net )?(?:revenue|sales)|"
                              r"(?:net )?(?:revenue|sales) by (product|store))", topic)
         return (match[1] or match[2] + "s") if match else None
-    for agent, keywords in ROUTING.items():
-        if any(re.search(rf"\b{re.escape(keyword)}\b", topic) for keyword in keywords):
+    for agent, pattern in ROUTING.items():
+        if re.fullmatch(pattern, topic):
             return agent
     return None
 

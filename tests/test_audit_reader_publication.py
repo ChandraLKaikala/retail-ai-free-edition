@@ -36,11 +36,30 @@ def test_model_summary_labels_follow_pinned_fallback_scores():
             statement = statement.replace("GROUP BY ALL", "GROUP BY model_version, model_run_id, segmentation_version")
             return SimpleNamespace(collect=lambda: [SimpleNamespace(payload=row[0]) for row in db.execute(statement)])
 
-        scope = {"spark": SimpleNamespace(sql=sql), "CAT": "fixture", "json": json}
+        scope = {"spark": SimpleNamespace(sql=sql), "CAT": "fixture", "json": json,
+                 **runpy.run_path(str(NOTEBOOKS / "retail_score_contract.py"))}
         exec(compile(ast.Module(body=[definition], type_ignores=[]), str(path), "exec"), scope)
         assert scope[definition.name]() == {"churn_algorithm": "LogisticRegression", "segmentation_k": 3}
         db.execute("INSERT INTO pinned_churn_predictions VALUES ('2', 'unavailable-new-run', '2')")
         assert scope[definition.name]() is None
+
+
+@pytest.mark.parametrize("payload", [
+    '{"churn_algorithm_name":"First","churn_algorithm_name":"Second","segmentation_k":3}',
+    '{"churn_algorithm_name":"Confirmed","segmentation_k":3,"other":1e1000}',
+    json.dumps({"churn_algorithm_name": "Confirmed", "segmentation_k": 3, "other": "x" * 2_000_001}),
+], ids=["duplicate-key", "nonfinite", "oversized"])
+def test_model_labels_reject_ambiguous_nonfinite_or_oversized_receipts(payload):
+    path = NOTEBOOKS / "AGENT_CHAT.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                      and node.name == "get_release_model_labels")
+    def sql(statement):
+        return SimpleNamespace(collect=lambda: [SimpleNamespace(payload=payload)])
+    scope = {"spark": SimpleNamespace(sql=sql), "CAT": "fixture", "json": json,
+             **runpy.run_path(str(NOTEBOOKS / "retail_score_contract.py"))}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]), str(path), "exec"), scope)
+    assert scope[definition.name]() is None
 
 
 def publication(identity="published-1", status="PUBLISHED"):

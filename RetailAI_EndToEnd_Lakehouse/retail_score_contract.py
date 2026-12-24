@@ -1,6 +1,29 @@
 """Public projections of one canonical Retail score snapshot."""
 
+import json
 import re
+
+MAX_MODEL_RELEASE_BYTES = 2_000_000
+
+
+def decode_model_release(payload):
+    if not isinstance(payload, str) or len(payload.encode("utf-8")) > MAX_MODEL_RELEASE_BYTES:
+        raise ValueError("Missing or oversized model release metadata")
+
+    def unique(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError("Duplicate weekly release JSON key")
+            fields[key] = value
+        return fields
+
+    value = json.loads(payload, object_pairs_hook=unique)
+    json.dumps(value, allow_nan=False)
+    if not isinstance(value, dict) or not value:
+        raise ValueError("Malformed model release metadata")
+    return value
+
 
 def output_queries(scores):
     if not isinstance(scores, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}", scores):
@@ -24,11 +47,22 @@ def output_queries(scores):
     }
 
 
-def verified_score_identity(spark, catalog):
+def score_table_id(spark, source):
+    detail = spark.sql(f"DESCRIBE DETAIL {source}").first()
+    identity = getattr(detail, "id", None)
+    if (getattr(detail, "format", None) != "delta" or not isinstance(identity, str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity)
+            or identity == "00000000-0000-0000-0000-000000000000"):
+        raise RuntimeError("Missing or invalid physical score table identity.")
+    return identity
+
+
+def _verified_score_snapshot(spark, catalog):
     """Require one scored run for the current published Silver/Gold generation."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid score catalog")
     source = f"{catalog}.retail_ml.churn_predictions"
+    physical_id = score_table_id(spark, source)
     history = spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first()
     version = getattr(history, "version", None)
     if type(version) is not int or version < 0:
@@ -47,15 +81,27 @@ def verified_score_identity(spark, catalog):
             or not isinstance(rows[0].scoring_run_id, str) or not rows[0].scoring_run_id.strip()
             or read_publication(spark, marker) != publication):
         raise RuntimeError("Missing, mixed or outdated Retail score generation.")
-    return publication.publication_id, version
+    if score_table_id(spark, source) != physical_id:
+        raise RuntimeError("Physical score table identity changed during verification.")
+    return publication.publication_id, version, physical_id
+
+
+def verified_score_identity(spark, catalog):
+    publication, version, _ = _verified_score_snapshot(spark, catalog)
+    return publication, version
 
 
 def pin_score_views(spark, catalog, *, expected_publication=None):
-    identity, version = verified_score_identity(spark, catalog)
+    identity, version, physical_id = _verified_score_snapshot(spark, catalog)
     if expected_publication is not None and expected_publication != identity:
         raise RuntimeError("Retail publication changed before pinning scores.")
     source = f"{catalog}.retail_ml.churn_predictions"
+    if score_table_id(spark, source) != physical_id:
+        raise RuntimeError("Physical score table identity changed before pinning.")
     spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_churn_predictions AS SELECT * FROM {source} VERSION AS OF {version}")
+    if score_table_id(spark, source) != physical_id:
+        spark.catalog.dropTempView("pinned_churn_predictions")
+        raise RuntimeError("Physical score table identity changed while pinning.")
     for name, query in output_queries("pinned_churn_predictions").items():
         spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_{name} AS {query}")
     return version
@@ -82,7 +128,7 @@ def verified_summary_count(rows, run_id, model, cutoff, expected_rows):
     return row.scored_customers
 
 
-def monitoring_queries(catalog):
+def monitoring_queries(catalog, *, require_nonfuture=True):
     """Return the exact deployed legacy SQL and its reviewed, tie-safe revision."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid score catalog")
@@ -110,11 +156,15 @@ def monitoring_queries(catalog):
    ) WHERE recency = 1 AND copies = 1 AND published_at IS NOT NULL
  ) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
  AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')"""
+    if require_nonfuture:
+        current = current.replace("AND published_at IS NOT NULL",
+                                  "AND published_at <= current_timestamp()")
     return previous, current
 
 
 def ensure_monitoring_view(spark, catalog):
     previous, current = monitoring_queries(catalog)
+    _, previous_tie_safe = monitoring_queries(catalog, require_nonfuture=False)
     view = f"{catalog}.retail_gold.active_model_monitoring"
     if not spark.catalog.tableExists(view):
         spark.sql(f"CREATE VIEW IF NOT EXISTS {view} AS " + current)
@@ -126,7 +176,7 @@ def ensure_monitoring_view(spark, catalog):
         LIMIT 2""").collect()
     if len(observed) == 1 and observed[0].definition == current:
         return
-    if len(observed) == 1 and observed[0].owned is True and observed[0].definition == previous:
+    if len(observed) == 1 and observed[0].owned is True and observed[0].definition in (previous, previous_tie_safe):
         spark.sql(f"ALTER VIEW {view} AS " + current)
         return
     print("Monitor view differs from the reviewed owner or definition. Preserved for manual review.")
