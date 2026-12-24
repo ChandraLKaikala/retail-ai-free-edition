@@ -64,18 +64,24 @@ def _metadata(url):
 def _export_revision():
     api_url = f"https://{HOST}/api/datasets/{DATASET}"
     details = _metadata(api_url)
+    if not isinstance(details, dict):
+        raise ValueError("Open Prices export has malformed dataset metadata")
     revision = details.get("sha")
     if not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("Open Prices export has no valid source revision")
-    if details.get("cardData", {}).get("license") != "odbl":
+    card = details.get("cardData")
+    if not isinstance(card, dict) or card.get("license") != "odbl":
         raise ValueError("Open Prices export has an unexpected license")
     entries = _metadata(f"{api_url}/tree/{revision}")
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        raise ValueError("Open Prices export has malformed file metadata")
     matching_files = [entry for entry in entries if entry.get("path") == "prices.parquet"]
     if len(matching_files) != 1:
         raise ValueError("Open Prices revision must contain one prices.parquet file")
     entry = matching_files[0]
     size = entry.get("size")
-    digest = entry.get("lfs", {}).get("oid")
+    lfs = entry.get("lfs")
+    digest = lfs.get("oid") if isinstance(lfs, dict) else None
     if (type(size) is not int or not 0 < size <= _MAX_EXPORT_BYTES
             or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
         raise ValueError("Open Prices export has invalid file metadata")
@@ -107,7 +113,7 @@ WITH fields AS (
   SELECT
     CAST(id AS BIGINT) AS observation_id,
     CAST(date AS DATE) AS observation_date,
-    CASE WHEN regexp_full_match(upper(location_osm_address_country_code), '[A-Z]{2}')
+    CASE WHEN regexp_full_match(location_osm_address_country_code, '[A-Za-z]{2}')
       THEN upper(location_osm_address_country_code) END AS country_code,
     CASE WHEN regexp_full_match(currency, '[A-Z]{3}') THEN currency END AS currency,
     CASE WHEN price_per IN ('KILOGRAM', 'UNIT', 'LITER') THEN price_per
@@ -147,7 +153,7 @@ def _project(raw_path, output_path):
         """).fetchall()[0]
         metrics = connection.execute("""
             SELECT count(*), count(DISTINCT observation_id),
-                   count(*) FILTER (WHERE observation_id <= 0 OR price < 0),
+                   count(*) FILTER (WHERE observation_id <= 0 OR price < 0 OR price_without_discount < 0),
                    min(observation_date), max(observation_date), count(DISTINCT currency),
                    count(DISTINCT country_code), count(*) FILTER (WHERE observation_date IS NULL),
                    count(*) FILTER (WHERE currency IS NULL), count(*) FILTER (WHERE item_label IS NULL),

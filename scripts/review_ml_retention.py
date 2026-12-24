@@ -39,14 +39,20 @@ def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause
         data = getattr(result, "result", None)
         if (manifest is None or data is None or getattr(manifest, "truncated", None) is not False
                 or getattr(data, "next_chunk_index", None) is not None
-                or getattr(data, "next_chunk_internal_link", None)):
+                or getattr(data, "next_chunk_internal_link", None)
+                or getattr(data, "external_links", None)
+                or getattr(data, "chunk_index", None) not in (None, 0)
+                or getattr(data, "row_offset", None) not in (None, 0)
+                or getattr(manifest, "total_chunk_count", None) not in (None, 0, 1)):
             raise RuntimeError("Retention reference inventory is incomplete")
         rows = getattr(data, "data_array", None)
         total = getattr(manifest, "total_row_count", None)
         if rows is None and type(total) is int and total == 0:
             rows = []
         if (not isinstance(rows, list) or type(total) is not int or total != len(rows)
-                or any(not isinstance(row, (list, tuple)) for row in rows)):
+                or any(not isinstance(row, (list, tuple)) for row in rows)
+                or getattr(data, "row_count", None) not in (None, total)
+                or (rows and getattr(manifest, "total_chunk_count", None) == 0)):
             raise RuntimeError("Retention reference inventory is incomplete")
         if len(rows) > MAX_INVENTORY_ROWS:
             raise RuntimeError("Retention inventory exceeds its reviewed row budget")

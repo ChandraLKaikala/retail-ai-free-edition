@@ -102,7 +102,7 @@ class PublicPricesTests(unittest.TestCase):
                 source.feed(lambda url: {"items": [product(price=invalid_price)]}, TODAY)
 
     def test_rejects_unexpected_payloads_and_repeated_ids(self):
-        for payload in (None, {"items": None}, {"items": [None]}, {"items": [product()] * 101}):
+        for payload in (None, {"items": None}, {"items": []}, {"items": [None]}, {"items": [product()] * 101}):
             with self.subTest(payload_type=type(payload)), self.assertRaises(ValueError):
                 source.feed(lambda url: payload, TODAY)
         with self.assertRaisesRegex(ValueError, "repeated an observation ID"):
@@ -113,6 +113,25 @@ class PublicPricesTests(unittest.TestCase):
                     product(type="CATEGORY", category_tag="en:Alice@example.invalid")):
             with self.subTest(item_type=row["type"]), self.assertRaises(ValueError):
                 source.feed(lambda url: {"items": [row]}, TODAY)
+
+    def test_unicode_category_tags_match_the_history_grammar(self):
+        records = [product(type="CATEGORY", category_tag=tag) for tag in
+                   ("fr:café", "en:cafe\u0301", "ja:豆乳")]
+        for row in records:
+            observed, = source.feed(lambda url: {"items": [row]}, TODAY)
+            self.assertEqual(observed["item_label"], row["category_tag"])
+        for tag in ("en:\u0301cafe", "en:apples and pears", "en:cats🐈"):
+            with self.assertRaisesRegex(ValueError, "category tag"):
+                source.feed(lambda url: {"items": [product(type="CATEGORY", category_tag=tag)]}, TODAY)
+
+    def test_unknown_units_and_unicode_country_expansions_are_not_published(self):
+        for unit in ("CRATE", [], True, "PRODUCT"):
+            with self.assertRaisesRegex(ValueError, "unsupported price unit"):
+                source.feed(lambda url: {"items": [product(price_per=unit)]}, TODAY)
+        for country in ("ß", "ſe", "uſ"):
+            observed, = source.feed(lambda url: {"items": [product(
+                location={"osm_address_country_code": country})]}, TODAY)
+            self.assertIsNone(observed["country_code"])
 
 
 if __name__ == "__main__":

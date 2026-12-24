@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -49,12 +50,12 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
+def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
-        return json.loads(data)
+        return json.loads(data, parse_float=parse_float)
 
 
 def fetch(url):
@@ -64,7 +65,7 @@ def fetch(url):
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/retail-ai-free-edition)",
         "Accept": "application/json",
-    }), 8_000_000)
+    }), 8_000_000, parse_float=Decimal)
 
 
 def pack(rows):
@@ -93,7 +94,7 @@ def statement(sql, params=None):
                       "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
                       "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": 20})
     sid = result["statement_id"]
-    if not re.fullmatch("[0-9a-f-]{36}", sid):
+    if not isinstance(sid, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid):
         raise ValueError("Unexpected statement ID")
     terminal = False
     try:
@@ -107,6 +108,8 @@ def statement(sql, params=None):
             if remaining <= 0:
                 break
             result = api("/" + sid, timeout=min(remaining, SQL_REQUEST_TIMEOUT_SECONDS))
+            if result.get("statement_id") != sid:
+                raise RuntimeError("Warehouse polling returned a different statement identity")
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
         if not terminal:
@@ -126,9 +129,24 @@ def statement(sql, params=None):
             except (OSError, ValueError):
                 print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
-    if state != "SUCCEEDED" or result.get("manifest", {}).get("truncated"):
+    if state != "SUCCEEDED" or (result.get("manifest") or {}).get("truncated"):
         raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
-    return result.get("result", {}).get("data_array", [])
+    manifest = result.get("manifest") or {}
+    data = result.get("result") or {}
+    rows = data.get("data_array") or []
+    if (not isinstance(rows, list)
+            or any(not isinstance(row, list) for row in rows)
+            or manifest.get("total_row_count") not in (None, len(rows))
+            or manifest.get("total_chunk_count") not in (None, 0, 1)
+            or (rows and manifest.get("total_chunk_count") == 0)
+            or data.get("row_count") not in (None, len(rows))
+            or data.get("row_offset") not in (None, 0)
+            or data.get("chunk_index") not in (None, 0)
+            or data.get("next_chunk_index") is not None
+            or data.get("next_chunk_internal_link")
+            or data.get("external_links")):
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    return rows
 
 
 def definitions(prefix):
@@ -206,7 +224,10 @@ def publish(rows, observed, revision):
     verify(after, len(rows))
     receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
-    if after != before or len(receipt) != 1 or receipt[0][:2] != [params["id"]] * 2:
+    if (after != before or len(receipt) != 1 or len(receipt[0]) != 4
+            or receipt[0][:2] != [params["id"]] * 2
+            or not re.fullmatch(r"[0-9a-f]{40}", receipt[0][2] or "")
+            or not isinstance(receipt[0][3], str) or not receipt[0][3].strip()):
         raise ValueError("Current snapshot readback did not match the validated window")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
@@ -221,10 +242,16 @@ def main(command):
         if os.getenv("RUNNER_TEMP"):
             path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
             with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]))
+                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"], digest(payload)]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        observed, rows, revision = json.loads(path.read_text(encoding="utf-8"))
+        with path.open(encoding="utf-8") as staged:
+            receipt = staged.read(MAX_SIZE + 513)
+        if len(receipt) > MAX_SIZE + 512:
+            raise ValueError("Staged observation window exceeds its reviewed size bound")
+        observed, rows, revision, expected_digest = json.loads(receipt)
+        if expected_digest != digest(pack(rows)):
+            raise ValueError("Staged observation window does not match its payload digest")
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
         publish(rows, observed, revision)

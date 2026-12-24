@@ -35,3 +35,12 @@ def test_live_acl_inventory_identifies_missing_and_stale_reads():
     assert not result["active_snapshot_present"]
     with pytest.raises(RuntimeError, match="incomplete"):
         audit["review"](fixture({}, page="continuation"), "workspace", {"retail_ml.churn_predictions"})
+
+
+def test_missing_app_runtime_status_does_not_hide_grant_discrepancies():
+    client = fixture({})
+    client.apps.get = lambda _: NS(service_principal_client_id="fixture", app_status=None,
+                                    active_deployment=None)
+    result = audit["review"](client, "workspace", {"retail_ml.churn_predictions"})
+    assert result["app_state"] == "UNAVAILABLE"
+    assert {"object": "workspace.retail_ml.churn_predictions", "privileges": ["SELECT"]} in result["missing"]

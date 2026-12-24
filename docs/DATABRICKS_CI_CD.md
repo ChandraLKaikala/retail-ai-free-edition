@@ -40,7 +40,7 @@ validation. Both Git history and the current checkout must pass the scan.
 
 The publisher uses one two-minute polling budget per statement after submission and caps each poll request timeout to the remaining time. If polling stops before SQL reaches a terminal state, it requests cancellation and the workflow fails. Cancellation can race a commit. Before replaying a failed publication, inspect the logged statement ID and the latest snapshot or history receipt.
 
-The snapshot and history stages are attempted independently. A failed source or write stays visible as a failed workflow after both paths are attempted. Publication still requires the exact current main commit and its successful validation. The refresh allows up to fifteen minutes of polling delays for the exact main push run or its required job to appear and pass. A completed run without the required job, failed or ambiguous evidence, or an advanced main branch blocks publication. The workflow has a 35-minute overall limit.
+The snapshot and history stages are attempted independently. The public SQL readback rejects paged or mismatched statement evidence. A failed source or write stays visible as a failed workflow after both paths are attempted. Publication still requires the exact current main commit and its successful validation. The refresh allows up to fifteen minutes of polling delays for the exact main push run or its required job to appear and pass. A completed run without the required job, failed or ambiguous evidence, or an advanced main branch blocks publication. The workflow has a 35-minute overall limit.
 
 **Refresh public source data** runs daily at 09:17 UTC. To run it on demand, select the
 workflow in GitHub Actions and dispatch it from `main`. It uses the existing

@@ -35,11 +35,21 @@ def test_invalid_result_metadata_and_shape():
         service.execute_statement.return_value=result
         with pytest.raises(RuntimeError,match="incomplete"):
             policy.read_inventory(service,"warehouse","SELECT 1")
-    result=response([["a"]])
-    result.result.next_chunk_internal_link="/next"
-    service.execute_statement.return_value=result
-    with pytest.raises(RuntimeError,match="incomplete"):
-        policy.read_inventory(service,"warehouse","SELECT 1")
+    for owner, field, value in (
+        ("result", "next_chunk_internal_link", "/next"),
+        ("result", "external_links", [object()]),
+        ("result", "row_offset", 1),
+        ("result", "chunk_index", 1),
+        ("result", "row_count", 2),
+        ("manifest", "total_chunk_count", 2),
+        ("manifest", "total_chunk_count", 0),
+    ):
+        result = response([["a"]])
+        setattr(getattr(result, owner), field, value)
+        service.execute_statement.return_value = result
+        with pytest.raises(RuntimeError, match="incomplete"):
+            policy.read_inventory(service, "warehouse", "SELECT 1")
+
 
 def test_inventory_row_budget(monkeypatch):
     monkeypatch.setattr(policy,"MAX_INVENTORY_ROWS",1)

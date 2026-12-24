@@ -74,3 +74,42 @@ class PublicSqlCancelTests(unittest.TestCase):
         self.assertEqual(gaps, [40, 40, 35])
         self.assertEqual(clock, 220)
         self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
+
+    def test_poll_cannot_supply_another_statements_terminal_receipt(self):
+        with patch.dict(os.environ, {
+            "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+        }), patch.object(refresh.time, "sleep"), patch.object(
+            refresh, "request_json", side_effect=[
+                {"statement_id": ID, "status": {"state": "RUNNING"}},
+                {"statement_id": ID[:-1] + "d", "status": {"state": "SUCCEEDED"}},
+            ],
+        ), patch.object(refresh, "build_opener") as opener:
+            with self.assertRaisesRegex(RuntimeError, "different statement"):
+                refresh.statement("SELECT 1")
+            self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
+
+    def test_noncanonical_statement_path_cannot_be_polled(self):
+        with patch.dict(os.environ, {
+            "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+        }), patch.object(refresh, "request_json", return_value={
+            "statement_id": "-" * 36, "status": {"state": "RUNNING"},
+        }) as api:
+            with self.assertRaisesRegex(ValueError, "statement ID"):
+                refresh.statement("SELECT 1")
+            api.assert_called_once()
+
+    def test_success_state_does_not_certify_partial_readback(self):
+        for manifest, data in (
+            ({"total_row_count": 2}, {"data_array": [["one"]]}),
+            ({"total_chunk_count": 2}, {"data_array": [["one"]]}),
+            ({}, {"data_array": [["one"]], "next_chunk_index": 0}),
+            ({}, {"data_array": [["one"]], "row_offset": 1}),
+            ({}, {"external_links": [{}]}),
+        ):
+            with self.subTest(manifest=manifest, data=data), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value={
+                "statement_id": ID, "status": {"state": "SUCCEEDED"}, "manifest": manifest, "result": data,
+            }):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    refresh.statement("SELECT 1")
