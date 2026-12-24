@@ -67,6 +67,19 @@ jobs:
         env:
           SPARK_LOCAL_IP: 127.0.0.1
         run: python -m pytest -q
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Verify public history with the pinned Parquet dependency
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          python -m pip --isolated install --disable-pip-version-check --require-hashes \
+            --only-binary=:all: --no-deps --index-url=https://pypi.org/simple \
+            -r public_data/history-requirements.txt
+          python -c 'import duckdb'
+          python -m pip --isolated install --disable-pip-version-check pytest==9.0.3
+          python -m pytest tests/test_public_price_history.py -q
 
   deploy-databricks:
     name: ${{ inputs.operation == 'status' && 'Read Databricks schedule status' || 'Deploy Databricks jobs and pipelines' }}
