@@ -405,7 +405,7 @@ const fetch = async () => {
     const beforeParsed = parsed;
     await sendChat();
     assert.equal(nodes['chat-btn'].disabled, false);
-    assert.equal(nodes['chat-input'].value, '');
+    assert.equal(nodes['chat-input'].value, scenario === 'success' ? '' : 'show revenue');
     assert.equal(lastReply(), scenario === 'success'
       ? '<test>Exact answer $9,007,199,254,740,993.01</test>'
       : 'Retail AI is temporarily unavailable. Please try again.');
@@ -681,3 +681,101 @@ def test_chat_distinguishes_help_empty_requests_and_failed_queries(monkeypatch):
     assert "scoring population is unavailable" in app.chat()["response"]
     app.request.get_json = lambda **kwargs: {"message": "streaming"}
     assert "workspace.streaming" not in app.chat()["response"]
+
+
+
+def test_partial_metrics_preserve_valid_sections_and_safe_count_formatting(tmp_path):
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    html = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    functions = html.split("<script>", 1)[1].split("document.getElementById('chat-form')", 1)[0]
+    script = r"""
+const assert = require('node:assert/strict');
+function element() { return {children: [], style: {}, textContent: '', disabled: false,
+  append(...items) { this.children.push(...items); },
+  replaceChildren(...items) { this.children = items; }}; }
+const nodes = {'metrics-grid': element(), 'refresh-metrics': element(), 'metrics-status': element(), 'pipeline-runs': element()};
+const document = {getElementById: id => nodes[id], createElement: element,
+  createTextNode: text => ({children: [], textContent: text})};
+let response, calls = 0, pending;
+const fetch = async (url, options) => {
+  calls++;
+  assert.equal(url, '/api/metrics');
+  assert.ok(options.signal instanceof AbortSignal);
+  if (pending) await pending;
+  return {ok: true, json: async () => response};
+};
+""" + functions + r"""
+(async () => {
+  const text = node => [node.textContent, ...node.children.map(text)].join(' ').trim();
+  let release;
+  pending = new Promise(resolve => { release = resolve; });
+  response = {revenue: {total_revenue: '27.01', total_orders: '9007199254740993'},
+    channels: {}, segments: [{segment_label:'a'}, {segment_label:'a'}], validation: [{status:'FAIL', count:'junk'}],
+    pipeline_runs: [{notebook:'generated', status:'RUNNING', start_time:'2026-12-14T00:00:00Z'}]};
+  const first = loadMetrics();
+  await loadMetrics();
+  assert.equal(calls, 1);
+  assert.equal(nodes['refresh-metrics'].disabled, true);
+  assert.match(text(nodes['metrics-status']), /Loading/);
+  release();
+  await first;
+  assert.equal(nodes['refresh-metrics'].disabled, false);
+  assert.match(text(nodes['metrics-grid']), /\$27\.01/);
+  assert.match(text(nodes['metrics-grid']), /9,007,199,254,740,993 orders/);
+  assert.match(text(nodes['metrics-grid']), /segments/);
+  assert.match(text(nodes['metrics-grid']), /channels/);
+  assert.match(text(nodes['metrics-grid']), /validation/);
+  assert.doesNotMatch(text(nodes['metrics-grid']), /junk failed/);
+  assert.match(text(nodes['pipeline-runs']), /generated — RUNNING/);
+  assert.equal(nodes['pipeline-runs'].children[0].children[0].className, 'status-dot active');
+  assert.match(text(nodes['metrics-status']), /incomplete/);
+  response = {unavailable:['revenue'], revenue:{total_revenue:'27.01'}, pipeline_runs:[{}]};
+  await loadMetrics();
+  assert.doesNotMatch(text(nodes['metrics-grid']), /Total Revenue/);
+  assert.match(text(nodes['pipeline-runs']), /Pipeline runs unavailable/);
+  response = {pipeline_runs: []};
+  await loadMetrics();
+  assert.match(text(nodes['metrics-grid']), /No dashboard metrics are available/);
+  assert.match(text(nodes['pipeline-runs']), /No pipeline runs found/);
+  assert.equal(displayValue('0x50', '', '%'), 'Unavailable');
+  assert.equal(displayValue('101', '', '%'), 'Unavailable');
+  assert.equal(displayValue('-1', '', '%'), 'Unavailable');
+  assert.equal(displayCount('1.5'), 'Unavailable');
+  assert.equal(displayCount('9223372036854775808'), 'Unavailable');
+  assert.equal(displayCount(9007199254740992), 'Unavailable');
+  assert.equal(displayCount(0), '0');
+  assert.equal(validationCard([{status:'PASS', count:'1'}, {status:'PASS', count:'1'}]), null);
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+    path = tmp_path / "partial-metrics-regression.js"
+    path.write_text(script)
+    subprocess.run(["node", str(path)], check=True, timeout=15)
+
+
+def test_refresh_and_chat_expose_native_controls_and_status_regions():
+    from html.parser import HTMLParser
+
+    class Controls(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.elements = {}
+            self.landmarks = []
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if "id" in attrs:
+                self.elements[attrs["id"]] = (tag, attrs)
+            if tag in {"header", "main"}:
+                self.landmarks.append(tag)
+
+    parser = Controls()
+    source = (Path(__file__).resolve().parents[1] / "extensions/app/app.py").read_text(encoding="utf-8")
+    page = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "HTML" for target in node.targets))
+    parser.feed(page)
+    assert parser.landmarks == ["header", "main"]
+    assert parser.elements["refresh-metrics"][0] == "button"
+    assert parser.elements["refresh-metrics"][1]["type"] == "button"
+    for name in ("chat-status", "metrics-status"):
+        assert parser.elements[name][1]["role"] == "status"
