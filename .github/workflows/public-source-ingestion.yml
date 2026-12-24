@@ -27,8 +27,12 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Stage and validate the public snapshot and history
-        id: fetch_public
+      - name: Stage and validate the public snapshot
+        id: fetch_snapshot
+        continue-on-error: true
+        run: python3 -B public_data/refresh.py fetch
+      - name: Stage and validate the public history
+        id: fetch_history
         continue-on-error: true
         shell: bash
         run: |
@@ -36,7 +40,7 @@ jobs:
           "$RUNNER_TEMP/public-history-venv/bin/python" -m pip --isolated --disable-pip-version-check install \
             --require-hashes --only-binary=:all: --no-deps --timeout=15 --retries=2 \
             --index-url=https://pypi.org/simple -r public_data/history-requirements.txt
-          "$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py fetch
+          "$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py fetch
       - name: Verify current main and its push validation
         shell: bash
         env:
@@ -97,4 +101,4 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         shell: bash
         run: |
-          "$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py publish "${{ steps.fetch_public.outcome }}"
+          python3 -B public_data/run_refresh.py publish "${{ steps.fetch_snapshot.outcome }}" "${{ steps.fetch_history.outcome }}"

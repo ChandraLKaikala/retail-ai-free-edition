@@ -21,3 +21,5 @@ SELECT count(*) AS observation_count,
        count_if(observation_date IS NULL) AS missing_date_count
 FROM workspace.retail_public_history.observations
 ```
+
+The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
