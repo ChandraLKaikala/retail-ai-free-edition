@@ -129,6 +129,30 @@ class DeploymentPlanTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, error):
                         check_plan(plan)
 
+    def test_malformed_plan_entries_are_rejected_with_a_clear_guard_error(self):
+        for entry in ([], None, {"action": "skip", "remote_state": []},
+                      {"action": "skip", "new_state": "bad"}, {"action": ["skip"]}):
+            with self.subTest(entry=entry):
+                plan = copy.deepcopy(self.plan)
+                plan["plan"]["resources.jobs.bad"] = entry
+                with self.assertRaisesRegex(SystemExit, "plan entry|plan state|Review required"):
+                    check_plan(plan)
+
+    def test_update_cannot_change_the_proposed_protected_job_identity(self):
+        protected_key, (identity_key, identity) = next(
+            (name, binding) for name, binding in PROTECTED_RESOURCES.items() if name.startswith("jobs.")
+        )
+        entry = self.plan["plan"][f"resources.{protected_key}"]
+        entry.update(action="update", new_state={"value": {identity_key: identity}})
+        check_plan(self.plan)
+        entry["new_state"]["value"][identity_key] = "different"
+        with self.assertRaisesRegex(SystemExit, "changes the protected resource binding"):
+            check_plan(self.plan)
+
+    def test_plan_version_must_be_an_integer(self):
+        with self.assertRaisesRegex(SystemExit, "plan format"):
+            check_plan({**self.plan, "plan_version": 2.0})
+
     def test_invalid_plan_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
             check_plan({**self.plan, "cli_version": "1.31.0"})

@@ -15,7 +15,7 @@ def helper():
 def test_timeout_cancels_known_statement():
     scope = helper()
     now = [0]
-    ident = "a"*32
+    ident = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     cancelled = []
     def sleep(seconds): now[0] += 121
     api = SimpleNamespace(execute_statement=lambda **kw: SimpleNamespace(statement_id=ident,status=SimpleNamespace(state="RUNNING")),
@@ -26,9 +26,27 @@ def test_timeout_cancels_known_statement():
 
 def test_expected_failure_requires_injected_error():
     scope = helper()
-    response = SimpleNamespace(statement_id="a"*32,result=None,status=SimpleNamespace(state="FAILED",error=SimpleNamespace(message="permission denied")))
+    response = SimpleNamespace(statement_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",result=None,status=SimpleNamespace(state="FAILED",error=SimpleNamespace(message="permission denied")))
     api = SimpleNamespace(execute_statement=lambda **kw: response)
     with pytest.raises(RuntimeError,match="other than"):
         scope["execute_smoke_statement"](api,"warehouse","fixture","FAILED")
     response.status.error.message = "injected score failure"
     assert scope["execute_smoke_statement"](api,"warehouse","fixture","FAILED") == []
+
+
+@pytest.mark.parametrize("receipt", [
+    {"statement_id": "a" * 32},
+    {"manifest": SimpleNamespace(truncated=True)},
+    {"manifest": SimpleNamespace(truncated=False, total_row_count=2)},
+    {"result": SimpleNamespace(data_array=[["old"]], next_chunk_index=1)},
+    {"result": SimpleNamespace(data_array=[["old"]], row_offset=1)},
+])
+def test_immediate_receipt_must_have_valid_identity_and_complete_readback(receipt):
+    scope = helper()
+    fields = {"statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              "status": SimpleNamespace(state="SUCCEEDED"),
+              "result": SimpleNamespace(data_array=[["old"]]),
+              **receipt}
+    api = SimpleNamespace(execute_statement=lambda **kw: SimpleNamespace(**fields))
+    with pytest.raises(RuntimeError):
+        scope["execute_smoke_statement"](api, "warehouse", "fixture")

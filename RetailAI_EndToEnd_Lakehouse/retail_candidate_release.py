@@ -66,7 +66,7 @@ def _pin_valid(pin):
         raise ValueError("Expected exact table, UUID and Delta version")
     if not isinstance(pin["table"], str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", pin["table"]):
         raise ValueError("Unsafe Delta identifier")
-    if type(pin["version"]) is not int or pin["version"] < 0:
+    if type(pin["version"]) is not int or not 0 <= pin["version"] <= MAX_EPOCH:
         raise ValueError("Invalid Delta version")
     if not isinstance(pin["table_id"], str) or str(UUID(pin["table_id"])) != pin["table_id"]:
         raise ValueError("Invalid canonical Delta identity")
@@ -78,8 +78,11 @@ def table_pin(spark, table):
     _pin_valid({"table": table, "table_id": "00000000-0000-0000-0000-000000000000", "version": 0})
     detail = spark.sql(f"DESCRIBE DETAIL {table}").first()
     history = spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first()
-    if detail is None or history is None or detail.format.lower() != "delta":
+    observed = spark.sql(f"DESCRIBE DETAIL {table}").first()
+    if detail is None or history is None or observed is None or detail.format.lower() != "delta":
         raise RuntimeError("Release relations must be native Delta tables")
+    if observed.id != detail.id or observed.format.lower() != "delta":
+        raise RuntimeError("Release relation identity changed while pinning")
     return _pin_valid({"table": table, "table_id": detail.id, "version": history.version})
 
 
@@ -94,6 +97,8 @@ def _one(spark, pin, columns):
     if len(rows) != 1:
         raise RuntimeError("Release metadata must contain exactly one row")
     row = rows[0].asDict()
+    if table_pin(spark, pin["table"])["table_id"] != pin["table_id"]:
+        raise RuntimeError("Release relation identity changed while reading metadata")
     if len(_json(row).encode()) > MAX_METADATA_BYTES:
         raise RuntimeError("Release metadata exceeds its bounded reader budget")
     return row
@@ -439,7 +444,9 @@ def publish_candidate_release(spark, operation, approval_reference=None, opt_in=
                 or current["frontier_sources"] != expected_frontier
                 or (expected is not None and current["table_id"] != expected["table_id"])):
             raise RuntimeError("Published operation acknowledgement differs")
-        _verify_release(spark, manifest, full_content=True)
+        _verify_release(spark, _load_manifest(spark, current), full_content=True)
+        if read_release_head(spark, catalog, kind) != current:
+            raise RuntimeError("Release head changed during acknowledgement recovery")
         return {"status": "PUBLISHED" if operation["action"] == "PUBLISH" else "ROLLED_BACK", "head": current,
                 "release": manifest, "recovered_acknowledgement": True, "active_reader_changes": False}
     # An interrupted first publication may have created only the canonical

@@ -124,6 +124,8 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertEqual(recent_runs("42", self.now), [record])
         self.assertIn("--job-id", cli.call_args.args[0])
         self.assertEqual(cli.call_args.args[0][4], "42")
+        command = cli.call_args.args[0]
+        self.assertEqual(command[command.index("--start-time-to") + 1], str(int(self.now.timestamp() * 1000)))
 
         for invalid in ({**record, "job_id": 43}, {**record, "job_id": True}, fake_run(101, self.tick)):
             with self.subTest(invalid=invalid):
@@ -162,6 +164,40 @@ class ScheduleStatusTests(unittest.TestCase):
         exotic = {**schedule, "quartz_cron_expression": "0 30 2 * * ?"}
         self.assertIsNone(latest_daily_tick(exotic, datetime(2026, 3, 8, 15, tzinfo=UTC)))
 
+    def test_host_clock_requires_an_explicit_timezone(self):
+        naive = self.now.replace(tzinfo=None)
+        self.assertIsNone(latest_daily_tick(self.schedule, naive))
+        self.assertEqual(summarize(self.schedule, [], naive)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_non_utc_observer_uses_elapsed_time_across_clock_change(self):
+        schedule = {**self.schedule, "quartz_cron_expression": "0 30 0 * * ?",
+                    "timezone_id": "America/Chicago"}
+        # The clock falls back from 02:00 to 01:00. 01:45 CST is
+        # two hours and fifteen minutes after the 00:30 CDT tick.
+        tick = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+        from zoneinfo import ZoneInfo
+        observed = (tick + timedelta(hours=2, minutes=15)).astimezone(ZoneInfo("America/Chicago"))
+        self.assertEqual(summarize(schedule, [], observed)["status"], "NO_SCHEDULED_RUN_OBSERVED")
+
+    def test_unicode_digits_are_not_quartz_cron_tokens(self):
+        schedule = {**self.schedule, "quartz_cron_expression": "0 ٠ ٢ * * ?"}
+        self.assertIsNone(latest_daily_tick(schedule, self.now))
+
+    def test_terminated_run_without_result_does_not_prove_failure(self):
+        run = fake_run(101, self.tick, result=None)
+        report = summarize(self.schedule, [run], self.now)
+        self.assertEqual(report["status"], "RUN_STATE_NOT_EVALUATED")
+        self.assertIsNone(report["last_failure"])
+        skipped = fake_run(102, self.tick, state="SKIPPED", result=None)
+        self.assertEqual(summarize(self.schedule, [skipped], self.now)["status"], "UNSUCCESSFUL")
+
+    def test_blank_or_malformed_history_enum_cannot_certify_a_missing_run(self):
+        for run in (fake_run(101, self.tick, trigger=" "),
+                    fake_run(102, self.tick, state=""),
+                    fake_run(103, self.tick, result=False)):
+            with self.subTest(run=run):
+                self.assertEqual(summarize(self.schedule, [run], self.now)["status"],
+                                 "HISTORY_NOT_EVALUATED")
 
 if __name__ == "__main__":
     unittest.main()

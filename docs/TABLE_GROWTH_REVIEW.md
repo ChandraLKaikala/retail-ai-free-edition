@@ -27,3 +27,5 @@ The non-destructive retention proposal is to retain all GenAI evidence until the
 5. Only after those inputs are available, prepare a separate exact-table/version preview with a bounded proposed batch, protected references, recheck conditions and rollback limits. Obtain explicit approval before any history deletion, retention change, VACUUM or other maintenance. This script generates no deletion command and performs none of those operations.
 
 If either optional table is absent, first establish whether the optional component has ever run and whether any archived or historical consumer exists. Do not initialize or recreate tables merely to complete the inventory. Native inspection and policy approval remain separate acceptance requirements.
+
+The report rejects counts outside SQL BIGINT, contradictory extrema for a single dated row, and measurement dates too close to the calendar limits for the age bands.

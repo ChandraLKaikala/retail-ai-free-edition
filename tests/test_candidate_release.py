@@ -372,3 +372,70 @@ def test_low_level_empty_window_policy_cannot_publish_the_initial_release():
     # The same strict policy is eligible after actual initial acceptance.
     accepted = publish(store, original)
     assert release.plan_candidate_release(store, plan, APPROVAL, accepted["head"])["action"] == "PUBLISH"
+
+
+def test_table_pin_rejects_recreation_between_detail_and_history():
+    store = Store()
+    table = "workspace.retail_bronze.orders"
+    frame = Frame(store, [], "key string")
+    store.install(table, frame, 7)
+
+    def replace(when, statement, _):
+        if when == "before" and statement.startswith("DESCRIBE HISTORY"):
+            store.install(table, frame)
+
+    store.hook = replace
+    with pytest.raises(RuntimeError, match="identity changed while pinning"):
+        release.table_pin(store, table)
+
+
+def test_release_metadata_rejects_replacement_at_the_versioned_read():
+    store = Store()
+    table = "workspace.retail_bronze.orders"
+    frame = Frame(store, [("prior",)], "key string")
+    store.install(table, frame)
+    pin = release.table_pin(store, table)
+
+    class ReplacingStore(Store):
+        @property
+        def read(self):
+            store.install(table, Frame(store, [("replacement",)], "key string"))
+            return store.read
+
+    replacing = ReplacingStore()
+    replacing.tables = store.tables
+    with pytest.raises(RuntimeError, match="identity changed while reading metadata"):
+        release._one(replacing, pin, ["key"])
+
+
+def test_acknowledgement_recovery_requires_the_immutable_manifest():
+    store, plan = prepared()
+    operation = release.plan_candidate_release(store, plan, APPROVAL)
+    published = release.publish_candidate_release(store, operation, APPROVAL, True)
+    manifest_table = published["head"]["release_table"]
+    store.append(manifest_table, store.table(manifest_table))
+    with pytest.raises(RuntimeError, match="manifest was modified"):
+        release.publish_candidate_release(store, operation, APPROVAL, True)
+
+
+def test_acknowledgement_recovery_rechecks_head_after_full_verification(monkeypatch):
+    store, plan = prepared()
+    operation = release.plan_candidate_release(store, plan, APPROVAL)
+    published = release.publish_candidate_release(store, operation, APPROVAL, True)
+    head_table = published["head"]["table"]
+    original = release._verify_release
+
+    def rotate(spark, manifest, full_content=False):
+        result = original(spark, manifest, full_content)
+        store.append(head_table, store.table(head_table))
+        return result
+
+    monkeypatch.setattr(release, "_verify_release", rotate)
+    with pytest.raises(RuntimeError, match="head changed during acknowledgement"):
+        release.publish_candidate_release(store, operation, APPROVAL, True)
+
+
+def test_delta_read_version_cannot_overflow_bigint():
+    with pytest.raises(ValueError, match="Delta version"):
+        release._pin_valid({"table": "workspace.retail_bronze.orders",
+                            "table_id": str(UUID(int=1)), "version": 2**63})

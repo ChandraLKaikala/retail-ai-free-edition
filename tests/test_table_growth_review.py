@@ -107,3 +107,15 @@ def test_optional_genai_growth_inventory_requires_complete_evidence():
     with pytest.raises(ValueError, match="Unexpected"):
         summarize(core + [interactions, evaluations])
     assert all(row["rows"] == 0 for row in summarize(core + [interactions, evaluations], include_genai=True).values())
+
+
+@pytest.mark.parametrize("changed", [
+    (2**63, 0, 0, 1, 0, "2025-12-10", "2025-12-10", "2025-12-10"),
+    (1, 0, 0, 1, 0, "2025-12-09", "2025-12-10", "2025-12-10"),
+    (0, 0, 0, 0, 0, None, None, "0001-01-01"),
+    (0, 0, 0, 0, 0, None, None, "9999-12-31"),
+])
+def test_growth_rejects_out_of_contract_counts_and_extrema(changed):
+    rows = [[asset, *changed] for asset in TABLES]
+    with pytest.raises(ValueError):
+        summarize(rows)

@@ -211,3 +211,23 @@ def test_optional_notebook_defaults_to_read_only_review_and_is_not_a_workflow_ta
 def json_from_output(value):
     import json
     return json.loads(value)
+
+
+@pytest.mark.parametrize("rotation", ["head", "source"])
+def test_no_change_apply_rejects_rotation_during_resolution(monkeypatch, rotation):
+    store, review, _ = planned_stream(monkeypatch)
+    refresh.apply_candidate_refresh(store, review, APPROVAL, True)
+    no_change = refresh.plan_stream_refresh(store, "workspace", CAT, START, END, ASOF, REVISION)
+    assert no_change["status"] == "NO_SOURCE_OR_CONTRACT_CHANGE"
+    table = (no_change["expected_head"]["table"] if rotation == "head"
+             else next(iter(no_change["receipt"]["sources"].values()))["table"])
+    original = release.resolve_candidate_release
+
+    def rotate(*args):
+        result = original(*args)
+        store.append(table, store.table(table))
+        return result
+
+    monkeypatch.setattr(release, "resolve_candidate_release", rotate)
+    with pytest.raises(RuntimeError, match="No-change receipt is stale"):
+        refresh.apply_candidate_refresh(store, no_change, APPROVAL, True)

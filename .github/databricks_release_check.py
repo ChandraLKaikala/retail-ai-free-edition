@@ -110,18 +110,33 @@ def check_compatibility(config):
 
 def check_plan(plan):
     entries = plan.get("plan")
-    if plan.get("plan_version") != 2 or plan.get("cli_version") != "1.30.0":
+    if type(plan.get("plan_version")) is not int or plan["plan_version"] != 2 or plan.get("cli_version") != "1.30.0":
         sys.exit("Unexpected Databricks deployment plan format or CLI version.")
     if not isinstance(entries, dict) or not entries:
         sys.exit("Databricks returned an empty or invalid deployment plan.")
 
+    for resource, entry in entries.items():
+        if not isinstance(entry, dict):
+            sys.exit(f"Invalid Databricks deployment plan entry: {resource}")
+        for state_name in ("remote_state", "new_state"):
+            state = entry.get(state_name)
+            if state is not None and not isinstance(state, dict):
+                sys.exit(f"Invalid Databricks deployment plan state: {resource}")
+
     for resource, (identity_key, identity) in PROTECTED_RESOURCES.items():
         entry = entries.get(f"resources.{resource}", {})
         actual = (entry.get("remote_state") or {}).get(identity_key)
-        if str(actual) != identity:
+        if type(actual) not in (str, int) or str(actual) != identity:
             sys.exit(f"Expected deployed resource binding is missing or changed: {resource}")
-        if entry.get("action") not in {"skip", "update"}:
+        action = entry.get("action")
+        if action not in ("skip", "update"):
             sys.exit(f"Expected deployed resource requires separate review: {resource}")
+        if action == "update":
+            proposed = (entry.get("new_state") or {}).get("value")
+            if isinstance(proposed, dict) and identity_key in proposed:
+                proposed_identity = proposed[identity_key]
+                if type(proposed_identity) not in (str, int) or str(proposed_identity) != identity:
+                    sys.exit(f"Proposed deployment changes the protected resource binding: {resource}")
         if resource.startswith("pipelines."):
             settings = entry["remote_state"]
             if entry["action"] == "update":
@@ -135,7 +150,7 @@ def check_plan(plan):
             sys.exit(f"Additional SQL warehouse or warehouse mutation requires review: {resource}")
         if action != "skip" and resource.startswith("resources.clusters."):
             sys.exit(f"Classic compute mutation is not allowed in Free Edition: {resource}")
-        if action not in {"skip", "create", "update"}:
+        if action not in ("skip", "create", "update"):
             sys.exit(f"Review required for deployment action on {resource}.")
         if action != "skip":
             print(f"{action} {resource}")
