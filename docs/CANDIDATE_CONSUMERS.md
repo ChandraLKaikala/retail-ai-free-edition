@@ -58,6 +58,8 @@ python scripts/prepare_candidate_consumers.py \
   --output /review/new-candidate-reader-artifacts
 ```
 
+The offline renderer requires regular JSON evidence files within its byte limit. Duplicate keys and nonfinite numeric values reject the input before it creates the review directory.
+
 The renderer creates a dashboard definition, Genie definition, exact binding
 file, an App source package, a proposed environment file and SHA-256 evidence.
 It refuses an existing output directory. It performs no deployment, SQL,
