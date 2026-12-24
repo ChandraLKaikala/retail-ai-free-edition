@@ -119,3 +119,15 @@ def test_growth_rejects_out_of_contract_counts_and_extrema(changed):
     rows = [[asset, *changed] for asset in TABLES]
     with pytest.raises(ValueError):
         summarize(rows)
+
+
+@pytest.mark.parametrize("asset", [None, [], {"bad": "metadata"}, 42])
+def test_growth_inventory_rejects_malformed_asset_identifiers(asset):
+    with pytest.raises(ValueError, match="Unexpected or duplicate growth inventory row"):
+        summarize([[asset, 0, 0, 0, 0, 0, None, None, "2026-12-24"]])
+
+
+def test_growth_inventory_rejects_unbounded_count_text_before_integer_conversion():
+    row = [next(iter(TABLES)), "9" * 5000, 0, 0, 0, 0, None, None, "2026-12-24"]
+    with pytest.raises(ValueError, match="Invalid growth inventory count"):
+        summarize([row])
