@@ -57,6 +57,7 @@ def test_missing_certified_date_aborts_zero_filling():
 @pytest.mark.parametrize(("observations", "current", "error"), [
     (dict(total=2, unique_products=2, forecasts=2, products=2, invalid=0), COMMITTED, None),
     (dict(total=2, unique_products=2, forecasts=2, products=2, invalid=1), COMMITTED, "incomplete"),
+    (dict(total=2, unique_products=2, forecasts=2, products=2, invalid=0, unexpected_products=1), COMMITTED, "incomplete"),
     (dict(total=2, unique_products=1, forecasts=1, products=1, invalid=0), COMMITTED, "ambiguous"),
     (dict(total=2, unique_products=2, forecasts=1, products=1, invalid=0), COMMITTED, "incomplete"),
     (dict(total=0, unique_products=0, forecasts=0, products=0, invalid=0), COMMITTED, "incomplete"),
@@ -67,7 +68,7 @@ def test_check_candidate_before_overwriting_existing_forecast(observations, curr
     monkeypatch.setattr(forecast, "preserve_issue", archive)
     spark, candidate = Mock(), Mock()
     spark.catalog.tableExists.return_value = False
-    spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(**observations))]
+    spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(**({"unexpected_products": 0} | observations)))]
     args = (spark, "workspace.retail_ml.demand_forecast", "reviewed query", ORIGIN, VERSIONS, COMMITTED, lambda: current)
     writer = candidate.write.format.return_value.mode.return_value.option.return_value
     if error:
@@ -116,7 +117,7 @@ def test_first_issue_is_preserved_before_replacing_active_and_after_success(monk
     spark, candidate = Mock(), Mock()
     spark.table.return_value.columns = ["forecast_origin"]
     spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(
-        total=2, unique_products=2, forecasts=2, products=2, invalid=0))]
+        total=2, unique_products=2, forecasts=2, products=2, invalid=0, unexpected_products=0))]
     candidate.write.format.return_value.mode.return_value.option.return_value.saveAsTable.side_effect = (
         lambda name: events.append(("publish", name)))
     monkeypatch.setattr(forecast, "preserve_issue", lambda _, name: events.append(("retain", name)))
@@ -127,7 +128,9 @@ def test_first_issue_is_preserved_before_replacing_active_and_after_success(monk
 def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence():
     import sqlite3
     spark = Mock()
-    spark.sql.return_value.first.return_value = SimpleNamespace(version=3)
+    spark.sql.side_effect = [SimpleNamespace(first=lambda: SimpleNamespace(version=3)),
+                             SimpleNamespace(first=lambda: SimpleNamespace(total=2, products=2, origins=1, invalid=0)),
+                             None, None]
     table = "workspace.retail_ml.demand_forecast"
     forecast.preserve_issue(spark, table)
     statement = spark.sql.call_args.args[0]
@@ -145,6 +148,78 @@ def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence(
         db.execute("UPDATE active SET forecast_origin=2")
         db.execute(statement)
         assert db.execute("SELECT COUNT(*) FROM issues").fetchone()[0] == 5
+    spark.sql.side_effect = None
     spark.sql.return_value.first.return_value = SimpleNamespace(version=-1)
     with pytest.raises(RuntimeError, match="snapshot"):
         forecast.preserve_issue(spark, table)
+
+
+@pytest.mark.parametrize("bad_origin", ["2026-12-10", None, 1])
+def test_coverage_rejects_nonbusiness_dates_before_warehouse_access(bad_origin):
+    spark = Mock()
+    with pytest.raises(ValueError, match="business date"):
+        forecast.require_forecast_coverage(spark, "workspace.retail_monitoring", bad_origin)
+    spark.sql.assert_not_called()
+
+
+@pytest.mark.parametrize("archive_support", [
+    None,
+    {"total": 0, "products": 0, "origins": 0, "invalid": 0},
+    {"total": 2, "products": 1, "origins": 1, "invalid": 0},
+    {"total": 2, "products": 2, "origins": 2, "invalid": 0},
+    {"total": 2, "products": 2, "origins": 1, "invalid": 1},
+])
+def test_issue_archive_validates_the_pinned_population_before_mutation(archive_support):
+    spark = Mock()
+    spark.sql.side_effect = [
+        SimpleNamespace(first=lambda: SimpleNamespace(version=3)),
+        SimpleNamespace(first=lambda: SimpleNamespace(**archive_support) if archive_support else None),
+    ]
+    with pytest.raises(RuntimeError, match="archive"):
+        forecast.preserve_issue(spark, "workspace.retail_ml.demand_forecast")
+    assert all(call.args[0].strip().startswith(("SELECT", "DESCRIBE")) for call in spark.sql.call_args_list)
+
+
+def test_real_forecast_candidate_rejects_mismatched_support_and_lineage(tmp_path, monkeypatch):
+    from pyspark.sql import SparkSession
+
+    spark = (SparkSession.builder.master("local[1]").appName("Retail forecast support")
+             .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "1")
+             .config("spark.sql.session.timeZone", "UTC")
+             .config("spark.sql.warehouse.dir", str(tmp_path)).getOrCreate())
+    archive = Mock()
+    monkeypatch.setattr(forecast, "preserve_issue", archive)
+    try:
+        spark.sql("SELECT id AS product_id FROM range(2)").createOrReplaceTempView("ml_input_dim_products")
+        current_candidate = [
+            ("product_id", "id"), ("holdout_days", "7"), ("backtest_days", "21"), ("forecast_days", "30"),
+            ("predicted_units", "1"), ("backtest_mae", "0D"), ("flat_mae", "0D"),
+            ("seasonal_mae", "0D"), ("last_week_mae", "0D"), ("holdout_units", "1"),
+            ("holdout_wape", "0D"), ("holdout_mean_signed_error", "0D"),
+            ("forecast_origin", ":as_of"), ("forecast_start", "date_add(:as_of,1)"),
+            ("forecast_end", "date_add(:as_of,30)"), ("source_start", "date_sub(:as_of,83)"),
+            ("forecast_period", "'next_30d'"), ("curation_version", ":curation_version"),
+            ("curation_publication_id", ":publication_id"), ("orders_delta_version", ":orders_version"),
+            ("order_items_delta_version", ":order_items_version"), ("products_delta_version", ":products_version"),
+        ]
+        cases = [
+            {"product_id": "id+1"},
+            {"forecast_origin": "date_sub(:as_of,1)"},
+            {"curation_publication_id": "'stale'"},
+            {"forecast_end": "date_add(:as_of,29)"},
+            {"orders_delta_version": "888"},
+            {"backtest_mae": "CAST('NaN' AS DOUBLE)"},
+            {"holdout_mean_signed_error": "CAST('Infinity' AS DOUBLE)"},
+            {"holdout_units": "0"},
+            {"holdout_wape": "CAST(NULL AS DOUBLE)"},
+        ]
+        for changes in cases:
+            projection = ", ".join(f"{changes.get(key, default)} AS {key}" for key, default in current_candidate)
+            with pytest.raises(RuntimeError, match="incomplete") as rejected:
+                forecast.publish_forecast(spark, "workspace.retail_ml.demand_forecast",
+                                           f"SELECT {projection} FROM range(2)", ORIGIN, VERSIONS,
+                                           COMMITTED, lambda: COMMITTED)
+            assert rejected.type is RuntimeError, changes
+            archive.assert_not_called()
+    finally:
+        spark.stop()

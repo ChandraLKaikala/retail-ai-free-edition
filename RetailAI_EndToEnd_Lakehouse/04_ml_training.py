@@ -125,17 +125,30 @@ def churn_metrics(model, frame):
 
 def validate_candidate(candidate, prevalence, incumbent=None):
     """Use the same untouched cutoff for the prevalence baseline and active model."""
-    if not all(math.isfinite(x) for x in (*candidate.values(), prevalence)):
-        raise ValueError("Nonfinite held-out metrics")
-    if not 0 < prevalence < 1 or any(not 0 <= candidate[k] <= 1 for k in ("pr_auc", "f1", "balanced_accuracy")):
+    required_rates = {"pr_auc", "f1", "balanced_accuracy"}
+    optional_rates = {"precision", "recall", "brier_score"}
+    required_counts = {"tp", "tn"}
+    optional_counts = {"fp", "fn"}
+    if (not isinstance(candidate, dict) or not (required_rates | required_counts) <= candidate.keys()
+            or not candidate.keys() <= (required_rates | optional_rates | required_counts | optional_counts)):
+        raise ValueError("Incomplete or unexpected held-out metrics")
+    values = [candidate[key] for key in (required_rates | optional_rates) & candidate.keys()]
+    if any(type(x) not in (int, float) or not math.isfinite(x) for x in (*values, prevalence)):
+        raise ValueError("Nonfinite or malformed held-out metrics")
+    if not 0 < prevalence < 1 or any(not 0 <= value <= 1 for value in values):
         raise ValueError("Held-out metrics require valid probability ranges and both classes")
+    if any(type(candidate[key]) is not int or not 0 <= candidate[key] <= 2**63 - 1
+           for key in (required_counts | optional_counts) & candidate.keys()):
+        raise ValueError("Invalid held-out confusion counts")
     # An incumbent comparison with NaN silently passes Python's less-than
     # comparison. Incomplete, malformed, or unavailable evidence is not a
     # permission to replace the verified release.
     if incumbent is not None:
+        if not isinstance(incumbent, dict):
+            raise ValueError("Invalid incumbent held-out evidence")
         for key in ("pr_auc", "f1"):
             value = incumbent.get(key)
-            if value is None or not math.isfinite(value) or not 0 <= value <= 1:
+            if type(value) not in (float, int) or not math.isfinite(value) or not 0 <= value <= 1:
                 raise ValueError("Invalid incumbent held-out evidence")
     if candidate["pr_auc"] <= prevalence or candidate["f1"] <= 0:
         raise ValueError("Candidate failed the held-out prevalence/positive detection gate")
