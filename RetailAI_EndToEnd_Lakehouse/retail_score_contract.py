@@ -105,7 +105,7 @@ def verified_summary_count(rows, run_id, model, cutoff, expected_rows):
     return row.scored_customers
 
 
-def monitoring_queries(catalog):
+def monitoring_queries(catalog, *, require_nonfuture=True):
     """Return the exact deployed legacy SQL and its reviewed, tie-safe revision."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid score catalog")
@@ -133,11 +133,15 @@ def monitoring_queries(catalog):
    ) WHERE recency = 1 AND copies = 1 AND published_at IS NOT NULL
  ) r ON s.model_version=get_json_object(r.payload,'$.churn_model.version')
  AND s.model_run_id=get_json_object(r.payload,'$.churn_model.run_id')"""
+    if require_nonfuture:
+        current = current.replace("AND published_at IS NOT NULL",
+                                  "AND published_at <= current_timestamp()")
     return previous, current
 
 
 def ensure_monitoring_view(spark, catalog):
     previous, current = monitoring_queries(catalog)
+    _, previous_tie_safe = monitoring_queries(catalog, require_nonfuture=False)
     view = f"{catalog}.retail_gold.active_model_monitoring"
     if not spark.catalog.tableExists(view):
         spark.sql(f"CREATE VIEW IF NOT EXISTS {view} AS " + current)
@@ -149,7 +153,7 @@ def ensure_monitoring_view(spark, catalog):
         LIMIT 2""").collect()
     if len(observed) == 1 and observed[0].definition == current:
         return
-    if len(observed) == 1 and observed[0].owned is True and observed[0].definition == previous:
+    if len(observed) == 1 and observed[0].owned is True and observed[0].definition in (previous, previous_tie_safe):
         spark.sql(f"ALTER VIEW {view} AS " + current)
         return
     print("Monitor view differs from the reviewed owner or definition. Preserved for manual review.")
