@@ -406,14 +406,14 @@ def collect_metrics(candidate=None):
 # ---------- Chat Agent ----------
 
 ROUTING = {
-    "revenue": ["revenue", "sales", "money", "income"],
-    "quality": ["quality", "dq", "rule", "rules", "fail"],
-    "anomaly": ["anomaly", "anomalies", "outlier", "unusual", "fraud"],
-    "status": ["status", "pipeline", "run", "running", "executed"],
-    "validation": ["validation", "validate", "check", "checks", "verify"],
-    "streaming": ["streaming", "realtime", "real-time", "stream", "live"],
-    "products": ["product", "products", "inventory", "stock"],
-    "stores": ["store", "stores", "location", "locations"],
+    "revenue": r"(?:net )?(?:revenue|sales)(?: by channel)?|channel (?:revenue|sales)",
+    "quality": r"(?:data )?quality(?: rules?| results?| failures?)?|dq(?: rules?| results?)?",
+    "anomaly": r"(?:anomal(?:y|ies)|outliers?)(?: results?| detection)?|fraud alerts?",
+    "status": r"(?:pipeline )?(?:run )?status|(?:recent )?(?:pipeline )?runs",
+    "validation": r"(?:runtime )?validation(?: results?| checks?| failures?)?",
+    "streaming": r"(?:help with )?(?:real[- ]?time )?stream(?:ing)?(?: metrics?| status)?",
+    "products": r"(?:top (?:10 )?)?products?|product performance",
+    "stores": r"(?:top (?:10 )?)?stores?|store performance",
 }
 
 
@@ -526,8 +526,8 @@ def chat_route(message):
         match = re.fullmatch(r"(?:(?:top (?:10 )?)?(products|stores) by (?:net )?(?:revenue|sales)|"
                              r"(?:net )?(?:revenue|sales) by (product|store))", topic)
         return (match[1] or match[2] + "s") if match else None
-    for agent, keywords in ROUTING.items():
-        if any(re.search(rf"\b{re.escape(keyword)}\b", topic) for keyword in keywords):
+    for agent, pattern in ROUTING.items():
+        if re.fullmatch(pattern, topic):
             return agent
     return None
 
