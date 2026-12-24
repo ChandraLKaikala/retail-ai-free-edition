@@ -10,7 +10,8 @@ MAX_INVENTORY_ROWS = 10000
 def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
     """No partial result may be used as evidence that an artifact is unreferenced."""
     deadline = clock() + 90
-    result = service.execute_statement(warehouse_id=warehouse, statement=statement, wait_timeout="10s")
+    result = service.execute_statement(warehouse_id=warehouse, statement=statement, wait_timeout="10s",
+                                       row_limit=MAX_INVENTORY_ROWS + 1)
     pending = {"PENDING", "RUNNING"}
     terminal = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
     statement_id = getattr(result, "statement_id", None)
@@ -36,6 +37,8 @@ def read_inventory(service, warehouse, statement, *, clock=time.monotonic, pause
             result = service.get_statement(statement_id)
         if state != "SUCCEEDED":
             raise RuntimeError("Retention query did not succeed")
+        if clock() >= deadline:
+            raise TimeoutError("Retention inventory exceeded its polling budget")
         return checked_inline_rows(result, "Retention reference inventory is incomplete",
                                    require_manifest=True, row_limit=MAX_INVENTORY_ROWS)
     except Exception:
