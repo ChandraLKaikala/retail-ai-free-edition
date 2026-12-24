@@ -39,6 +39,11 @@ dbutils.widgets.text("catalog", spark.sql("SELECT current_catalog()").first()[0]
 CAT = dbutils.widgets.get("catalog")
 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", CAT):
     raise ValueError("Invalid catalog")
+dbutils.widgets.dropdown("run_mode", "production", ["production", "evaluate_only"])
+run_mode = dbutils.widgets.get("run_mode")
+if run_mode not in {"production", "evaluate_only"}:
+    raise ValueError("Unknown Retail ML run mode. Use production or evaluate_only.")
+evaluation_only = run_mode == "evaluate_only"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "True"
 mlflow.set_registry_uri("databricks-uc")
@@ -52,8 +57,6 @@ FEAT = ["orders_90d", "active_days_90d", "recency_days", "orders_30d"]
 CHURN_FEAT = FEAT + ["tenure_days"]
 started = datetime.now(timezone.utc)
 RUN_ID = uuid.uuid4().hex
-dbutils.widgets.dropdown("run_mode","production",["production","evaluate_only"])
-evaluation_only = dbutils.widgets.get("run_mode") == "evaluate_only"
 sample_limit = 4000
 TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
                 "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-tenure-v2",

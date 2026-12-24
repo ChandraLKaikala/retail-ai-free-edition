@@ -29,7 +29,7 @@ from retail_agent_contract import (
     fresh, verified_evaluation_rows,
 )
 from retail_quality_policy import required_business_date_queries
-from retail_demand_forecast import verified_forecast_product_version
+from retail_demand_forecast import invalid_forecast_evidence, verified_forecast_product_version
 import uuid
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 RUN_ID=str(uuid.uuid4())[:8]; NOW_UTC=datetime.now(timezone.utc); NOW=NOW_UTC.replace(tzinfo=None); checks=[]
@@ -77,7 +77,7 @@ queries=[
 ("forecast_invalid_evaluation",f"""SELECT COUNT(*) FROM {CAT}.retail_ml.demand_forecast WHERE forecast_period IS NULL OR forecast_period <> 'next_30d' OR backtest_days IS NULL OR backtest_days <> 21 OR holdout_days IS NULL OR holdout_days <> 7 OR NOT (forecast_days <=> 30)
  OR forecast_origin IS NULL OR forecast_origin > current_date() OR NOT (forecast_start <=> date_add(forecast_origin,1))
  OR NOT (forecast_end <=> date_add(forecast_origin,30)) OR NOT (source_start <=> date_sub(forecast_origin,83))
- OR backtest_mae IS NULL OR isnan(backtest_mae) OR backtest_mae < 0 OR backtest_mae >= double('Infinity') OR forecast_method IS NULL OR forecast_method NOT IN ('8_week_mean','8_week_weekday_mean','last_week_repeat')""",0)]
+ OR {invalid_forecast_evidence()}""",0)]
 for name,sql,exp in queries:
     try:
         v=scalar(sql); add(name,"core","PASS" if v==exp else "FAIL",v,exp)

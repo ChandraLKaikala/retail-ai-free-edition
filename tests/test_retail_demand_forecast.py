@@ -198,12 +198,17 @@ def test_real_forecast_candidate_rejects_mismatched_support_and_lineage(tmp_path
             ("holdout_wape", "0D"), ("holdout_mean_signed_error", "0D"),
             ("forecast_origin", ":as_of"), ("forecast_start", "date_add(:as_of,1)"),
             ("forecast_end", "date_add(:as_of,30)"), ("source_start", "date_sub(:as_of,83)"),
-            ("forecast_period", "'next_30d'"), ("curation_version", ":curation_version"),
+            ("forecast_period", "'next_30d'"), ("forecast_method", "'8_week_mean'"), ("curation_version", ":curation_version"),
             ("curation_publication_id", ":publication_id"), ("orders_delta_version", ":orders_version"),
             ("order_items_delta_version", ":order_items_version"), ("products_delta_version", ":products_version"),
         ]
         cases = [
             {"product_id": "id+1"},
+            {"forecast_method": "'unknown'"},
+            {"forecast_method": "'last_week_repeat'", "flat_mae": "1D", "last_week_mae": "3D"},
+            {"backtest_mae": "2D", "flat_mae": "1D"},
+            {"predicted_units": "CAST('Infinity' AS DOUBLE)"},
+            {"holdout_units": "CAST('NaN' AS DOUBLE)"},
             {"forecast_origin": "date_sub(:as_of,1)"},
             {"curation_publication_id": "'stale'"},
             {"forecast_end": "date_add(:as_of,29)"},

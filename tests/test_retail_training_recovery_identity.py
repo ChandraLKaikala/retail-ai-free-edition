@@ -53,3 +53,17 @@ def test_restore_only_a_unique_finished_training_candidate(run_ids):
         with pytest.raises(RuntimeError, match="training candidate"):
             scope["get_or_train"]()
         assert operations == [("read", 2)]
+
+
+@pytest.mark.parametrize("supplied", ["", "evaluate-only", " production", "EVALUATE_ONLY"])
+def test_ml_rejects_unknown_widget_mode_before_setting_up_production(supplied):
+    tree = ast.parse(SOURCE.read_text())
+    index = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Expr)
+                 and isinstance(node.value, ast.Call) and any(isinstance(arg, ast.Constant)
+                 and arg.value == "run_mode" for arg in node.value.args))
+    stop = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "evaluation_only" for target in node.targets))
+    widgets = SimpleNamespace(dropdown=lambda *_args: None, get=lambda _name: supplied)
+    scope = {"dbutils": SimpleNamespace(widgets=widgets)}
+    with pytest.raises(ValueError, match="Unknown Retail ML run mode"):
+        exec(compile(ast.Module(body=tree.body[index:stop + 1], type_ignores=[]), str(SOURCE), "exec"), scope)

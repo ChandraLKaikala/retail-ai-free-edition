@@ -11,6 +11,23 @@ FORECAST_HOLDOUT_DAYS = 7
 FORECAST_EXTRA_INPUTS = ("fact_order_items", "dim_products")
 
 
+
+def invalid_forecast_evidence():
+    """The same warehouse predicate guards publication and runtime acceptance."""
+    measures = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae", "predicted_units", "holdout_units")
+    invalid_measure = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
+                                  for name in measures)
+    return f"""{invalid_measure}
+        OR NOT (backtest_mae <=> least(flat_mae, seasonal_mae, last_week_mae))
+        OR NOT (forecast_method <=> CASE WHEN flat_mae <= least(seasonal_mae, last_week_mae) THEN '8_week_mean'
+             WHEN seasonal_mae <= last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END)
+        OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
+        OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
+        OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
+        OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
+            OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))"""
+
+
 def pinned_forecast_versions(spark, catalog, orders_version, expected_publication, published_input):
     """Bind forecasts to the same committed generation and orders used for scoring."""
     validate_table_identifier(catalog)
@@ -89,9 +106,6 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
     }
     candidate_frame = spark.sql(candidate, args=params)
     candidate_frame.createOrReplaceTempView("retail_demand_candidate")
-    finite_nonnegative = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae")
-    error_checks = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
-                               for name in finite_nonnegative)
     support = spark.sql(f"""
         WITH source AS (
             SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS unique_products FROM ml_input_dim_products
@@ -100,14 +114,7 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
                    COUNT_IF(NOT (holdout_days <=> {FORECAST_HOLDOUT_DAYS})
                          OR NOT (backtest_days <=> {FORECAST_BACKTEST_DAYS})
                          OR NOT (forecast_days <=> {FORECAST_TARGET_DAYS})
-                         OR predicted_units IS NULL OR predicted_units < 0
-                         OR {error_checks}
-                         OR holdout_units IS NULL OR holdout_units < 0
-                         OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
-                         OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
-                         OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
-                         OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
-                             OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))
+                         OR {invalid_forecast_evidence()}
                          OR NOT (forecast_origin <=> :as_of)
                          OR NOT (forecast_start <=> date_add(:as_of, 1))
                          OR NOT (forecast_end <=> date_add(:as_of, {FORECAST_TARGET_DAYS}))
