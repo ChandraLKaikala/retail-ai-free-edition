@@ -223,3 +223,34 @@ def test_stream_keeps_existing_standalone_execution_marker():
     bind = POLICY["stream_workflow_id"]
     assert bind("") == ""
     assert bind("42") == "42"
+
+
+@pytest.mark.parametrize("recover,token", [("TRUE", "2026-12-12"), ("true", "2999-01-01"),
+                                            ("true", "20261212"), ("true", "2026-02-30"),
+                                            ("yes", "one-manual-batch")])
+def test_stream_rejects_bad_recovery_mode_or_date_before_volume_io(recover, token):
+    import ast
+    import re
+    import uuid
+    from datetime import date, datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    path = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/06_realtime_streaming.py"
+    tree = ast.parse(path.read_text())
+    start = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Expr)
+                 and isinstance(node.value, ast.Call) and any(isinstance(arg, ast.Constant)
+                 and arg.value == "stream_workflow_run_id" for arg in node.value.args))
+    stop = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Try)
+                and any(isinstance(arg, ast.Constant) and "CREATE VOLUME" in str(arg.value)
+                        for arg in ast.walk(node)))
+    widgets = SimpleNamespace(text=lambda *_: None, dropdown=lambda *_: None,
+                              get={"stream_workflow_run_id": "42", "recover_missing_dates": recover,
+                                   "event_batch_id": token}.__getitem__)
+    spark = Mock()
+    scope = {**POLICY, "dbutils": SimpleNamespace(widgets=widgets), "spark": spark, "CAT": "workspace",
+             "FILE_VOLUME": "retail_ai_files", "date": date, "datetime": datetime, "timezone": timezone,
+             "uuid": uuid, "re": re, "_stream_start": datetime(2026, 12, 13, tzinfo=timezone.utc)}
+    with pytest.raises(ValueError, match="landing recovery"):
+        exec(compile(ast.Module(body=tree.body[start:stop + 1], type_ignores=[]), str(path), "exec"), scope)
+    spark.sql.assert_not_called()

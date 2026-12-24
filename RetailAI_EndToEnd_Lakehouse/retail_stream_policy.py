@@ -1,6 +1,6 @@
 """Read the committed Spark text file-source checkpoint for maintenance."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import re
 from pathlib import PurePosixPath
@@ -18,6 +18,20 @@ def stream_workflow_id(value):
             or int(value) > MAX_SPARK_LOG_INDEX):
         raise ValueError("Invalid Retail stream workflow run ID")
     return value
+
+
+def landing_recovery_date(mode, token, today):
+    if mode == "false":
+        return None
+    if mode != "true" or not isinstance(token, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", token):
+        raise ValueError("Invalid Retail landing recovery mode or business date")
+    try:
+        through = date.fromisoformat(token)
+    except ValueError:
+        raise ValueError("Invalid Retail landing recovery business date") from None
+    if through > today:
+        raise ValueError("Retail landing recovery cannot use a future business date")
+    return through
 
 
 def checkpoint_object(line):
