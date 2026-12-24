@@ -18,29 +18,31 @@ COMMITTED = ("v4", "generation-42")
 VERSIONS = {"fact_orders": 8, "fact_order_items": 13, "dim_products": 4}
 
 
-def test_pinning_reuses_scoring_orders_and_proves_one_generation():
+def test_pinning_reuses_scoring_orders_and_proves_one_generation(monkeypatch):
     spark = Mock()
-    spark.sql.side_effect = [
-        SimpleNamespace(first=lambda: SimpleNamespace(version=13)), None,
-        SimpleNamespace(first=lambda: SimpleNamespace(version=4)), None,
-    ]
+    identities = {"fact_order_items": "items", "dim_products": "products"}
+    def pin(_spark, name):
+        table = name.rsplit(".", 1)[1]
+        return {"table": name, "version": VERSIONS[table], "table_id": identities[table]}
+    monkeypatch.setattr(forecast, "table_pin", pin)
     publication = Mock(return_value=COMMITTED)
     assert forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, publication) == VERSIONS
     calls = [call.args[0] for call in spark.sql.call_args_list]
     assert all("fact_orders" not in query for query in calls)
-    assert "ml_input_fact_order_items" in calls[1] and calls[1].endswith("VERSION AS OF 13")
-    assert "ml_input_dim_products" in calls[3] and calls[3].endswith("VERSION AS OF 4")
+    assert "ml_input_fact_order_items" in calls[0] and calls[0].endswith("VERSION AS OF 13")
+    assert "ml_input_dim_products" in calls[1] and calls[1].endswith("VERSION AS OF 4")
     assert publication.call_count == 2
 
 
-def test_pinning_rejects_missing_snapshot_or_different_curation():
+def test_pinning_rejects_missing_snapshot_or_different_curation(monkeypatch):
     spark = Mock()
-    spark.sql.return_value.first.return_value = SimpleNamespace(version=1)
     changed = ("v4", "another-generation")
-    with pytest.raises(RuntimeError, match="changed while pinning"):
-        forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, Mock(side_effect=[COMMITTED, changed]))
+    with monkeypatch.context() as patch:
+        patch.setattr(forecast, "table_pin", lambda _, name: {"table": name, "version": 1, "table_id": name})
+        with pytest.raises(RuntimeError, match="changed while pinning"):
+            forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, Mock(side_effect=[COMMITTED, changed]))
     spark.sql.return_value.first.return_value = None
-    with pytest.raises(RuntimeError, match="invalid forecast source snapshot"):
+    with pytest.raises(RuntimeError, match="native Delta tables"):
         forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, lambda: COMMITTED)
 
 
@@ -228,3 +230,25 @@ def test_real_forecast_candidate_rejects_mismatched_support_and_lineage(tmp_path
             archive.assert_not_called()
     finally:
         spark.stop()
+
+
+def test_forecast_additional_sources_cannot_rotate_under_same_version(monkeypatch):
+    spark = Mock()
+    spark.sql.return_value.first.return_value = SimpleNamespace(version=7)
+    ids = {
+        "workspace.retail_silver.fact_order_items": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "workspace.retail_silver.dim_products": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    }
+
+    def pin(_spark, table):
+        return {"table": table, "version": 7, "table_id": ids[table]}
+
+    def sql(statement):
+        if statement.startswith("CREATE"):
+            ids["workspace.retail_silver.fact_order_items"] = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        return SimpleNamespace(first=lambda: SimpleNamespace(version=7))
+
+    monkeypatch.setattr(forecast, "table_pin", pin, raising=False)
+    spark.sql.side_effect = sql
+    with pytest.raises(RuntimeError, match="forecast source identity"):
+        forecast.pinned_forecast_versions(spark, "workspace", 8, COMMITTED, lambda: COMMITTED)

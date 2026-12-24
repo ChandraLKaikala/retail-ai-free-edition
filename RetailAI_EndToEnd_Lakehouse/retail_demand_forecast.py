@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from retail_candidate_release import table_pin
 from retail_publication import read_publication, validate_table_identifier
 
 FORECAST_HISTORY_DAYS = 84
@@ -37,13 +38,15 @@ def pinned_forecast_versions(spark, catalog, orders_version, expected_publicatio
         raise RuntimeError("Curation publication changed before pinning forecast inputs")
 
     versions = {"fact_orders": orders_version}
+    extra_pins = []
     for table in FORECAST_EXTRA_INPUTS:
         source = f"{catalog}.retail_silver.{table}"
-        version = getattr(spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first(), "version", None)
-        if type(version) is not int or not 0 <= version <= 2**63 - 1:
-            raise RuntimeError("Missing or invalid forecast source snapshot")
-        versions[table] = version
-        spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {source} VERSION AS OF {version}")
+        pin = table_pin(spark, source)
+        versions[table] = pin["version"]
+        extra_pins.append(pin)
+        spark.sql(f"CREATE OR REPLACE TEMP VIEW ml_input_{table} AS SELECT * FROM {source} VERSION AS OF {pin['version']}")
+    if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in extra_pins):
+        raise RuntimeError("Physical Retail forecast source identity changed during pinning")
 
     if published_input() != expected_publication:
         raise RuntimeError("Curation publication changed while pinning forecast inputs")
