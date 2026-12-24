@@ -22,8 +22,12 @@ def seed_required(sql, source, columns):
         count(DISTINCT scoring_run_id) FROM {source}""")
     if len(rows) != 1 or len(rows[0]) != 4 or any(value is None for value in rows[0]):
         raise RuntimeError("Cannot verify legacy score lineage")
+    if any(type(value) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(value))
+           or int(value) > 2**63 - 1 for value in rows[0]):
+        raise RuntimeError("Cannot verify legacy score lineage counts")
     total, customers, incomplete, generations = map(int, rows[0])
-    if not total or total != customers or generations > 1:
+    if (not total or total != customers or not 0 <= incomplete <= total
+            or generations > 1 or (incomplete == 0 and generations != 1)):
         raise RuntimeError("Existing scores do not form a consistent generation")
     return missing, incomplete > 0
 
@@ -31,38 +35,79 @@ def seed_required(sql, source, columns):
 def validate_seed(sql, source, legacy, columns):
     inconsistent = []
     if "segment_label" in columns:
-        inconsistent.append("(p.segment_label IS NOT NULL AND NOT (p.segment_label <=> s.segment_label))")
+        inconsistent.append("(nullif(trim(p.segment_label), '') IS NOT NULL AND NOT (p.segment_label <=> s.segment_label))")
     if "scoring_run_id" in columns:
-        inconsistent.append("(p.scoring_run_id IS NOT NULL AND NOT (p.scoring_run_id <=> "
+        inconsistent.append("(nullif(trim(p.scoring_run_id), '') IS NOT NULL AND NOT (p.scoring_run_id <=> "
                             "sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256)))")
     existing = "".join(f" OR {condition}" for condition in inconsistent)
     rows = sql(f"""SELECT count(*),count(DISTINCT p.customer_id),
-         count_if(p.customer_id IS NULL OR p.cluster IS NULL OR p.model_run_id IS NULL
-            OR p.scored_at IS NULL OR s.segment_label IS NULL OR trim(s.segment_label) = ''
+         count_if(p.customer_id IS NULL OR trim(p.customer_id) = '' OR p.customer_id <> trim(p.customer_id)
+            OR p.cluster IS NULL OR p.model_run_id IS NULL OR trim(p.model_run_id) = ''
+            OR p.model_run_id <> trim(p.model_run_id) OR p.scored_at IS NULL
+            OR NOT (s.scored_at <=> p.scored_at)
+            OR s.segment_label IS NULL OR trim(s.segment_label) = ''
             OR NOT (s.segment_id <=> p.cluster) OR NOT (s.model_run_id <=> p.model_run_id)
             {existing}),
          count(DISTINCT p.scored_at), count(DISTINCT p.model_run_id)
          FROM {source} p LEFT JOIN {legacy} s USING(customer_id)""")
     if len(rows) != 1 or len(rows[0]) != 5 or any(value is None for value in rows[0]):
         raise RuntimeError("Incomplete score/segment reconciliation")
+    if any(type(value) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(value))
+           or int(value) > 2**63 - 1 for value in rows[0]):
+        raise RuntimeError("Incomplete score/segment reconciliation counts")
     n, unique, bad, times, runs = map(int, rows[0])
     if n == 0 or n != unique or bad or times != 1 or runs != 1:
         raise RuntimeError("Existing scores and segments do not form a consistent generation")
 
 
+def execute_reader_statement(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
+    run = service.execute_statement(warehouse_id=warehouse,statement=statement,wait_timeout="10s")
+    deadline = clock() + 180
+    identity = run.statement_id
+    if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity):
+        raise RuntimeError("Invalid score reader SQL statement identity")
+    state = None
+    terminal = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+    try:
+        while True:
+            if run.statement_id != identity:
+                raise RuntimeError("Score reader SQL statement identity changed")
+            state = run.status.state.value
+            if state in terminal:
+                break
+            if state not in {"PENDING", "RUNNING"} or clock() >= deadline:
+                raise RuntimeError("Score reader SQL statement completion is uncertain")
+            pause(min(2, max(0, deadline - clock())))
+            if clock() >= deadline:
+                raise RuntimeError("Score reader SQL statement completion is uncertain")
+            run = service.get_statement(identity)
+    except Exception:
+        if state not in terminal:
+            try:
+                service.cancel_execution(identity)
+            except Exception:
+                pass
+        raise
+    if state != "SUCCEEDED":
+        raise RuntimeError(f"Score reader SQL statement ended in {state}")
+    result, manifest = run.result, run.manifest
+    rows = result.data_array or [] if result is not None else []
+    if ((manifest is not None and (manifest.truncated is True or manifest.total_chunk_count not in (None, 0, 1)
+            or manifest.total_row_count not in (None, len(rows))))
+            or (result is not None and (result.next_chunk_index is not None or result.next_chunk_internal_link
+                or result.external_links or result.row_offset not in (None, 0) or result.chunk_index not in (None, 0)
+                or result.row_count not in (None, len(rows))))):
+        raise RuntimeError("Incomplete score reader SQL evidence")
+    return rows
+
+
 def prepare(client, warehouse, catalog):
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",catalog):
+    if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",catalog):
         raise ValueError("Expected catalog identifier")
+    if not isinstance(warehouse, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", warehouse):
+        raise ValueError("Expected warehouse identifier")
     def sql(statement):
-        service = client.statement_execution
-        run = service.execute_statement(warehouse_id=warehouse,statement=statement,wait_timeout="10s")
-        deadline = time.monotonic()+180
-        while run.status.state.value in {"PENDING","RUNNING"} and time.monotonic()<deadline:
-            time.sleep(2)
-            run = service.get_statement(run.statement_id)
-        if run.status.state.value!="SUCCEEDED":
-            raise RuntimeError(f"Statement {run.statement_id}: {run.status.state.value}")
-        return run.result.data_array or []
+        return execute_reader_statement(client.statement_execution, warehouse, statement)
 
     source = catalog+".retail_ml.churn_predictions"
     legacy = catalog+".retail_ml.customer_segments"
@@ -80,9 +125,10 @@ def prepare(client, warehouse, catalog):
         if missing:
             sql(f"ALTER TABLE {source} ADD COLUMNS ({','.join(missing)})")
         sql(f"""MERGE INTO {source} p USING {legacy} s ON p.customer_id=s.customer_id
-         WHEN MATCHED AND (p.scoring_run_id IS NULL OR p.segment_label IS NULL) THEN UPDATE SET
-         segment_label=coalesce(p.segment_label,s.segment_label),
-         scoring_run_id=coalesce(p.scoring_run_id,sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256))""")
+         WHEN MATCHED AND (p.scoring_run_id IS NULL OR trim(p.scoring_run_id) = ''
+                         OR p.segment_label IS NULL OR trim(p.segment_label) = '') THEN UPDATE SET
+         segment_label=coalesce(nullif(trim(p.segment_label), ''),s.segment_label),
+         scoring_run_id=coalesce(nullif(trim(p.scoring_run_id), ''),sha2(concat_ws('|',p.model_run_id,CAST(p.scored_at AS STRING)),256))""")
         _, still_incomplete = seed_required(sql, source, columns | {"segment_label", "scoring_run_id"})
         if still_incomplete:
             raise RuntimeError("Score lineage remains incomplete after seed")

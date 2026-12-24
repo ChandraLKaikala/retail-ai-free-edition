@@ -120,3 +120,5 @@ heads, expired evidence, source advancement, response fencing, exact decimal
 strings, SQL restrictions, disabled defaults and create-only export. These are
 local generated protocol tests, not native Delta concurrency, browser layout,
 effective permission or live asset evidence.
+
+For the separate legacy score-reader preparation command, require a single exact scoring generation. When filling missing or blank lineage, match the legacy segment timestamp as well as the customer, cluster and model run. The operator command refuses partial SQL results or a mismatched statement receipt and cancels a still-pending receipt after the polling budget. Run it only in the already approved maintenance window for the selected catalog.

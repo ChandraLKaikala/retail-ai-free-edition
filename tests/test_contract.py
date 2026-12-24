@@ -857,7 +857,7 @@ def test_score_reader_seed_requires_complete_single_generation():
     source = ROOT / "scripts/prepare_score_readers.py"
     tree = ast.parse(source.read_text())
     nodes = [n for n in tree.body if getattr(n, "name", "") in {"seed_required", "validate_seed"}]
-    scope = {}
+    scope = {"re": re}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<seed>", "exec"), scope)
     seed, validate = scope["seed_required"], scope["validate_seed"]
     assert seed(lambda _: [["3", "3", "1", "1"]], "fixture", {"segment_label", "scoring_run_id"}) == ([], True)
@@ -871,6 +871,10 @@ def test_score_reader_seed_requires_complete_single_generation():
     queries = []
     validate(lambda q: queries.append(q) or [[3,3,0,1,1]], "fixture", "legacy", {"scoring_run_id", "segment_label"})
     assert "NOT (s.model_run_id <=> p.model_run_id)" in queries[0]
+    assert "NOT (s.scored_at <=> p.scored_at)" in queries[0]
+    for response in ([[3,3,-1,1]], [[3,3,4,1]], [[3,3,0,0]], [[3,True,0,1]], [[3,3,0.5,1]]):
+        with pytest.raises(RuntimeError):
+            seed(lambda _: response, "fixture", {"segment_label", "scoring_run_id"})
     assert "NOT (p.scoring_run_id <=> sha2" in queries[0]
 
 

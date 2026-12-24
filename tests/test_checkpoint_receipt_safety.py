@@ -139,3 +139,38 @@ def test_source_logs_reject_noncanonical_numeric_aliases():
     for name in ("00", "00.compact"):
         with pytest.raises(ValueError, match="Ambiguous"):
             processed(0, [name], lambda _: "v1")
+
+
+@pytest.mark.parametrize("path", ["/landing/a.json?", "/landing/a.json#", " /landing/a.json",
+                                  "/landing/a\t.json", "/landing/a\n.json", "/landing/%xa.json",
+                                  "///landing/a.json", "/landing//a.json"])
+def test_source_paths_reject_aliases_before_path_normalization(path):
+    with pytest.raises(ValueError, match="landing"):
+        processed(0, ["0"], read([receipt(path)]), expected_parent="/landing")
+
+
+def test_valid_percent_quoted_path_round_trips_after_one_decode():
+    assert processed(0, ["0"], read([receipt("dbfs:/landing/a%23b%3F.json")]),
+                     expected_parent="/landing") == {"a#b?.json"}
+
+
+@pytest.mark.parametrize("field,value", [("batchTimestampMs", False), ("batchTimestampMs", -1),
+                                          ("batchWatermarkMs", 2**63), ("batchTimestampMs", 12.5),
+                                          ("batchWatermarkMs", float(2**53)), ("conf", [])])
+def test_known_offset_sequence_fields_must_match_their_schema(field, value):
+    with pytest.raises(ValueError, match="offset-sequence"):
+        offset("v1\n" + json.dumps({field: value}) + '\n{"logOffset":0}')
+
+
+def test_spark_long_offsets_cannot_be_certified_outside_the_type():
+    from types import SimpleNamespace
+
+    overflow = 2**63
+    with pytest.raises(ValueError, match="committed"):
+        offset(f'v1\n{{}}\n{{"logOffset":{overflow}}}')
+    with pytest.raises(ValueError, match="Invalid committed"):
+        processed(overflow, [], read([]))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        processed(0, [f"{overflow}.compact"], read([]))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        POLICY["certified_checkpoint_end"]([SimpleNamespace(name=str(overflow))], [])

@@ -36,7 +36,17 @@ def check_authentication():
     )
     try:
         with build_opener(NoRedirect()).open(request, timeout=15) as response:
-            if response.status != 200 or not isinstance(json.load(response), dict):
+            limit = 1024 * 1024
+            raw = response.read(limit + 1)
+            if response.status != 200 or len(raw) > limit:
+                sys.exit("Databricks Jobs API returned an unexpected authentication response.")
+            evidence = parse_release_evidence(raw.decode("utf-8"))
+            jobs = evidence.get("jobs")
+            if (not isinstance(jobs, list) or len(jobs) > 1
+                    or any(not isinstance(job, dict) or type(job.get("job_id")) is not int
+                           or job["job_id"] <= 0 for job in jobs)
+                    or ("has_more" in evidence and type(evidence["has_more"]) is not bool)
+                    or "error_code" in evidence):
                 sys.exit("Databricks Jobs API returned an unexpected authentication response.")
     except HTTPError as error:
         sys.exit(f"Databricks Jobs API authentication probe failed with HTTP {error.code}.")
