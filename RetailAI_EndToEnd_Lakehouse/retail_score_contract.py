@@ -24,11 +24,22 @@ def output_queries(scores):
     }
 
 
-def verified_score_identity(spark, catalog):
+def score_table_id(spark, source):
+    detail = spark.sql(f"DESCRIBE DETAIL {source}").first()
+    identity = getattr(detail, "id", None)
+    if (getattr(detail, "format", None) != "delta" or not isinstance(identity, str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity)
+            or identity == "00000000-0000-0000-0000-000000000000"):
+        raise RuntimeError("Missing or invalid physical score table identity.")
+    return identity
+
+
+def _verified_score_snapshot(spark, catalog):
     """Require one scored run for the current published Silver/Gold generation."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid score catalog")
     source = f"{catalog}.retail_ml.churn_predictions"
+    physical_id = score_table_id(spark, source)
     history = spark.sql(f"DESCRIBE HISTORY {source} LIMIT 1").first()
     version = getattr(history, "version", None)
     if type(version) is not int or version < 0:
@@ -47,15 +58,27 @@ def verified_score_identity(spark, catalog):
             or not isinstance(rows[0].scoring_run_id, str) or not rows[0].scoring_run_id.strip()
             or read_publication(spark, marker) != publication):
         raise RuntimeError("Missing, mixed or outdated Retail score generation.")
-    return publication.publication_id, version
+    if score_table_id(spark, source) != physical_id:
+        raise RuntimeError("Physical score table identity changed during verification.")
+    return publication.publication_id, version, physical_id
+
+
+def verified_score_identity(spark, catalog):
+    publication, version, _ = _verified_score_snapshot(spark, catalog)
+    return publication, version
 
 
 def pin_score_views(spark, catalog, *, expected_publication=None):
-    identity, version = verified_score_identity(spark, catalog)
+    identity, version, physical_id = _verified_score_snapshot(spark, catalog)
     if expected_publication is not None and expected_publication != identity:
         raise RuntimeError("Retail publication changed before pinning scores.")
     source = f"{catalog}.retail_ml.churn_predictions"
+    if score_table_id(spark, source) != physical_id:
+        raise RuntimeError("Physical score table identity changed before pinning.")
     spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_churn_predictions AS SELECT * FROM {source} VERSION AS OF {version}")
+    if score_table_id(spark, source) != physical_id:
+        spark.catalog.dropTempView("pinned_churn_predictions")
+        raise RuntimeError("Physical score table identity changed while pinning.")
     for name, query in output_queries("pinned_churn_predictions").items():
         spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_{name} AS {query}")
     return version
