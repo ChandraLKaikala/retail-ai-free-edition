@@ -81,6 +81,8 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
             return reconcile_interrupted_start(SimpleNamespace(sql=sql), SimpleNamespace(head=lambda *_: GEN),
                                                 **{**ARGS, **extra})
         assert check()["replay_rows"] == 1
+        assert check(summary="SELECT run_id, notebook, status, rows_written, "
+                             "TIMESTAMP '2020-01-01 00:01:30' start_time, end_time FROM fixture_summary")["replay_rows"] == 1
         legacy = f"""SELECT '41', repeat('f', 32), '{GEN}', 'SUCCEEDED', 0L,
                     TIMESTAMP '2019-12-31 23:59:59', CAST(NULL AS TIMESTAMP)"""
         historical = """SELECT repeat('f', 32), '06_realtime_streaming', 'SUCCEEDED', 0L,
@@ -127,7 +129,7 @@ def test_recovery_eligibility_uses_actual_spark_query(tmp_path):
             dict(receipts="SELECT * FROM fixture_receipts UNION ALL SELECT '43', repeat('f', 32), checkpoint_id, "
                           "'FAILED', rows_written, finished_at, started_at FROM fixture_receipts WHERE status='SUCCEEDED'"),
             dict(summary="SELECT run_id, notebook, status, rows_written, "
-                         "TIMESTAMP '2019-12-31 23:59:00' start_time, end_time FROM fixture_summary"),
+                         "TIMESTAMP '2020-01-01 00:02:01' start_time, end_time FROM fixture_summary"),
             dict(summary="SELECT run_id, notebook, status, rows_written, start_time, "
                          "TIMESTAMP '2020-01-01 00:04:00' end_time FROM fixture_summary"),
             dict(summary="SELECT run_id, notebook, status, rows_written, start_time, "

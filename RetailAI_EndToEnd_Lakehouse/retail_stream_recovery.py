@@ -68,7 +68,7 @@ def _eligible(schema):
       AND b.started_at = b.latest AND b.started_at > :stopped
       AND b.workflow_undated = 0 AND b.workflow_same_start = 1 AND b.started_at = b.workflow_latest
       AND b.status = 'SUCCEEDED' AND b.finished_at BETWEEN b.started_at AND current_timestamp()
-      AND s.started >= b.started_at AND s.ended BETWEEN s.started AND b.finished_at
+      AND s.started <= b.started_at AND s.ended BETWEEN b.started_at AND b.finished_at
       AND b.rows_written >= 0
       AND NOT EXISTS (SELECT 1 FROM {schema}.pipeline_runs
                       WHERE run_id = :interrupted AND notebook = '06_realtime_streaming')
