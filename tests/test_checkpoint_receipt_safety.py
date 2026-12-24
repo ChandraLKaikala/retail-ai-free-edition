@@ -155,7 +155,8 @@ def test_valid_percent_quoted_path_round_trips_after_one_decode():
 
 
 @pytest.mark.parametrize("field,value", [("batchTimestampMs", False), ("batchTimestampMs", -1),
-                                          ("batchWatermarkMs", 2**63), ("conf", [])])
+                                          ("batchWatermarkMs", 2**63), ("batchTimestampMs", 12.5),
+                                          ("batchWatermarkMs", float(2**53)), ("conf", [])])
 def test_known_offset_sequence_fields_must_match_their_schema(field, value):
     with pytest.raises(ValueError, match="offset-sequence"):
         offset("v1\n" + json.dumps({field: value}) + '\n{"logOffset":0}')

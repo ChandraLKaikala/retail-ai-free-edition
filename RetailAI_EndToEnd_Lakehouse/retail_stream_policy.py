@@ -46,8 +46,13 @@ def committed_source_offset(content):
     # Spark writes offset-sequence metadata ahead of the source offset.
     metadata = checkpoint_object(lines[0])
     for field in ("batchTimestampMs", "batchWatermarkMs"):
-        if field in metadata and (type(metadata[field]) is not int
-                or not 0 <= metadata[field] <= MAX_SPARK_LOG_INDEX):
+        if field not in metadata:
+            continue
+        value = metadata[field]
+        # Spark emits signed long milliseconds. Preserve older normalized
+        # receipts that serialize an exactly representable integer as a float.
+        if not ((type(value) is int and 0 <= value <= MAX_SPARK_LOG_INDEX)
+                or (type(value) is float and 0 <= value < 2**53 and value.is_integer())):
             raise ValueError("Invalid Spark offset-sequence timestamp.")
     if "conf" in metadata and not isinstance(metadata["conf"], dict):
         raise ValueError("Invalid Spark offset-sequence configuration.")
@@ -154,7 +159,8 @@ def processed_landing_files(committed_offset, log_names, read_log, *, expected_p
             if not isinstance(path, str) or not path:
                 raise ValueError("Checkpoint source entry is missing its path.")
             if ("?" in path or "#" in path or any(ord(char) < 32 or ord(char) == 127 for char in path)
-                    or not path.startswith(("/", "dbfs:/")) or path.startswith(("//", "dbfs://"))
+                    or not path.removeprefix("dbfs:").startswith("/")
+                    or path.removeprefix("dbfs:").startswith("//")
                     or re.search(r"%(?![0-9a-fA-F]{2})", path)):
                 raise ValueError("Checkpoint source URI is not an absolute Databricks landing path.")
             parsed = urlsplit(path)
