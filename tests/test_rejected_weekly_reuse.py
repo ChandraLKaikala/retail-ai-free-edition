@@ -15,7 +15,7 @@ NOW = datetime(2026, 12, 17, 4, tzinfo=timezone.utc)
 
 def fixture():
     names = {"get_or_train", "select_release", "AmbiguousTrainingCandidate",
-             "rejection_scope", "weekly_rejection", "rejection_code"}
+             "rejection_scope", "weekly_rejection", "rejection_code", "classify_release_fallback"}
     nodes = [node for node in ast.parse(SOURCE.read_text()).body if getattr(node, "name", "") in names]
     previous = {"churn_model":{"version":"15", "run_id":"incumbent"}}
     registry = NS(get_experiment_by_name=lambda _: NS(experiment_id="exp"))

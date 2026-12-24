@@ -1006,7 +1006,7 @@ def test_release_regression_gate_and_fallback():
     import math
     import pytest
     tree = ast.parse(read_notebook("04_ml_training.py"))
-    funcs = [n for n in tree.body if getattr(n,"name","") in {"select_release","validate_candidate","AmbiguousTrainingCandidate"}]
+    funcs = [n for n in tree.body if getattr(n,"name","") in {"select_release","validate_candidate","AmbiguousTrainingCandidate", "rejection_code", "classify_release_fallback"}]
     scope = {"math":math}
     exec(compile(ast.Module(funcs,type_ignores=[]),"<release>","exec"),scope)
     validate = scope["validate_candidate"]

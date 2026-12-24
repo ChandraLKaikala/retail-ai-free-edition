@@ -48,7 +48,7 @@ def test_duplicate_keys_cannot_select_a_weekly_model_release(payload):
 def test_ambiguous_training_recovery_does_not_select_a_fallback():
     source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
     nodes = [n for n in ast.parse(source).body if getattr(n, "name", "") in
-             {"select_release", "AmbiguousTrainingCandidate"}]
+             {"select_release", "AmbiguousTrainingCandidate", "rejection_code", "classify_release_fallback"}]
     scope = {}
     exec(compile(ast.Module(nodes, type_ignores=[]), "<real release selection>", "exec"), scope)
     def ambiguous():
@@ -57,3 +57,31 @@ def test_ambiguous_training_recovery_does_not_select_a_fallback():
         pytest.fail("Ambiguous recovery must stop before loading a fallback.")
     with pytest.raises(scope["AmbiguousTrainingCandidate"]):
         scope["select_release"](ambiguous, unexpected_fallback, dict)
+
+
+@pytest.mark.parametrize("stage,message,expected", [
+    ("candidate", "No uninterrupted 210-day interval for temporal training", "training_window_incomplete"),
+    ("candidate", "Temporal evaluation requires both classes in each window", "training_window_single_class"),
+    ("candidate", "Candidate failed held-out two-class detection", "gate_two_class"),
+    ("candidate", "Candidate failed weekly gate (two_class, run run123)", "weekly_gate_two_class:run123"),
+    ("candidate", "Candidate failed private-provider-text", "candidate_value_error"),
+    ("loader", "Release registration identity, status or run mismatch", "registry_receipt_mismatch"),
+    ("loader", "Release provider token response", "release_load_value_error"),
+])
+def test_fallback_reports_only_safe_typed_stage_evidence(stage, message, expected):
+    source = (Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse/04_ml_training.py").read_text()
+    names = {"select_release", "AmbiguousTrainingCandidate", "rejection_code", "classify_release_fallback"}
+    nodes = [node for node in ast.parse(source).body if getattr(node, "name", "") in names]
+    import re
+    scope = {"re": re}
+    exec(compile(ast.Module(nodes, type_ignores=[]), "<real release selection>", "exec"), scope)
+    previous = {"version": 15}
+    def select():
+        if stage == "candidate":
+            raise ValueError(message)
+        return {"version": 16}
+    def load(row):
+        if row != previous:
+            raise ValueError(message)
+        return dict(row)
+    assert scope["select_release"](select, lambda: previous, load) == (previous, previous, expected)

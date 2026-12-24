@@ -537,9 +537,43 @@ def get_or_train():
         FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
     return verified_week_payload(row)
 
+def classify_release_fallback(error, stage):
+    """Use reviewed codes only; provider exception text may contain secrets."""
+    if not isinstance(error, ValueError):
+        return type(error).__name__
+    message = str(error)
+    code = rejection_code(message)
+    if code is not None:
+        return f"gate_{code}"
+    weekly = re.fullmatch(r"Candidate failed weekly gate \((prevalence|two_class|regression), run ([a-zA-Z0-9_-]{1,64})\)", message)
+    if weekly:
+        return f"weekly_gate_{weekly[1]}:{weekly[2]}"
+    reviewed = {
+        "No uninterrupted 210-day interval for temporal training": "training_window_incomplete",
+        "Temporal evaluation requires both classes in each window": "training_window_single_class",
+        "Incomplete or unexpected held-out metrics": "gate_metrics_shape_invalid",
+        "Nonfinite or malformed held-out metrics": "gate_metrics_values_invalid",
+        "Held-out metrics require valid probability ranges and both classes": "gate_metrics_range_invalid",
+        "Invalid held-out confusion counts": "gate_confusion_counts_invalid",
+        "Invalid incumbent held-out evidence": "incumbent_gate_evidence_invalid",
+        "Release URI and version mismatch": "registry_uri_mismatch",
+        "Release registration identity, status or run mismatch": "registry_receipt_mismatch",
+        "Release models belong to different training runs": "release_training_run_mismatch",
+        "Release anomaly artifact must match the approved training run": "release_anomaly_identity_mismatch",
+        "Model directory lacks MLmodel metadata": "artifact_metadata_missing",
+        "Downloaded registry metadata does not match requested version": "artifact_metadata_mismatch",
+        "Registered files differ from the original training artifacts": "artifact_content_mismatch",
+        "Invalid registered class probabilities": "artifact_predictions_invalid",
+        "Anomaly artifact smoke test failed": "anomaly_artifact_smoke_failed",
+    }
+    return reviewed.get(message, f"{stage}_value_error")
+
+
 def select_release(select_current, read_previous, loader):
+    stage = "candidate"
     try:
         payload = select_current()
+        stage = "release_load"
         return payload, loader(payload), None
     except AmbiguousTrainingCandidate:
         # Ambiguous input cannot produce correct release or fallback provenance.
@@ -550,10 +584,7 @@ def select_release(select_current, read_previous, loader):
             raise
         # The fallback must load all three original artifacts. Its provenance is
         # written to today's rows and the failed candidate is never marked active.
-        reason = type(exc).__name__
-        if isinstance(exc,ValueError) and str(exc).startswith(("Candidate failed","Candidate regressed","No uninterrupted","Release ")):
-            reason += ": "+str(exc)
-        return previous, loader(previous), reason
+        return previous, loader(previous), classify_release_fallback(exc, stage)
 
 input_digest = hashlib.sha256(json.dumps(source_versions,sort_keys=True).encode()).hexdigest()
 release_key = f"{CONFIG_DIGEST}-{CAT}-{week.isoformat()}-{bounds.train_through}-{input_digest}"
