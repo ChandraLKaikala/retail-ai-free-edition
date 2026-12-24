@@ -129,7 +129,11 @@ def test_response_fence_rejects_a_new_head_and_invalid_identifiers_without_queri
     assert not calls
 
 
-@pytest.mark.parametrize("rows", [[{"epoch": True}], [{"epoch": "-1"}], [{"epoch": "1.0"}], [{"error": "private diagnostic"}], [{}, {}, {}]])
+@pytest.mark.parametrize("rows", [
+    [{"epoch": True}], [{"epoch": "-1"}], [{"epoch": "1.0"}], [{"error": "private diagnostic"}], [{}, {}, {}],
+    [{"version": 2**63}], [{"version": str(2**63)}], [{"epoch": 2**63}],
+    [{"version": "0"}, {"epoch": "0"}], [{"version": "0", "VERSION": "0"}],
+])
 def test_transport_errors_and_ambiguous_integer_shapes_are_rejected(rows):
     session = consumers._SqlReleaseSession(lambda _: rows, storage.CAT)
     with pytest.raises((RuntimeError, ValueError)):

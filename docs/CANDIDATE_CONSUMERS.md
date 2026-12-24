@@ -58,6 +58,8 @@ python scripts/prepare_candidate_consumers.py \
   --output /review/new-candidate-reader-artifacts
 ```
 
+The App release metadata adapter requires consistent column identities and Delta versions within signed 64-bit bounds.
+
 The offline renderer requires regular JSON evidence files within its byte limit. Duplicate keys and nonfinite numeric values reject the input before it creates the review directory.
 
 The renderer creates a dashboard definition, Genie definition, exact binding

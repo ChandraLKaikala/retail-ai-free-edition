@@ -12,7 +12,7 @@ import re
 from types import SimpleNamespace
 
 from retail_candidate_release import (
-    parse_release_head, relation_sql, release_locations,
+    MAX_EPOCH, parse_release_head, relation_sql, release_locations,
     resolve_candidate_release, validate_release_manifest,
 )
 from retail_monetary_contract import money_ratio_sql
@@ -71,10 +71,10 @@ class _Rows:
 
 
 def _integer(value):
-    if type(value) is int and value >= 0:
-        return value
     if isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]{0,18}", value):
-        return int(value)
+        value = int(value)
+    if type(value) is int and 0 <= value <= MAX_EPOCH:
+        return value
     raise ValueError("Invalid integer in SQL release metadata")
 
 
@@ -106,6 +106,12 @@ class _SqlReleaseSession:
         if (not isinstance(rows, list) or len(rows) > 2 or any(not isinstance(row, dict) or "error" in row for row in rows)
                 or len(json.dumps(rows, default=str).encode()) > 2_000_000):
             raise RuntimeError("Candidate release metadata is unavailable or exceeds its budget")
+        if rows:
+            columns = list(rows[0])
+            if (not columns or any(not isinstance(name, str) or not name.strip() for name in columns)
+                    or len({name.casefold() for name in columns}) != len(columns)
+                    or any(set(row) != set(columns) for row in rows)):
+                raise RuntimeError("Candidate SQL release data has an ambiguous column shape")
         normalized = []
         for row in rows:
             row = row.copy()
