@@ -103,14 +103,32 @@ class PublicWindowTests(unittest.TestCase):
         }), patch.object(runner, "publish") as publish:
             path = Path(directory) / "public-window.json"
             at = datetime.now(timezone.utc).isoformat()
-            valid_digest = runner.digest(runner.pack(ROWS))
-            path.write_text(runner.encode([at, [{"code": "changed"}], SHA, valid_digest]), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "payload digest"):
-                runner.main("publish")
+            valid_digest = runner.staged_window_digest(ROWS, at, SHA)
+            other_instant = (datetime.fromisoformat(at) - timedelta(seconds=1)).isoformat()
+            for staged in ((at, [{"code": "changed"}], SHA), (other_instant, ROWS, SHA),
+                           (at, ROWS, "e" * 40)):
+                path.write_text(runner.encode([*staged, valid_digest]), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "receipt digest"):
+                    runner.main("publish")
             publish.assert_not_called()
             path.write_text(runner.encode([at, ROWS, SHA, valid_digest]), encoding="utf-8")
             runner.main("publish")
             publish.assert_called_once_with(ROWS, at, SHA)
+
+    def test_readback_rejects_same_content_from_a_later_window_or_wrong_commit(self):
+        now = datetime.now(timezone.utc)
+        observed = now - timedelta(minutes=10)
+        digest = runner.digest(runner.pack(ROWS))
+        for stamp, revision in ((now, SHA), (observed, "e" * 40),
+                                (observed - timedelta(minutes=1), "e" * 40)):
+            with self.subTest(stamp=stamp, revision=revision), patch.object(runner, "install"), patch.object(
+                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, revision, stamp.isoformat()]]],
+            ):
+                if stamp < observed:
+                    runner.publish(ROWS, observed.isoformat(), SHA)
+                else:
+                    with self.assertRaisesRegex(ValueError, "snapshot readback"):
+                        runner.publish(ROWS, observed.isoformat(), SHA)
 
     def test_stage_receipt_read_is_bounded_before_json_parsing(self):
         from tempfile import TemporaryDirectory
