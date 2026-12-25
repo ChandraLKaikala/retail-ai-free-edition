@@ -260,6 +260,10 @@ def install():
             statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
 
 
+def staged_window_digest(rows, observed, revision):
+    return digest(encode([observed, revision, pack(rows)]))
+
+
 def parameters(rows, observed, revision):
     if not re.fullmatch("[a-f0-9]{40}", revision):
         raise ValueError("Missing source commit")
@@ -299,6 +303,10 @@ def publish(rows, observed, revision):
         raise ValueError("Current snapshot readback has an invalid observation timestamp") from None
     if committed_at.utcoffset() != timedelta(0) or committed_at > datetime.now(timezone.utc):
         raise ValueError("Current snapshot readback has an invalid observation timestamp")
+    # An unchanged replay can reuse the earlier receipt. A newer matching
+    # payload belongs to another run, and an equal timestamp must identify us.
+    if committed_at > instant or (committed_at == instant and receipt[0][2] != revision):
+        raise ValueError("Current snapshot readback did not match the originating window")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
 
@@ -316,7 +324,8 @@ def main(command):
         if staged:
             path = Path(staged) / "public-window.json"
             with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, revision, digest(payload)]))
+                observed = now.isoformat()
+                output.write(encode([observed, rows, revision, staged_window_digest(rows, observed, revision)]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as staged:
@@ -324,8 +333,8 @@ def main(command):
         if len(receipt) > MAX_SIZE + 512:
             raise ValueError("Staged observation window exceeds its reviewed size bound")
         observed, rows, revision, expected_digest = decode_json(receipt)
-        if expected_digest != digest(pack(rows)):
-            raise ValueError("Staged observation window does not match its payload digest")
+        if expected_digest != staged_window_digest(rows, observed, revision):
+            raise ValueError("Staged observation window does not match its receipt digest")
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
         publish(rows, observed, revision)
