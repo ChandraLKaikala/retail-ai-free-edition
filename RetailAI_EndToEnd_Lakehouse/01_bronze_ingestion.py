@@ -4,7 +4,7 @@
 
 # MAGIC %md
 # MAGIC # 01 · Bronze Ingestion — Free Edition E2E v4.0
-# MAGIC Initializes a fixed historical snapshot on a clean catalog, adopts a complete existing snapshot, and incrementally loads one deterministic order batch per UTC business date. Bootstrap recovery requires an unambiguous receipt and no evidence of later ingestion.
+# MAGIC Initializes a fixed historical snapshot on a clean catalog, checks historical keys and order dates before adopting an existing snapshot, and incrementally loads one deterministic order batch per UTC business date. Bootstrap recovery requires an unambiguous receipt and no evidence of later ingestion.
 # MAGIC 
 # MAGIC The generator enforces stronger realism: age-aware order states, coherent payment state, cancelled orders are never shipped, every `Returned` order has an approved purchased-product return, inventory begins with opening stock and cannot become physically negative, refunds are capped to purchased net value, and verified reviews are tied to completed/returned purchases.
 
@@ -449,6 +449,39 @@ def initialize_snapshot():
 # COMMAND ----------
 
 # DBTITLE 1,Historical Snapshot and Existing Catalog Adoption
+def validate_historical_snapshot(legacy_columns=None):
+    # On legacy tables without a batch column all rows predate incremental loading.
+    def historical_rows(table):
+        if legacy_columns is not None and "_batch_id" not in legacy_columns[table]:
+            return ""
+        return "WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{8}$')"
+
+    key_columns = {
+        "categories": "category_id", "suppliers": "supplier_id", "stores": "store_id", "products": "product_id",
+        "customers": "customer_id", "orders": "order_id", "order_items": "item_id", "payments": "payment_id",
+        "shipments": "shipment_id", "inventory_events": "event_id", "returns": "return_id",
+        "clickstream_events": "event_id", "support_tickets": "ticket_id", "product_reviews": "review_id",
+        "knowledge_documents": "doc_id",
+    }
+    counts = " UNION ALL ".join(
+        f"SELECT '{table}' AS dataset, COUNT(*) AS row_count, COUNT(DISTINCT {key}) AS key_count "
+        f"FROM {BRONZE}.{table} {historical_rows(table)}"
+        for table, key in key_columns.items()
+    )
+    failures = spark.sql(f"SELECT dataset FROM ({counts}) WHERE row_count = 0 OR row_count <> key_count").collect()
+    if failures:
+        raise RuntimeError(f"Historical snapshot has empty or non-unique keys: {[row.dataset for row in failures]}")
+    days = spark.sql(f"""
+    SELECT MIN(TRY_CAST(order_date AS DATE)) AS first_date, MAX(TRY_CAST(order_date AS DATE)) AS last_date,
+       COUNT(DISTINCT TRY_CAST(order_date AS DATE)) AS days,
+       COUNT_IF(TRY_CAST(order_date AS DATE) IS NULL OR TRY_CAST(order_date AS DATE) > current_date()) AS invalid
+    FROM {BRONZE}.orders {historical_rows("orders")}
+    """).first()
+    if days.invalid or days.days != (days.last_date - days.first_date).days + 1:
+        raise RuntimeError("Historical snapshot contains missing, invalid or future order dates.")
+    return days
+
+
 BASELINE_ROWS = 326_308
 snapshot_rows = spark.sql(f"""
     SELECT business_date, status, expected_rows, bronze_completed_at, curated_completed_at
@@ -487,8 +520,12 @@ if snapshot is None:
         raise RuntimeError(f"Existing Bronze snapshot is incomplete; restore the missing tables before adoption: {missing}")
     if present:
         audit_columns = {"_batch_id": "STRING", "_run_id": "STRING", "_ingestion_ts": "TIMESTAMP"}
-        for table in sorted(BASELINE_TABLES):
-            columns = set(spark.table(f"{BRONZE}.{table}").columns)
+        legacy_columns = {
+            table: {name.lower() for name in spark.table(f"{BRONZE}.{table}").columns}
+            for table in sorted(BASELINE_TABLES)
+        }
+        validate_historical_snapshot(legacy_columns)
+        for table, columns in legacy_columns.items():
             missing_columns = [f"{name} {kind}" for name, kind in audit_columns.items() if name not in columns]
             if missing_columns:
                 spark.sql(f"ALTER TABLE {BRONZE}.{table} ADD COLUMNS ({', '.join(missing_columns)})")
@@ -534,36 +571,14 @@ def read_historical_certificate(spark, manifest, today):
 
 certification = read_historical_certificate(spark, MANIFEST, NOW.date())
 if certification is None:
-    key_columns = {
-        "categories": "category_id", "suppliers": "supplier_id", "stores": "store_id", "products": "product_id",
-        "customers": "customer_id", "orders": "order_id", "order_items": "item_id", "payments": "payment_id",
-        "shipments": "shipment_id", "inventory_events": "event_id", "returns": "return_id",
-        "clickstream_events": "event_id", "support_tickets": "ticket_id", "product_reviews": "review_id",
-        "knowledge_documents": "doc_id",
-    }
-    counts = " UNION ALL ".join(
-        f"SELECT '{table}' AS dataset, COUNT(*) AS row_count, COUNT(DISTINCT {key}) AS key_count "
-        f"FROM {BRONZE}.{table} WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')"
-        for table, key in key_columns.items()
-    )
-    failures = spark.sql(f"SELECT dataset FROM ({counts}) WHERE row_count = 0 OR row_count <> key_count").collect()
-    if failures:
-        raise RuntimeError(f"Historical snapshot has empty or non-unique keys: {[row.dataset for row in failures]}")
-    days = spark.sql(f"""
-    SELECT MIN(TRY_CAST(order_date AS DATE)) AS first_date, MAX(TRY_CAST(order_date AS DATE)) AS last_date,
-       COUNT(DISTINCT TRY_CAST(order_date AS DATE)) AS days,
-       COUNT_IF(TRY_CAST(order_date AS DATE) IS NULL OR TRY_CAST(order_date AS DATE) > current_date()) AS invalid
-    FROM {BRONZE}.orders WHERE _batch_id IS NULL OR NOT (_batch_id RLIKE '^(daily_|expanded_v1_)[0-9]{{8}}$')
-    """).first()
-    if days.invalid or days.days != (days.last_date - days.first_date).days + 1:
-        raise RuntimeError("Historical snapshot contains missing, invalid or future order dates.")
+    days = validate_historical_snapshot()
     spark.sql(f"""
     INSERT INTO {MANIFEST} (
           batch_id, business_date, status, expected_rows, started_at, bronze_completed_at, curated_completed_at
         ) VALUES ('history_certified_v2', :anchor, 'CURATED', 0,
         current_timestamp(), current_timestamp(), current_timestamp())
     """, args={"anchor": days.last_date})
-    print(f"Certified {days.days} observed historical dates across {len(key_columns)} datasets.")
+    print(f"Certified {days.days} observed historical dates across {len(BASELINE_TABLES)} datasets.")
 
 # COMMAND ----------
 
