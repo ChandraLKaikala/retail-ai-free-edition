@@ -28,11 +28,22 @@ def effective_access(client, kind, name, principal):
     privileges = set()
     page_token = None
     seen_tokens = set()
+    workspace_group = None
     for _ in range(MAX_GRANT_PAGES):
         result = client.grants.get_effective(kind, name, principal=principal, max_results=0, page_token=page_token)
         for assignment in result.privilege_assignments or ():
-            if getattr(assignment, "principal", principal) != principal:
-                raise RuntimeError("Databricks returned grants for a different principal.")
+            owner = getattr(assignment, "principal", None)
+            if owner != principal:
+                # Principal-filtered SDK responses can include inherited workspace grants.
+                if not isinstance(owner, str) or not owner.startswith("_workspace_users_workspace_"):
+                    raise RuntimeError("Databricks returned grants for a different principal.")
+                if workspace_group is None:
+                    workspace_id = client.get_workspace_id()
+                    if type(workspace_id) is not int or workspace_id <= 0:
+                        raise RuntimeError("Cannot verify the workspace principal.")
+                    workspace_group = f"_workspace_users_workspace_{workspace_id}"
+                if owner != workspace_group:
+                    raise RuntimeError("Databricks returned grants for a different principal.")
             for grant in assignment.privileges or ():
                 value = getattr(grant.privilege, "value", None)
                 if not isinstance(value, str) or not re.fullmatch(r"[A-Z][A-Z_0-9]{0,79}", value):
@@ -67,6 +78,9 @@ def review(client, catalog, tables):
             result["missing"].append({"object": name, "privileges": sorted(expected - actual)})
         if actual - expected:
             result["extra"].append({"object": name, "privileges": sorted(actual - expected)})
+    app = client.apps.get("retail-ai-platform")
+    if app.service_principal_client_id != principal:
+        raise RuntimeError("The Retail App service identity changed during grant review.")
     state = getattr(getattr(app, "app_status", None), "state", None)
     result["app_state"] = getattr(state, "value", state) or "UNAVAILABLE"
     result["active_snapshot_present"] = app.active_deployment is not None

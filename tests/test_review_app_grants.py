@@ -13,7 +13,7 @@ def fixture(grants, page=None):
     def read(kind, target, *, principal, max_results, page_token):
         assert (principal, max_results) == ("fixture", 0)
         privileges = [NS(privilege=NS(value=value)) for value in grants.get(target, [])]
-        return NS(next_page_token=page, privilege_assignments=[NS(privileges=privileges)])
+        return NS(next_page_token=page, privilege_assignments=[NS(principal=principal, privileges=privileges)])
     return NS(grants=NS(get_effective=read), apps=NS(get=lambda name: NS(
         service_principal_client_id="fixture", app_status=NS(state=NS(value="UNAVAILABLE")),
         active_deployment=None,
@@ -55,7 +55,7 @@ def test_effective_grants_consume_empty_and_inherited_pages():
         if page_token is None:
             return NS(next_page_token="later", privilege_assignments=[])
         assert page_token == "later"
-        return NS(next_page_token=None, privilege_assignments=[NS(privileges=[NS(privilege=NS(value="SELECT"))])])
+        return NS(next_page_token=None, privilege_assignments=[NS(principal="fixture", privileges=[NS(privilege=NS(value="SELECT"))])])
 
     assert audit["effective_access"](NS(grants=NS(get_effective=read)), "table", "workspace.retail_gold.example", "fixture") == {"SELECT"}
     assert tokens == [None, "later"]
@@ -80,7 +80,51 @@ def test_grant_readback_rejects_unreviewable_principal_before_fetching_acl():
 
 
 def test_grant_readback_requires_a_typed_privilege_value():
-    result = NS(next_page_token=None, privilege_assignments=[NS(privileges=[NS(privilege=NS(value=None))])])
+    result = NS(next_page_token=None, privilege_assignments=[NS(principal="fixture", privileges=[NS(privilege=NS(value=None))])])
     client = NS(grants=NS(get_effective=lambda *a, **k: result))
     with pytest.raises(RuntimeError, match="privilege"):
         audit["effective_access"](client, "table", "workspace.retail_ml.churn_predictions", "fixture")
+
+
+def test_inherited_workspace_access_keeps_every_privilege_and_hides_group_identity():
+    client = fixture({})
+    client.get_workspace_id = lambda: 27
+    direct = client.grants.get_effective
+
+    def read(kind, name, **params):
+        assert params["principal"] == "fixture"
+        if kind != "catalog":
+            return direct(kind, name, **params)
+        if params["page_token"] is None:
+            return NS(next_page_token="more", privilege_assignments=[
+                NS(principal="fixture", privileges=[NS(privilege=NS(value="USE_CATALOG"))])])
+        return NS(next_page_token=None, privilege_assignments=[
+            NS(principal="_workspace_users_workspace_27", privileges=[
+                NS(privilege=NS(value="BROWSE")), NS(privilege=NS(value="CREATE_SCHEMA"))])])
+
+    client.grants.get_effective = read
+    report = audit["review"](client, "workspace", {"retail_ml.churn_predictions"})
+    assert report["extra"] == [{"object": "workspace", "privileges": ["BROWSE", "CREATE_SCHEMA"]}]
+    assert not any(row["object"] == "workspace" for row in report["missing"])
+    assert "_workspace_users" not in repr(report)
+
+
+@pytest.mark.parametrize("identity", ["_workspace_users_workspace_28", "_workspace_users_workspace_027",
+                                      "_workspace_users_workspace_27 ", "users", None])
+def test_other_groups_and_missing_identity_do_not_certify_coverage(identity):
+    client = fixture({})
+    client.get_workspace_id = lambda: 27
+    client.grants.get_effective = lambda *a, **kw: NS(next_page_token=None, privilege_assignments=[
+        NS(principal=identity, privileges=[NS(privilege=NS(value="SELECT"))])])
+    with pytest.raises(RuntimeError, match="principal"):
+        audit["review"](client, "workspace", {"retail_ml.churn_predictions"})
+
+
+def test_rotated_application_cannot_certify_previous_service_identity():
+    client = fixture({})
+    before = client.apps.get("fixture")
+    after = NS(**{**vars(before), "service_principal_client_id": "rotation"})
+    snapshots = iter([before, after])
+    client.apps.get = lambda _: next(snapshots)
+    with pytest.raises(RuntimeError, match="changed"):
+        audit["review"](client, "workspace", {"retail_ml.churn_predictions"})

@@ -7,3 +7,7 @@
 These panels use two read-only queries in the existing Retail Gold explorer. Publication requires the dashboard identity to have access to the forecast and sampled-outcome tables and an available SQL warehouse.
 
 The forecast runtime check verifies that the recorded order, order-item, and product Delta versions do not exceed their current source histories. A physical source replacement detected during validation invalidates that evidence.
+
+The publication and runtime predicates also reconcile seven-day holdout WAPE with signed error. For nonnegative demand and predictions, absolute error summed across days cannot fall below the magnitude of the total signed error or exceed the sum of predicted and observed units. Zero observed units require undefined WAPE and nonnegative bias. Floating-point comparisons allow a relative tolerance of 1e-10 with a minimum absolute tolerance of 1e-10.
+
+The separate offline churn signal audit ranks customers by inverse historical order count, which preserves the inactivity score ordering even when probabilities underflow to zero. It still computes Brier scores from the probabilities. The simulator requires a Boolean fixture mode, nonnegative integer history volume and positive integer future volume. Local synthetic results do not establish live model performance.

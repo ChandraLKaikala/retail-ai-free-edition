@@ -46,6 +46,21 @@ class PublicWindowTests(unittest.TestCase):
                     runner.publish(ROWS, now.isoformat(), SHA)
             install.assert_not_called()
 
+    def test_gold_must_match_the_declared_projection_even_if_sql_flag_is_true(self):
+        for count in ("1", "02", "+2", None):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                runner.verify([["2", "2", count, "true"]], 2)
+
+    def test_window_expiring_during_setup_is_not_inserted(self):
+        now = datetime.now(timezone.utc)
+        with patch.object(runner, "datetime", wraps=datetime) as timer, patch.object(
+                runner, "install"), patch.object(runner, "preflight", return_value=OK), patch.object(
+                runner, "statement") as submit:
+            timer.now.side_effect = [now, now + timedelta(minutes=2)]
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                runner.publish(ROWS, (now - timedelta(minutes=29)).isoformat(), SHA)
+            submit.assert_not_called()
+
     def test_foreign_objects_stop_bootstrap(self):
         for existing in (([], [["another project"]]), ([], [[runner.MARKER]], [["gold", None]])):
             with patch.object(runner, "statement", side_effect=existing) as sql:

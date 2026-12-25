@@ -18,15 +18,22 @@ def invalid_forecast_evidence():
     measures = ("backtest_mae", "flat_mae", "seasonal_mae", "last_week_mae", "predicted_units", "holdout_units")
     invalid_measure = " OR ".join(f"{name} IS NULL OR isnan({name}) OR {name} < 0 OR {name} = CAST('Infinity' AS DOUBLE)"
                                   for name in measures)
+    # With nonnegative units, |sum(predicted - actual)| <= sum(abs(error))
+    # <= sum(predicted + actual). Compare in WAPE units with rounding slack.
+    relative_bias = f"(holdout_mean_signed_error / nullif(holdout_units, 0) * {FORECAST_HOLDOUT_DAYS})"
+    tolerance = "1e-10 * greatest(1D, holdout_wape)"
     return f"""{invalid_measure}
         OR NOT (backtest_mae <=> least(flat_mae, seasonal_mae, last_week_mae))
         OR NOT (forecast_method <=> CASE WHEN flat_mae <= least(seasonal_mae, last_week_mae) THEN '8_week_mean'
              WHEN seasonal_mae <= last_week_mae THEN '8_week_weekday_mean' ELSE 'last_week_repeat' END)
         OR holdout_mean_signed_error IS NULL OR isnan(holdout_mean_signed_error)
         OR abs(holdout_mean_signed_error) = CAST('Infinity' AS DOUBLE)
-        OR (holdout_units = 0 AND holdout_wape IS NOT NULL)
+        OR (holdout_units = 0 AND (holdout_wape IS NOT NULL OR holdout_mean_signed_error < 0))
         OR (holdout_units > 0 AND (holdout_wape IS NULL OR isnan(holdout_wape)
-            OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)))"""
+            OR holdout_wape < 0 OR holdout_wape = CAST('Infinity' AS DOUBLE)
+            OR {relative_bias} < -1.0000000001
+            OR abs({relative_bias}) > holdout_wape + {tolerance}
+            OR holdout_wape > 2D + {relative_bias} + {tolerance}))"""
 
 
 def pinned_forecast_versions(spark, catalog, orders_version, expected_publication, published_input):

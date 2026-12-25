@@ -327,3 +327,33 @@ def test_forecast_preflight_rejects_boolean_counts_from_sql(monkeypatch):
                                   ORIGIN, VERSIONS, COMMITTED, lambda: COMMITTED)
     assert not candidate.write.mock_calls
     mock_archive.assert_not_called()
+
+
+def test_holdout_error_bounds_for_nonnegative_daily_unit_forecasts(tmp_path):
+    from pyspark.sql import SparkSession
+
+    spark = (SparkSession.builder.master("local[1]").appName("Retail forecast holdout")
+             .config("spark.ui.enabled", "false")
+             .config("spark.sql.warehouse.dir", str(tmp_path)).getOrCreate())
+    try:
+        rows = spark.sql(f"""
+            SELECT example, ({forecast.invalid_forecast_evidence()}) AS invalid
+            FROM (SELECT *, 0D backtest_mae, 0D flat_mae, 0D seasonal_mae, 0D last_week_mae,
+                         '8_week_mean' forecast_method, 1 predicted_units
+                  FROM VALUES
+                     ('no demand', 0, 0D, NULL),
+                     ('negative demand estimate', 0, -1D, NULL),
+                     ('perfect', 7, 0D, 0D),
+                     ('all missed', 7, -1D, 1D),
+                     ('disjoint', 7, 0D, 2D),
+                     ('below bias', 7, 1D, 0.5D),
+                     ('above combined units', 7, 1D, 4D),
+                     ('negative implied total', 7, -2D, 2D),
+                     ('large overestimate', 7, 20D, 20D)
+                  AS samples(example, holdout_units, holdout_mean_signed_error, holdout_wape))
+        """).collect()
+        assert {r.example for r in rows if r.invalid} == {
+            "negative demand estimate", "below bias", "above combined units", "negative implied total"}
+        assert all(type(r.invalid) is bool for r in rows)
+    finally:
+        spark.stop()
