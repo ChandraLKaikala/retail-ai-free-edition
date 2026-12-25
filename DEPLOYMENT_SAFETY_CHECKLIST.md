@@ -105,3 +105,5 @@ The read-only schedule helper now reports unknown malformed schedule metadata wh
 A second resource key of the same kind cannot claim a protected binding. The saved job and live readback must match the target execution identity, triggers, continuous mode, task enablement and job/task notification destinations. Empty notification lists and reordered recipients are equivalent. An extra null task type, an error response or an incomplete page prevents acceptance. Schedule history rejects terminal durations longer than the elapsed interval.
 
 The retained Retail plan passed a local replay of these checks. That replay does not establish live state or authorize deployment. Use a current reviewed plan for a release.
+
+Before live readback, verify the bundle summary assigns each protected identity to exactly its expected key. The read-only Jobs authentication probe rejects oversized job IDs, conflicting error responses and malformed pagination evidence. Local checks use synthetic transport fixtures and a retained plan. Live authentication and deployment remain separate stages.

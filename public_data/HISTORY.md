@@ -31,3 +31,5 @@ The history publisher accepts only a managed Delta observations table. It valida
 ### Fetch and publication integrity
 
 Each successful GitHub Actions fetch step records the SHA-256 of the exact bytes it staged in its own step output. Publication requires the matching snapshot or history digest before parsing that receipt. The history manifest also pins the Parquet digest. Replacing a staged file together with its local checksum cannot certify the replacement. A missing or wrong digest blocks that input while the other validated input can proceed. This protects the handoff within a trusted runner and assumes trustworthy fetch code. For local staging, supply a separate `GITHUB_OUTPUT` file per fetch. Ordinary unstaged snapshot previews do not need it.
+
+History upload reads a private temporary copy made while verifying the Parquet digest. Changing the runner file after verification cannot change the bytes sent. Allow up to 200 MiB of additional temporary disk space for that copy. The fetch step also rejects existing scratch links, including dangling links.

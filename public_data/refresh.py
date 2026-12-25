@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -50,6 +51,21 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def open_staged(path):
+    """Only consume ordinary runner files. Avoid following links or waiting on pipes."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular public staging file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    handle = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise ValueError("Expected a regular public staging file")
+        return os.fdopen(handle, "rb")
+    except BaseException:
+        os.close(handle)
+        raise
+
+
 def decode_json(data, *, parse_float=float):
     def unique_object(items):
         result = {}
@@ -73,11 +89,19 @@ def decode_json(data, *, parse_float=float):
                       parse_constant=reject_constant)
 
 
+def response_body(response, limit):
+    data = response.read(limit + 1)
+    lengths = response.headers.get_all("Content-Length", [])
+    if (response.status != 200 or len(data) > limit
+            or lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])
+                            or int(lengths[0]) != len(data))):
+        raise ValueError("Unexpected response status or size")
+    return data
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-        data = response.read(limit + 1)
-        if response.status != 200 or len(data) > limit:
-            raise ValueError("Unexpected response status or size")
+        data = response_body(response, limit)
         return decode_json(data, parse_float=parse_float)
 
 
@@ -134,6 +158,10 @@ def statement(sql, params=None):
                 raise RuntimeError("Warehouse polling returned a different statement identity")
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+        if terminal and time.monotonic() >= deadline:
+            raise RuntimeError("Warehouse statement returned after the polling deadline.")
+        if state == "SUCCEEDED" and result["status"].get("error") is not None:
+            raise RuntimeError("Warehouse statement returned contradictory terminal evidence.")
         if not terminal:
             raise RuntimeError(
                 f"Warehouse statement {sid} did not finish. Verify its final state before retrying."
@@ -327,7 +355,8 @@ def publish(rows, observed, revision):
         raise ValueError("Current snapshot readback has an invalid observation timestamp")
     # An unchanged replay can reuse the earlier receipt. A newer matching
     # payload belongs to another run, and an equal timestamp must identify us.
-    if committed_at > instant or (committed_at == instant and receipt[0][2] != revision):
+    if (committed_at > instant or (committed_at == instant and receipt[0][2] != revision)
+            or any(row.get("observation_date", "") > committed_at.date().isoformat() for row in rows)):
         raise ValueError("Current snapshot readback did not match the originating window")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
@@ -363,7 +392,7 @@ def main(command):
             stage_receipt(path, data.encode("utf-8"))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        with path.open("rb") as staged:
+        with open_staged(path) as staged:
             receipt = staged.read(MAX_SIZE + 513)
         if len(receipt) > MAX_SIZE + 512:
             raise ValueError("Staged observation window exceeds its reviewed size bound")

@@ -11,9 +11,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 if __package__:
-    from .refresh import decode_json
+    from .refresh import decode_json, response_body
 else:
-    from refresh import decode_json
+    from refresh import decode_json, response_body
 
 
 HOST = "huggingface.co"
@@ -60,9 +60,7 @@ def _open(url, allowed_hosts, accept):
 
 def _metadata(url):
     with _open(url, {HOST}, "application/json") as response:
-        body = response.read(_MAX_METADATA_BYTES + 1)
-    if len(body) > _MAX_METADATA_BYTES:
-        raise ValueError("Open Prices dataset metadata exceeded the size limit")
+        body = response_body(response, _MAX_METADATA_BYTES)
     return decode_json(body)
 
 

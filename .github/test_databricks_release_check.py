@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 
 from databricks_release_check import (
     PROTECTED_RESOURCES,
+    smoke_check,
     NoRedirect,
     check_authentication,
     check_compatibility,
@@ -43,6 +44,16 @@ class DeploymentPlanTests(unittest.TestCase):
             },
         }
         self.protected = next(iter(self.plan["plan"]))
+
+    @patch("databricks_release_check.databricks_get")
+    def test_summary_binding_alias_rejected_before_live_checks(self, read):
+        for resource, (_, identity) in PROTECTED_RESOURCES.items():
+            kind, key = resource.split(".", 1)
+            resources = {kind: {key: {"id": identity}, "alias": {"id": identity}}}
+            with patch.dict(PROTECTED_RESOURCES, {resource: PROTECTED_RESOURCES[resource]}, clear=True):
+                with self.subTest(resource=resource), self.assertRaisesRegex(SystemExit, "binding"):
+                    smoke_check({"resources": resources}, {})
+        read.assert_not_called()
 
     def test_another_resource_cannot_claim_an_adopted_binding(self):
         for resource, (field, identity) in PROTECTED_RESOURCES.items():
@@ -372,6 +383,10 @@ class AuthenticationTests(unittest.TestCase):
         for payload in (
             b'{"error_code":"UNAUTHENTICATED"}',
             b'{"jobs":null}',
+            b'{"jobs":[{"job_id":9223372036854775808}]}',
+            b'{"jobs":[],"has_more":true}',
+            b'{"jobs":[],"error":{"message":"denied"}}',
+            b'{"jobs":[],"next_page_token":true}',
             b'{"jobs":[{"job_id":true}]}',
             b'{"jobs":[{"job_id":1},{"job_id":2}]}',
             b'{"jobs":[],"has_more":"false"}',

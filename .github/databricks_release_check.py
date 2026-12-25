@@ -45,9 +45,11 @@ def check_authentication():
             jobs = evidence.get("jobs")
             if (not isinstance(jobs, list) or len(jobs) > 1
                     or any(not isinstance(job, dict) or type(job.get("job_id")) is not int
-                           or job["job_id"] <= 0 for job in jobs)
+                           or not 0 < job["job_id"] < 2**63 for job in jobs)
                     or ("has_more" in evidence and type(evidence["has_more"]) is not bool)
-                    or "error_code" in evidence):
+                    or not jobs and evidence.get("has_more")
+                    or not isinstance(evidence.get("next_page_token", ""), str)
+                    or "error_code" in evidence or evidence.get("error") is not None):
                 sys.exit("Databricks Jobs API returned an unexpected authentication response.")
     except HTTPError as error:
         sys.exit(f"Databricks Jobs API authentication probe failed with HTTP {error.code}.")
@@ -515,11 +517,18 @@ def check_saved_job_entrypoints(plan, config):
 
 
 def smoke_check(summary, config):
-    resources = summary["resources"]
+    resources = summary.get("resources")
+    if not isinstance(resources, dict):
+        sys.exit("Missing post-deployment resource bindings")
     for resource, (_, identity) in PROTECTED_RESOURCES.items():
         kind, key = resource.split(".", 1)
-        if str(resources.get(kind, {}).get(key, {}).get("id")) != identity:
-            sys.exit(f"Post-deployment bundle binding changed: {resource}")
+        entries = resources.get(kind)
+        if (not isinstance(entries, dict)
+                or any(not isinstance(item, dict) for item in entries.values())
+                or [name for name, item in entries.items() if str(item.get("id")) == identity] != [key]):
+            sys.exit(f"Missing or ambiguous post-deployment binding: {resource}")
+    for resource, (_, identity) in PROTECTED_RESOURCES.items():
+        kind, key = resource.split(".", 1)
         if kind == "jobs":
             live = databricks_get(kind, identity)
             check_single_writer(live["settings"], resource)

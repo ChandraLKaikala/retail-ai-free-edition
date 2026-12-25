@@ -57,6 +57,8 @@ def _item(record, item_type):
 def feed(fetch, today):
     """Read one page and project only the fields suitable for price comparisons."""
     page = fetch(FEED_URL)
+    if isinstance(page, dict) and page.get("error") is not None:
+        raise ValueError("Open Prices returned an error with the observation page")
     items = page.get("items") if isinstance(page, dict) else None
     if not isinstance(items, list) or not 1 <= len(items) <= PAGE_SIZE:
         raise ValueError("Open Prices returned an invalid observation page")
