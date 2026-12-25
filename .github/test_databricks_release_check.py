@@ -675,5 +675,52 @@ class ProviderDefaultTests(unittest.TestCase):
             check_job_timeouts(live, expected, "jobs.demo")
 
 
+class EffectiveServerlessPolicyTests(unittest.TestCase):
+    def test_malformed_queue_fails_closed_with_policy_message(self):
+        settings = {"timeout_seconds": 60, "queue": {"enabled": True}, "tasks": [
+            {"task_key": "example", "timeout_seconds": 30},
+        ]}
+        for value in (None, [], "true"):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "queue"):
+                check_job_timeouts(dict(settings, queue=value), settings, "jobs.example")
+
+    def test_boolean_parallelism_is_not_one_concurrent_run(self):
+        settings = {"timeout_seconds": 60, "max_concurrent_runs": 1, "tasks": [
+            {"task_key": "example", "timeout_seconds": 30},
+        ]}
+        with self.assertRaisesRegex(SystemExit, "concurrency"):
+            check_job_timeouts(dict(settings, max_concurrent_runs=True), settings, "jobs.example")
+
+    def test_bundle_rejects_nested_classic_compute_before_deployment(self):
+        payload = {"new_cluster": {"spark_version": "fixture"}}
+        for _ in range(2):
+            payload = {"task_key": "outer", "for_each_task": {"task": payload}}
+        config = {"resources": {"jobs": {"example": {"tasks": [payload]}}}}
+        with self.assertRaisesRegex(SystemExit, "serverless compute"):
+            check_compatibility(config)
+
+    def test_live_job_cannot_override_notebook_source_or_environment(self):
+        job = {"tasks": [{"task_key": "step", "notebook_task": {"notebook_path": "reviewed"}}]}
+        for target, addition in (
+            ("job", {"git_source": {"git_url": "https://example.invalid/other"}}),
+            ("job", {"parameters": [{"name": "catalog", "default": "different"}]}),
+            ("job", {"job_clusters": [{"job_cluster_key": "unexpected"}]}),
+            ("task", {"existing_cluster_id": "different"}),
+            ("task", {"libraries": [{"pypi": {"package": "unreviewed"}}]}),
+        ):
+            observed = copy.deepcopy(job)
+            (observed if target == "job" else observed["tasks"][0]).update(addition)
+            with self.subTest(addition=addition), self.assertRaisesRegex(SystemExit, "entry point"):
+                check_job_entrypoints(observed, job, "jobs.example")
+
+    def test_lakeflow_task_never_silently_adopts_refresh_overrides(self):
+        job = {"tasks": [{"task_key": "step", "pipeline_task": {"pipeline_id": "reviewed"}}]}
+        for added in ({"refresh_selection": ["table"]}, {"full_refresh": "false"}, {"reset_checkpoint_selection": ["table"]}):
+            observed = copy.deepcopy(job)
+            observed["tasks"][0]["pipeline_task"].update(added)
+            with self.subTest(added=added), self.assertRaisesRegex(SystemExit, "entry point"):
+                check_job_entrypoints(observed, job, "jobs.example")
+
+
 if __name__ == "__main__":
     unittest.main()

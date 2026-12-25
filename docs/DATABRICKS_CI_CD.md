@@ -308,3 +308,5 @@ The credential check validates one bounded Jobs API response. Error-shaped paylo
 The Retail demand baseline checks exact membership against the pinned product list, the selected publication and input versions, forecast date bounds, and finite backtest and holdout evidence before replacing the active output. The first-issue archive checks nonempty, one-origin, one-row-per-product evidence before inserting. A zero-unit holdout keeps WAPE unavailable. The quality gate compares exact ratios within the warehouse's signed BIGINT count limits and rounds percentages only for display.
 
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
+
+Saved plans and live readback also reject unexpected Git sources, job parameter overrides, classic compute and task libraries. Lakeflow task options must match the reviewed bundle including full-refresh behavior. Invalid queue and concurrency evidence fails with a specific diagnostic; one-level foreach cannot hide unsupported nested tasks.

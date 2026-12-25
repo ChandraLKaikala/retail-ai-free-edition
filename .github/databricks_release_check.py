@@ -16,6 +16,7 @@ PROTECTED_RESOURCES = {
     "jobs.retail_ai_e2e_job": ("job_id", "811838708955398"),
     "pipelines.retail_ai_realtime_pipeline": ("pipeline_id", "1db25312-b953-48a5-8a4f-93911b371c9d"),
 }
+CLASSIC_COMPUTE_KEYS = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -78,17 +79,28 @@ def check_compatibility(config):
     if resources.get("clusters"):
         sys.exit("This Free Edition bundle cannot provision classic clusters.")
 
-    compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
         if f"jobs.{key}" in PROTECTED_RESOURCES:
             check_single_writer(job, f"jobs.{key}")
             check_job_timeouts(job, job, f"jobs.{key}")
-        tasks = job["tasks"]
-        loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
-        if job.get("job_clusters") or any(
-            compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
-        ):
+        tasks = job.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            sys.exit(f"Missing Free Edition task declarations: {key}")
+        if job.get("job_clusters") or CLASSIC_COMPUTE_KEYS.intersection(job):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
+        all_tasks = []
+        for task in tasks:
+            if not isinstance(task, dict):
+                sys.exit(f"Invalid Free Edition task declaration: {key}")
+            all_tasks.append(task)
+            if "for_each_task" in task:
+                loop = task["for_each_task"]
+                inner = loop.get("task") if isinstance(loop, dict) else None
+                if not isinstance(inner, dict) or "for_each_task" in inner:
+                    sys.exit(f"Unsupported foreach task nesting for Free Edition serverless compute: {key}")
+                all_tasks.append(inner)
+        if any(CLASSIC_COMPUTE_KEYS.intersection(task) or task.get("libraries") for task in all_tasks):
+            sys.exit(f"Free Edition job must use serverless compute and pinned environments: {key}")
         environments = {}
         for item in job.get("environments", []):
             environment = item.get("environment_key")
@@ -96,7 +108,7 @@ def check_compatibility(config):
                     or environment in environments or not isinstance(item.get("spec"), dict)):
                 sys.exit(f"Invalid or duplicate serverless environment declaration: {key}")
             environments[environment] = item["spec"]
-        for task in (*tasks, *loop_tasks):
+        for task in all_tasks:
             if task.get("environment_key") and task["environment_key"] not in environments:
                 sys.exit(f"Undefined serverless task environment: {key}")
         for environment, spec in environments.items():
@@ -236,9 +248,16 @@ def check_job_timeouts(live, expected, resource):
     if (not positive_timeout(live) or not positive_timeout(expected)
             or live["timeout_seconds"] != expected["timeout_seconds"]):
         sys.exit(f"Live job timeout differs from the deployment target: {resource}")
-    if "max_concurrent_runs" in expected and live.get("max_concurrent_runs") != expected["max_concurrent_runs"]:
-        sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
-    if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
+    if "max_concurrent_runs" in expected:
+        target_concurrency = expected["max_concurrent_runs"]
+        actual_concurrency = live.get("max_concurrent_runs")
+        if type(target_concurrency) is not int or type(actual_concurrency) is not int or actual_concurrency != target_concurrency:
+            sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
+    for settings in (expected, live):
+        if "queue" in settings and (not isinstance(settings["queue"], dict)
+                                    or type(settings["queue"].get("enabled")) is not bool):
+            sys.exit(f"Invalid job queue evidence: {resource}")
+    if "queue" in expected and live.get("queue") != expected["queue"]:
         sys.exit(f"Live job queue differs from the deployment target: {resource}")
 
     def index_tasks(settings):
@@ -387,9 +406,16 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
     if target_tasks.keys() != actual_tasks.keys():
         mismatch()
+    for job in (observed, expected):
+        if job.get("job_clusters") or job.get("git_source") or CLASSIC_COMPUTE_KEYS.intersection(job):
+            mismatch()
+    if observed.get("parameters", []) != expected.get("parameters", []):
+        mismatch()
     check_job_environments(observed, expected, resource, saved_plan=saved_plan)
     for key, target in target_tasks.items():
         actual = actual_tasks[key]
+        if any(CLASSIC_COMPUTE_KEYS.intersection(task) or task.get("libraries") for task in (actual, target)):
+            mismatch(key)
         kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
         actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
         if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
@@ -412,7 +438,12 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             actual_id = actual_entry.get("pipeline_id")
             if saved_plan:
                 actual_id = resolve_pipeline(actual_id, key)
-            if actual_id != target_id or actual_entry.get("full_refresh", False) is not target_entry.get("full_refresh", False):
+            actual_options = {"full_refresh": False, **actual_entry}
+            target_options = {"full_refresh": False, **target_entry}
+            actual_options["pipeline_id"] = actual_id
+            target_options["pipeline_id"] = target_id
+            if (type(actual_options["full_refresh"]) is not bool or type(target_options["full_refresh"]) is not bool
+                    or actual_options != target_options):
                 mismatch(key)
         else:
             mismatch(key)
