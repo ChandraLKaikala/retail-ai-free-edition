@@ -65,7 +65,7 @@ def test_rejection_scope_is_week_policy_catalog_and_incumbent_specific():
         scope[name] = original
 
 
-@pytest.mark.parametrize("fault",["duplicate","foreign","future","old","incomplete","reason","accepted","overlap"])
+@pytest.mark.parametrize("fault",["duplicate","foreign","future","old","incomplete","reason","accepted","overlap","release_key","release_metadata"])
 def test_bad_rejection_inventory_fails_closed(fault):
     scope, previous = fixture()
     row = rejection(scope, previous)
@@ -84,6 +84,8 @@ def test_bad_rejection_inventory_fails_closed(fault):
         row.data.tags["rejection_code"] = "service_error"
     elif fault == "accepted":
         row.data.tags["promotion_gate"] = "passed"
+    elif fault in ("release_key","release_metadata"):
+        row.data.tags[fault] = "conflict"
     elif fault == "overlap":
         scope["finished_training_candidate"] = lambda _: "approved"
     scope["registry"].search_runs = lambda *a,**kw: rows

@@ -109,6 +109,8 @@ jobs:
           done
       - name: Publish validated data to Databricks
         env:
+          FETCH_SNAPSHOT_SHA256: ${{ steps.fetch_snapshot.outputs.receipt_sha256 }}
+          FETCH_HISTORY_SHA256: ${{ steps.fetch_history.outputs.receipt_sha256 }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         shell: bash

@@ -2,7 +2,9 @@
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
 # MAGIC The task rechecks the staging and active Delta identities and versions before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
-# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation and test cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
+# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation, gate and final cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
+
+# MAGIC Validation prefers models that detect both classes above chance before comparing F1. Promotion still requires the separate untouched gate. Class probability columns must correspond to labels 0 and 1 in order.
 
 # COMMAND ----------
 
@@ -63,7 +65,7 @@ sample_limit = 4000
 TRAIN_CONFIG = {"seed":42,"forest_trees":75,"forest_depth":7,"sample_limit":sample_limit,
                 "cutoffs_days":[120,90,60,30],"feature_version":"order-activity-tenure-v2",
                 "transformation_version":"curated-coverage-v2","features":CHURN_FEAT,"split":"signed-hash-cohorts-v1",
-                "gate_version":"prevalence-incumbent-v2","frequency_groups":3,
+                "selection":"two-class-then-f1-v1","gate_version":"prevalence-incumbent-v2","frequency_groups":3,
                 "anomaly_contamination":.05}
 
 
@@ -120,8 +122,26 @@ def sample(cutoff, split):
     return (features(cutoff, labelled=True).where(include).orderBy(F.xxhash64("customer_id"), "customer_id")
             .limit(sample_limit).toPandas())
 
+def checked_probabilities(model, probabilities, rows):
+    """Require aligned binary columns before using column one as churn risk."""
+    if (list(getattr(model, "classes_", ())) != [0, 1]
+            or getattr(probabilities, "shape", None) != (rows, 2) or rows <= 0
+            or probabilities.dtype.kind != "f"
+            or any(not (0 <= negative <= 1 and 0 <= positive <= 1
+                        and math.isclose(float(negative) + float(positive), 1, abs_tol=1e-6))
+                   for negative, positive in probabilities)):
+        raise ValueError("Invalid registered class probabilities")
+    return probabilities[:, 1]
+
+
+def validation_rank(metrics):
+    # F1 alone can select an always-inactive fit when churn is common.
+    both = metrics["tn"] > 0 and metrics["tp"] > 0 and metrics["balanced_accuracy"] > .5
+    return both, metrics["f1"]
+
+
 def churn_metrics(model, frame):
-    probs = model.predict_proba(frame[list(model.feature_names_in_)])[:, 1]
+    probs = checked_probabilities(model, model.predict_proba(frame[list(model.feature_names_in_)]), len(frame))
     predicted = probs >= .5
     tn,fp,fn,tp = confusion_matrix(frame.churn_label,predicted,labels=[0,1]).ravel()
     return {"precision":float(precision_score(frame.churn_label,predicted,zero_division=0)),
@@ -288,10 +308,7 @@ def verified_version(name, uri, example):
     if checksum != artifact_digest(uri):
         raise ValueError("Registered files differ from the original training artifacts")
     if name=="churn_model":
-        probabilities = model.predict_proba(example)
-        if (not np.isfinite(probabilities).all() or np.any((probabilities<0)|(probabilities>1))
-                or not np.allclose(probabilities.sum(axis=1),1)):
-            raise ValueError("Invalid registered class probabilities")
+        checked_probabilities(model, model.predict_proba(example), len(example))
     return {"uri":model_uri,"version":str(version.version),"run_id":version.run_id,"sha256":checksum}
 
 def rejection_scope(previous):
@@ -321,8 +338,8 @@ def train_release(as_of, previous, report_only=False):
     candidates = []
     for model in models_to_compare:
         model.fit(train[CHURN_FEAT], train.churn_label)
-        candidates.append((churn_metrics(model, validation)["f1"], model))
-    churn = max(candidates, key=lambda result: result[0])[1]
+        candidates.append((churn_metrics(model, validation), model))
+    validation_metrics, churn = max(candidates, key=lambda result: validation_rank(result[0]))
     # Track winning algorithm name for downstream consumers (R07)
     churn_algorithm_name = type(churn).__name__
     if hasattr(churn, "named_steps") and "standardscaler" in churn.named_steps:
@@ -347,6 +364,7 @@ def train_release(as_of, previous, report_only=False):
             with mlflow.start_run(run_name="retail_rejected_training_candidate") as rejected:
                 mlflow.log_dict({
                     "mlflow_run_id":rejected.info.run_id, "mode":"release",
+                    "churn_algorithm_name":churn_algorithm_name, "validation_metrics":validation_metrics,
                     "gate_passed":False, "gate_reason":gate_reason,
                     "gate_cutoff":str(as_of-timedelta(days=splits["gate"])),
                     "gate_sample_size":len(gate), "gate_prevalence":prevalence,
@@ -379,6 +397,7 @@ def train_release(as_of, previous, report_only=False):
                   "curation_version":curation_version,"publication_id":publication_id,
                   "feature_delta_versions":source_versions,"cutoffs":cutoffs,
                   "sample_sizes":{"train":len(train),"validation":len(validation),"gate":len(gate),"final":len(test)},
+                  "validation_metrics":validation_metrics,
                   "gate_passed":gate_reason is None,"gate_reason":gate_reason,"gate_prevalence":prevalence,
                   "gate_metrics":gate_metrics,"incumbent_gate_metrics":incumbent_scores,
                   "incumbent_version":previous["churn_model"]["version"] if previous else None,
@@ -429,6 +448,7 @@ def publish_release(run_id):
     tags = getattr(getattr(training, "data", None), "tags", None)
     if (getattr(info, "run_id", None) != run_id or getattr(info, "status", None) != "FINISHED"
             or not isinstance(tags, dict) or tags.get("release_key") != release_key
+            or "weekly_rejection" in tags or "rejection_code" in tags
             or tags.get("promotion_gate") != "passed"):
         raise ValueError("Training run is not an approved source for this weekly release")
     metadata = decode_model_release(tags.get("release_metadata"))
@@ -535,6 +555,7 @@ def weekly_rejection(experiment_id, previous):
     if (info.status != "FINISHED" or not isinstance(info.run_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", info.run_id)
             or type(info.start_time) is not int or type(info.end_time) is not int
             or not int(monday.timestamp()*1000) <= info.start_time <= info.end_time <= int(started.timestamp()*1000)
+            or "release_key" in tags or "release_metadata" in tags
             or tags.get("weekly_rejection") != key or tags.get("promotion_gate") != "rejected"
             or code not in ("prevalence", "two_class", "regression")):
         raise AmbiguousTrainingCandidate("Invalid weekly quality decision")
@@ -636,7 +657,7 @@ def score_batches(frames):
         for start in range(0, len(frame), 512):
             part = frame.iloc[start:start+512]
             values = part[FEAT]
-            probs = churn.predict_proba(part[list(churn.feature_names_in_)])[:,1]
+            probs = checked_probabilities(churn, churn.predict_proba(part[list(churn.feature_names_in_)]), len(part))
             clusters = segment.predict(values)
             yield pd.DataFrame({"customer_id":part.customer_id.to_numpy(), "churn_probability":probs,
                                 "churn_predicted":(probs>=.5).astype(int), "cluster":clusters,

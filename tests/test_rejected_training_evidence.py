@@ -28,7 +28,7 @@ def test_production_rejection_preserves_evidence_before_opening_final_or_logging
         yield SimpleNamespace(info=SimpleNamespace(run_id="candidate"))
     def fail(*args):
         raise ValueError(reason)
-    scope = dict(validate_candidate=fail,gate_metrics={"f1":.5},incumbent_scores={"f1":.8},
+    scope = dict(churn_algorithm_name="LogisticRegression",validation_metrics={"f1":.93},validate_candidate=fail,gate_metrics={"f1":.5},incumbent_scores={"f1":.8},
                  gate=[0,1], prevalence=.5,report_only=False,as_of=date(2026,12,10),splits={"gate":60},
                  timedelta=timedelta,previous={"churn_model":{"version":"15"}},CONFIG_DIGEST="digest",
                  source_versions={"fact_orders":2},curation_version="v2",publication_id="pub",
@@ -40,6 +40,8 @@ def test_production_rejection_preserves_evidence_before_opening_final_or_logging
     scope["rejection_scope"] = lambda previous: "week-scope"
     with pytest.raises(ValueError, match=reason):
         exec(compile(ast.Module([gate],type_ignores=[]),"<production gate>","exec"),scope)
+    assert recorded["report"]["churn_algorithm_name"] == "LogisticRegression"
+    assert recorded["report"]["validation_metrics"] == {"f1":.93}
     assert recorded["promotion_gate"]=="rejected"
     assert recorded.get("rejection_code")==code
     assert recorded.get("weekly_rejection")==("week-scope" if code else None)

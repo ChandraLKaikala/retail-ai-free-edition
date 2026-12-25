@@ -331,6 +331,19 @@ def publish(rows, observed, revision):
           "Bronze / Silver / Gold", *after[0][:3])
 
 
+def stage_receipt(path, data):
+    """Bind the exact in-memory bytes to the protected fetch step."""
+    with path.open("xb") as stream:
+        stream.write(data)
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+        outputs.write(f"receipt_sha256={hashlib.sha256(data).hexdigest()}\n")
+
+
+def verify_fetch_digest(data, name):
+    if hashlib.sha256(data).hexdigest() != os.environ.get(name):
+        raise ValueError("Staged receipt does not match its independent fetch digest")
+
+
 def main(command):
     if command == "fetch":
         staged = os.getenv("RUNNER_TEMP")
@@ -343,15 +356,16 @@ def main(command):
         print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
         if staged:
             path = Path(staged) / "public-window.json"
-            with path.open("x", encoding="utf-8") as output:
-                observed = now.isoformat()
-                output.write(encode([observed, rows, revision, staged_window_digest(rows, observed, revision)]))
+            observed = now.isoformat()
+            data = encode([observed, rows, revision, staged_window_digest(rows, observed, revision)])
+            stage_receipt(path, data.encode("utf-8"))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as staged:
             receipt = staged.read(MAX_SIZE + 513)
         if len(receipt) > MAX_SIZE + 512:
             raise ValueError("Staged observation window exceeds its reviewed size bound")
+        verify_fetch_digest(receipt, "FETCH_SNAPSHOT_SHA256")
         observed, rows, revision, expected_digest = decode_json(receipt)
         if expected_digest != staged_window_digest(rows, observed, revision):
             raise ValueError("Staged observation window does not match its receipt digest")

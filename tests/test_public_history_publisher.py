@@ -127,10 +127,12 @@ class HistoryPublicationTest(unittest.TestCase):
             receipt = Path(directory) / "public-history.json"
             for contents in invalid:
                 receipt.write_text(contents)
+                os.environ["FETCH_HISTORY_SHA256"] = publisher.refresh.digest(contents)
                 with self.assertRaises(ValueError):
                     publisher.main("publish")
             publish.assert_not_called()
             receipt.write_text(valid)
+            os.environ["FETCH_HISTORY_SHA256"] = publisher.refresh.digest(valid)
             publisher.main("publish")
             publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest, 3)
 
