@@ -107,10 +107,14 @@ def _execute_sql(sql):
             app.logger.warning("Retail SQL ended in state %s", safe_state)
             return [{"error": "The Retail data query did not complete."}]
         manifest, result = response.manifest, response.result
+        # The Databricks SDK materializes absent repeated fields as [].
+        links = getattr(result, "external_links", None)
+        if links is not None and (not isinstance(links, list) or links):
+            return [{"error": "Retail query result is incomplete."}]
         truncated = getattr(manifest, "truncated", None)
         if (manifest is None or result is None or (truncated is not None and truncated is not False)
                 or any(getattr(result, key, None) is not None
-                       for key in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+                       for key in ("next_chunk_index", "next_chunk_internal_link"))):
             return [{"error": "Retail query result is incomplete."}]
         rows = getattr(result, "data_array", None)
         if rows is None:

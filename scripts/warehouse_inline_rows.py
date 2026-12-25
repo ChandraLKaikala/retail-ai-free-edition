@@ -4,11 +4,15 @@
 def checked_inline_rows(response, error, *, require_manifest=False, row_limit=None):
     manifest = getattr(response, "manifest", None)
     result = getattr(response, "result", None)
+    # The Databricks SDK materializes absent repeated fields as [].
+    links = getattr(result, "external_links", None)
+    if links is not None and (not isinstance(links, list) or links):
+        raise RuntimeError(error)
     truncated = getattr(manifest, "truncated", None)
     if (require_manifest and (manifest is None or result is None or truncated is not False)
             or (truncated is not None and truncated is not False)
             or any(getattr(result, name, None) is not None
-                   for name in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+                   for name in ("next_chunk_index", "next_chunk_internal_link"))):
         raise RuntimeError(error)
 
     rows = getattr(result, "data_array", None)

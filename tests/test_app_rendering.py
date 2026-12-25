@@ -60,7 +60,7 @@ def test_app_rejects_noninteger_or_malformed_inline_evidence(monkeypatch):
     for group, name, invalid in (
         ("manifest", "truncated", 0), ("manifest", "total_chunk_count", True),
         ("manifest", "total_row_count", 1.0), ("result", "row_count", True),
-        ("result", "row_offset", False), ("result", "external_links", []),
+        ("result", "row_offset", False), ("result", "external_links", {}),
         ("result", "data_array", {}), ("result", "data_array", [[{}]]),
     ):
         response = SimpleNamespace(
@@ -921,3 +921,26 @@ def test_score_metrics_require_one_generation_and_reconciled_segments(monkeypatc
             assert "scoring_run_id" not in result
             assert {"churn", "segments", "anomaly"} <= set(result["unavailable"])
         assert app.metrics_cache["value"] is None
+
+
+def test_sdk_default_empty_links_do_not_hide_complete_inline_rows(monkeypatch):
+    from types import SimpleNamespace as NS
+    from runpy import run_path
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
+    check = run_path(str(Path(__file__).resolve().parents[1] / "scripts/warehouse_inline_rows.py"))["checked_inline_rows"]
+    reply = NS(status=NS(state="SUCCEEDED"),
+               manifest=NS(truncated=False, total_row_count=1, total_chunk_count=1,
+                           schema=NS(column_count=1, columns=[NS(name="n", position=0)]),
+                           chunks=[NS(chunk_index=0, row_count=1, row_offset=0)]),
+               result=NS(chunk_index=0, row_count=1, row_offset=0, data_array=[["1"]], external_links=[]))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kw: reply))
+    assert app.run_sql(app.QUERIES["quality"]) == [{"n":"1"}]
+    assert check(reply, "invalid", require_manifest=True) == [["1"]]
+    for invalid in ([object()], False, {}, "", ()):
+        reply.result.external_links = invalid
+        assert "error" in app.run_sql(app.QUERIES["quality"])[0]
+        import pytest
+        with pytest.raises(RuntimeError):
+            check(reply, "invalid", require_manifest=True)

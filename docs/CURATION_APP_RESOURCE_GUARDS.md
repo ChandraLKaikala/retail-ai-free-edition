@@ -11,3 +11,7 @@ The App now counts repeated field names and JSON escaping in the per-query 2 MB 
 The grant audit rejects an effective assignment identifying another principal. Score view preparation reads up to 20 pages per direct grant inventory and stops on incomplete pagination. It copies only missing SELECT grants, rechecks the source permissions and destination identity before granting, and verifies them after the update. SQL definitions must match after trimming outer whitespace because changing literal case can alter event IDs. Formatting differences may require manual review. These checks detect observed changes and do not make concurrent permission edits atomic.
 
 The offline candidate renderer rejects JSON numbers that overflow to infinity during parsing. The schedule report uses UTC elapsed time to cover history across clock changes and leaves ambiguous run evidence unresolved. Local verification uses synthetic SDK responses and schedule fixtures. Pull request validation, deployment and live serverless verification remain separate stages.
+
+### SDK inline results
+
+The Python SDK can decode absent external links as an empty list. The App and operator scripts accept that representation and null while rejecting nonempty links, malformed link fields, continuation metadata, truncation and contradictory counts. An empty links list alone does not certify a complete result.
