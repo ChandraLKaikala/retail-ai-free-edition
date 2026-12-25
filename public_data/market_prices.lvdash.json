@@ -108,43 +108,36 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "sample_observations",
-                    "displayName": "Observations",
-                    "type": "integer"
+                    "displayName": "Observations"
                   },
                   {
                     "fieldName": "countries_with_codes",
-                    "displayName": "Reported countries",
-                    "type": "integer"
+                    "displayName": "Reported countries"
                   },
                   {
                     "fieldName": "currencies",
-                    "displayName": "Currencies",
-                    "type": "integer"
+                    "displayName": "Currencies"
                   },
                   {
                     "fieldName": "earliest_price_date",
-                    "displayName": "Earliest price date",
-                    "type": "string"
+                    "displayName": "Earliest price date"
                   },
                   {
                     "fieldName": "latest_price_date",
-                    "displayName": "Latest price date",
-                    "type": "string"
+                    "displayName": "Latest price date"
                   },
                   {
                     "fieldName": "fetched_at",
-                    "displayName": "Fetched at",
-                    "type": "string"
+                    "displayName": "Fetched at"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Coverage of the current Open Prices sample"
@@ -313,53 +306,44 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "price_date",
-                    "displayName": "Price date",
-                    "type": "string"
+                    "displayName": "Price date"
                   },
                   {
                     "fieldName": "reported_country",
-                    "displayName": "Country code",
-                    "type": "string"
+                    "displayName": "Country code"
                   },
                   {
                     "fieldName": "item_type",
-                    "displayName": "Item type",
-                    "type": "string"
+                    "displayName": "Item type"
                   },
                   {
                     "fieldName": "item_label",
-                    "displayName": "Barcode or category tag",
-                    "type": "string"
+                    "displayName": "Barcode or category tag"
                   },
                   {
                     "fieldName": "currency",
-                    "displayName": "Currency",
-                    "type": "string"
+                    "displayName": "Currency"
                   },
                   {
                     "fieldName": "price_unit",
-                    "displayName": "Unit",
-                    "type": "string"
+                    "displayName": "Unit"
                   },
                   {
                     "fieldName": "price",
-                    "displayName": "Reported price",
-                    "type": "float"
+                    "displayName": "Reported price"
                   },
                   {
                     "fieldName": "discount_reported",
-                    "displayName": "Discount reported",
-                    "type": "string"
+                    "displayName": "Discount reported"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Reported prices with currency and unit"

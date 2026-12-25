@@ -41,3 +41,7 @@ Each successful GitHub Actions fetch step records the SHA-256 of the exact bytes
 The latest-window publisher checks its 30-minute fetch limit again immediately before submitting the insert. Bronze, Silver and Gold must each report the exact staged count even when the warehouse validation flag is true. These safeguards are tested with simulated responses and clocks.
 
 The refresh checks HTTP status and, when supplied, a single matching Content-Length on the public page, history metadata and warehouse JSON responses. A source error alongside items, a late warehouse result or a successful statement carrying an error cannot certify the refresh. An unchanged snapshot may reuse its earlier receipt only when that receipt covers the observation dates. Staged window and history inputs must be regular files, with symbolic links and pipes rejected before reading.
+
+### Table widget compatibility
+
+The dashboard files use the Databricks AI/BI version 2 table specification. Each column binds its query field and display label. Review the [Databricks Labs Lakeview model](https://github.com/databrickslabs/lsql/blob/main/src/databricks/labs/lsql/lakeview/model.py) before adding legacy rendering options. After sync, check table rendering separately from SQL results and published dashboard access.

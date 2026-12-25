@@ -1,0 +1,52 @@
+"""Check the TableV2Spec and RenderFieldEncoding contract used by AI/BI."""
+import json
+from pathlib import Path
+import unittest
+
+
+TABLES = {
+    "dashboards/retail_gold_explorer.lvdash.json": [
+        "current_score_metrics",
+        "forecast_accuracy_table",
+        "customer_cohort_outcomes_table"
+    ],
+    "public_data/market_prices.lvdash.json": [
+        "freshness",
+        "price_table"
+    ],
+    "public_data/price_history.lvdash.json": [
+        "coverage",
+        "price_detail"
+    ]
+}
+
+
+class RenderingTests(unittest.TestCase):
+    def test_all_tables_bind_the_requested_fields(self):
+        for filename, names in TABLES.items():
+            doc = json.loads((Path(__file__).resolve().parents[1] / filename).read_text())
+            datasets = {d["name"] for d in doc["datasets"]}
+            seen = []
+            for page in doc["pages"]:
+                for entry in page["layout"]:
+                    widget = entry["widget"]
+                    spec = widget.get("spec", {})
+                    if spec.get("widgetType") != "table":
+                        continue
+                    seen.append(widget["name"])
+                    with self.subTest(file=filename, widget=widget["name"]):
+                        self.assertEqual(spec["version"], 2)
+                        self.assertNotIn("invisibleColumns", spec)
+                        fields = []
+                        for ref in widget["queries"]:
+                            query = ref["query"]
+                            self.assertIn(query["datasetName"], datasets)
+                            fields.extend(field["name"] for field in query["fields"])
+                        columns = spec["encodings"]["columns"]
+                        self.assertTrue(columns)
+                        self.assertEqual(len(set(fields)), len(fields))
+                        self.assertCountEqual([c["fieldName"] for c in columns], fields)
+                        for column in columns:
+                            self.assertEqual(set(column), {"fieldName", "displayName"})
+                            self.assertTrue(column["displayName"].strip())
+            self.assertCountEqual(seen, names)
