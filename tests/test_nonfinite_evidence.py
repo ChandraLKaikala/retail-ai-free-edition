@@ -24,7 +24,7 @@ import retail_stream_policy as stream_policy
 import test_candidate_materialization as storage
 from test_weekly_selection_recovery import choose
 from test_loaded_model_identity import load_fixture
-from retail_score_contract import decode_model_release
+from retail_score_contract import decode_model_release, validate_scoring_metadata
 
 TOKENS = ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"]
 
@@ -139,6 +139,9 @@ def test_finite_weekly_evidence_and_checkpoint_metadata_remain_accepted():
     ("existing-run", "FINISHED", {}, '{"example":[{"order_count":1},{"order_count":2},{"order_count":3},{"order_count":4}]}', "examples"),
     ("existing-run", "FINISHED", {}, '{"example":[{"order_count":true}]}', "examples"),
     ("existing-run", "FINISHED", {}, '{"example":[{"unapproved_feature":2}]}', "examples"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"order_count":2}]}', "segment labels"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"order_count":2}],'
+     '"labels":{"0":"High frequency","1":"Medium frequency","2":"Low frequency"}}', "monitoring metrics"),
     ("existing-run", "FINISHED", {}, '{"examples":[]}', "examples"),
 ])
 def test_candidate_registration_uses_exact_training_run_and_bounded_examples(
@@ -154,6 +157,7 @@ def test_candidate_registration_uses_exact_training_run_and_bounded_examples(
     )
     publish = notebook_function(
         "publish_release", registry=registry, pd=pd, mlflow=mlflow, re=re,
+        validate_scoring_metadata=validate_scoring_metadata,
         decode_model_release=decode_model_release, release_key="week-1", CHURN_FEAT=["order_count"],
     )
     with pytest.raises(ValueError, match=message):
@@ -164,7 +168,9 @@ def test_candidate_registration_uses_exact_training_run_and_bounded_examples(
 
 def test_approved_finished_training_can_reach_artifact_smoke_check():
     registry, pd, mlflow = Mock(), Mock(), Mock()
-    payload = {"example": [{"order_count": 2}], "training_data_through": "2026-12-01"}
+    payload = {"example": [{"order_count": 2}], "training_data_through": "2026-12-01",
+               "pr_auc": 0.8, "f1": 0.5, "baseline_orders_90d": 3.0, "baseline_sd_orders_90d": 0,
+               "labels": {"0": "High frequency", "1": "Low frequency", "2": "Medium frequency"}}
     registry.get_run.return_value = SimpleNamespace(
         info=SimpleNamespace(run_id="existing-run", status="FINISHED"),
         data=SimpleNamespace(tags={
@@ -185,6 +191,7 @@ def test_approved_finished_training_can_reach_artifact_smoke_check():
     publish = notebook_function(
         "publish_release", registry=registry, pd=pd, mlflow=mlflow, re=re, np=numpy,
         decode_model_release=decode_model_release, verified_version=verified,
+        validate_scoring_metadata=validate_scoring_metadata,
         release_key="week-1", CHURN_FEAT=["order_count"], FEAT=["order_count"],
     )
     with pytest.raises(ValueError, match="Invalid approved training run identity"):
