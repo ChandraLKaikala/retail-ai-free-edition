@@ -33,3 +33,7 @@ An unchanged snapshot can reuse an earlier committed receipt for the same verifi
 ### SQL result integrity
 
 The refresh reads at most 20 inline JSON rows per verification query. It rejects inconsistent column positions, row widths and chunk metadata before using results as publication evidence. A successful empty query can return zero chunks.
+
+### Fetch and publication integrity
+
+Each successful GitHub Actions fetch step records the SHA-256 of the exact bytes it staged in its own step output. Publication requires the matching snapshot or history digest before parsing that receipt. The history manifest also pins the Parquet digest. Replacing a staged file together with its local checksum cannot certify the replacement. A missing or wrong digest blocks that input while the other validated input can proceed. This protects the handoff within a trusted runner and assumes trustworthy fetch code. For local staging, supply a separate `GITHUB_OUTPUT` file per fetch. Ordinary unstaged snapshot previews do not need it.

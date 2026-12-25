@@ -108,10 +108,12 @@ class PublicWindowTests(unittest.TestCase):
             for staged in ((at, [{"code": "changed"}], SHA), (other_instant, ROWS, SHA),
                            (at, ROWS, "e" * 40)):
                 path.write_text(runner.encode([*staged, valid_digest]), encoding="utf-8")
+                os.environ["FETCH_SNAPSHOT_SHA256"] = runner.digest(path.read_text())
                 with self.assertRaisesRegex(ValueError, "receipt digest"):
                     runner.main("publish")
             publish.assert_not_called()
             path.write_text(runner.encode([at, ROWS, SHA, valid_digest]), encoding="utf-8")
+            os.environ["FETCH_SNAPSHOT_SHA256"] = runner.digest(path.read_text())
             runner.main("publish")
             publish.assert_called_once_with(ROWS, at, SHA)
 

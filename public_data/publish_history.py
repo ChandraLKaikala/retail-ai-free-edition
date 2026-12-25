@@ -222,8 +222,7 @@ def main(command):
                 or not isinstance(upstream_revision, str) or not re.fullmatch(r"[0-9a-f]{40}", upstream_revision)):
             raise ValueError("Invalid public history diagnostics")
         manifest = {"revision": revision, "digest": file_digest(path), "upstream_revision": upstream_revision, "rows": rows}
-        with receipt.open("x", encoding="utf-8") as stream:
-            json.dump(manifest, stream)
+        refresh.stage_receipt(receipt, json.dumps(manifest).encode("utf-8"))
         print("Validated source batch rows", rows, flush=True)
         print("Upstream dataset revision", upstream_revision, flush=True)
     elif command == "publish":
@@ -231,6 +230,7 @@ def main(command):
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")
+        refresh.verify_fetch_digest(raw_manifest, "FETCH_HISTORY_SHA256")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
         if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "upstream_revision", "rows"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)

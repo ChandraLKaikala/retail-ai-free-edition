@@ -170,6 +170,8 @@ def check_public_source_workflow(workflow):
             'publish "${{ steps.fetch_snapshot.outcome }}" "${{ steps.fetch_history.outcome }}"\n'
         ),
         "env": {
+            "FETCH_SNAPSHOT_SHA256": "${{ steps.fetch_snapshot.outputs.receipt_sha256 }}",
+            "FETCH_HISTORY_SHA256": "${{ steps.fetch_history.outputs.receipt_sha256 }}",
             "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
             "DATABRICKS_TOKEN": "${{ secrets.DATABRICKS_TOKEN }}",
         },
@@ -209,6 +211,10 @@ class WorkflowAccessTests(unittest.TestCase):
              "without credentials"),
             (("jobs", "refresh", "steps", 4, "run"),
              'python3 -B public_data/run_refresh.py publish success success', "first-party publisher"),
+            (("jobs", "refresh", "steps", 4, "env", "FETCH_HISTORY_SHA256"),
+             "${{ steps.fetch_snapshot.outputs.receipt_sha256 }}", "first-party publisher"),
+            (("jobs", "refresh", "steps", 4, "env", "FETCH_SNAPSHOT_SHA256"),
+             "", "first-party publisher"),
             (("jobs", "refresh", "steps", 4, "if"), "always()", "first-party publisher"),
         ):
             with self.subTest(path=path):
