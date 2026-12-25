@@ -151,11 +151,28 @@ def _project(raw_path, output_path):
         "temp_directory": str(output_path.parent / "duckdb-tmp"),
     }
     with duckdb.connect(config=config) as connection:
-        connection.read_parquet(str(raw_path)).create_view("raw_prices")
+        raw = connection.read_parquet(str(raw_path))
+        # Inspect the physical fields before DuckDB can round identifiers, drop
+        # barcode zeros, truncate timestamps or coerce integers to booleans.
+        schema = dict(zip(raw.columns, map(str, raw.types)))
+        required = {
+            "id": "BIGINT", "duplicate_of": "BIGINT", "date": "DATE",
+            "price_is_discounted": "BOOLEAN", "product_code": "VARCHAR",
+            "category_tag": "VARCHAR", "type": "VARCHAR", "price_per": "VARCHAR",
+            "currency": "VARCHAR", "location_osm_address_country_code": "VARCHAR",
+        }
+        if any(schema.get(key) != kind for key, kind in required.items()) or any(
+            not schema.get(key, "").startswith("DECIMAL(")
+            for key in ("price", "price_without_discount")
+        ):
+            raise ValueError("Open Prices export has incompatible observation column types")
+        raw.create_view("raw_prices")
         connection.execute(f"CREATE TEMP TABLE observations AS {_PROJECT_SQL}")
-        source_rows, duplicate_rows, negative_amounts = connection.execute("""
+        source_rows, duplicate_rows, invalid_amounts = connection.execute("""
             SELECT count(*), count(duplicate_of), count(*) FILTER (
-                WHERE duplicate_of IS NULL AND (price < 0 OR price_without_discount < 0)
+                WHERE duplicate_of IS NULL AND (price < 0 OR price_without_discount < 0
+                    OR price <> CAST(price AS DECIMAL(18,8))
+                    OR price_without_discount <> CAST(price_without_discount AS DECIMAL(18,8)))
             ) FROM raw_prices
         """).fetchall()[0]
         metrics = connection.execute("""
@@ -169,7 +186,7 @@ def _project(raw_path, output_path):
         """).fetchall()[0]
         (rows, distinct_ids, invalid_rows, first, last, currencies, countries, missing_dates,
          missing_currencies, missing_items, missing_countries) = metrics
-        if not rows or rows != source_rows - duplicate_rows or distinct_ids != rows or invalid_rows or negative_amounts:
+        if not rows or rows != source_rows - duplicate_rows or distinct_ids != rows or invalid_rows or invalid_amounts:
             raise ValueError("Open Prices export has invalid observation identifiers, counts, or amounts")
         connection.sql("SELECT * FROM observations ORDER BY observation_id").write_parquet(
             str(output_path), compression="zstd",
