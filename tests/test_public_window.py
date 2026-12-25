@@ -184,3 +184,40 @@ class PublicWindowTests(unittest.TestCase):
         with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], existing, expected]) as sql:
             runner.install()
             self.assertEqual(sql.call_count, 4)
+
+    def test_only_reviewed_feed_path_and_query_can_be_requested(self):
+        with patch.object(runner, "request_json") as request:
+            for path in ("/api/v1/locations", "/api/v1/prices?size=10000", "//api/v1/prices"):
+                with self.assertRaisesRegex(ValueError, "Unexpected public endpoint"):
+                    runner.fetch("https://" + runner.source.HOST + path)
+            request.assert_not_called()
+
+    def test_sql_decoder_rejects_finite_looking_number_that_overflows(self):
+        with self.assertRaisesRegex(ValueError, "Nonfinite"):
+            runner.decode_json(b'{"nested":[1e999]}')
+
+    def test_rows_cannot_certify_inconsistent_sql_schema(self):
+        doc = {"manifest": {"format": "JSON_ARRAY", "schema": {"column_count": 2}},
+               "result": {"data_array": [["one"]]}}
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            runner.complete_rows(doc)
+        doc["manifest"]["schema"]["column_count"] = 1
+        self.assertEqual(runner.complete_rows(doc), [["one"]])
+        doc["manifest"]["format"] = "ARROW_STREAM"
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            runner.complete_rows(doc)
+
+    def test_fetch_requires_the_protected_revision_before_contacting_upstream(self):
+        from tempfile import TemporaryDirectory
+
+        for staged in ({"GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "bad"},
+                       {"GITHUB_REF": "refs/heads/experimental", "GITHUB_SHA": SHA}):
+            with (
+                self.subTest(staged=staged),
+                TemporaryDirectory() as directory,
+                patch.dict(os.environ, {"RUNNER_TEMP": directory, **staged}),
+                patch.object(runner.source, "feed", return_value=ROWS) as feed,
+            ):
+                with self.assertRaisesRegex(ValueError, "Unexpected source revision"):
+                    runner.main("fetch")
+                feed.assert_not_called()

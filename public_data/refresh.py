@@ -1,6 +1,7 @@
 """Stage one public observation window, then publish via the existing SQL warehouse."""
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -9,7 +10,6 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__:
@@ -62,7 +62,14 @@ def decode_json(data, *, parse_float=float):
     def reject_constant(_value):
         raise ValueError("Nonfinite public JSON number")
 
-    return json.loads(data, parse_float=parse_float, object_pairs_hook=unique_object,
+    def finite_float(raw):
+        value = parse_float(raw)
+        if ((isinstance(value, float) and not math.isfinite(value))
+                or (isinstance(value, Decimal) and not value.is_finite())):
+            reject_constant(raw)
+        return value
+
+    return json.loads(data, parse_float=finite_float, object_pairs_hook=unique_object,
                       parse_constant=reject_constant)
 
 
@@ -75,8 +82,7 @@ def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_f
 
 
 def fetch(url):
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment:
+    if url != source.FEED_URL:
         raise ValueError("Unexpected public endpoint")
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/retail-ai-free-edition)",
@@ -169,6 +175,14 @@ def complete_rows(response):
     if any(len(row) != column_count or any(cell is not None and not isinstance(cell, str) for cell in row)
            for row in rows):
         raise RuntimeError(error)
+    result_format = manifest.get("format")
+    schema = manifest.get("schema")
+    if result_format is not None and result_format != "JSON_ARRAY":
+        raise RuntimeError(error)
+    if schema is not None:
+        declared = schema.get("column_count") if isinstance(schema, dict) else None
+        if type(declared) is not int or declared < 0 or (rows and declared != column_count):
+            raise RuntimeError(error)
     counts = ((manifest, "total_row_count", (len(rows),)),
               (manifest, "total_chunk_count", (1,) if rows else (0, 1)),
               (data, "row_count", (len(rows),)), (data, "row_offset", (0,)),
@@ -291,14 +305,18 @@ def publish(rows, observed, revision):
 
 def main(command):
     if command == "fetch":
+        staged = os.getenv("RUNNER_TEMP")
+        revision = os.getenv("GITHUB_SHA", "")
+        if staged and (os.getenv("GITHUB_REF") != "refs/heads/main" or not re.fullmatch(r"[0-9a-f]{40}", revision)):
+            raise ValueError("Unexpected source revision or branch")
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())
         payload = pack(rows)
         print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
-        if os.getenv("RUNNER_TEMP"):
-            path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
+        if staged:
+            path = Path(staged) / "public-window.json"
             with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"], digest(payload)]))
+                output.write(encode([now.isoformat(), rows, revision, digest(payload)]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as staged:
