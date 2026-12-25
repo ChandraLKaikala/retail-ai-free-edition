@@ -59,7 +59,7 @@ class PublicWindowTests(unittest.TestCase):
         expected = [["1", "1", "1", "true"]]
         snapshot = runner.digest(runner.pack(rows))
         for observed in (snapshot, "incorrect"):
-            proof = [[snapshot, observed, SHA, now]]
+            proof = [[snapshot, observed, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
             with patch.object(runner, "install"), patch.object(runner, "statement",
                     side_effect=[expected, [], expected, proof]) as sql:
                 if observed == snapshot:
@@ -122,7 +122,7 @@ class PublicWindowTests(unittest.TestCase):
         for stamp, revision in ((now, SHA), (observed, "e" * 40),
                                 (observed - timedelta(minutes=1), "e" * 40)):
             with self.subTest(stamp=stamp, revision=revision), patch.object(runner, "install"), patch.object(
-                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, revision, stamp.isoformat()]]],
+                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, revision, stamp.isoformat(), runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]],
             ):
                 if stamp < observed:
                     runner.publish(ROWS, observed.isoformat(), SHA)
@@ -154,12 +154,37 @@ class PublicWindowTests(unittest.TestCase):
                     runner.install()
                 self.assertEqual(sql.call_count, 3)
 
+    def test_receipt_query_checks_attribution_and_retains_tied_latest_rows(self):
+        import sqlite3
+        now = datetime.now(timezone.utc).isoformat()
+        digest = runner.digest(runner.pack(ROWS))
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("sha2", 2, lambda payload, bits: runner.digest(payload))
+            db.execute("CREATE TABLE snapshots(snapshot_id,payload,source_revision,observed_at,source_name,source_url)")
+            def query(sql, *args):
+                if sql.startswith("INSERT"):
+                    return []
+                if "sha2(" not in sql:
+                    return OK
+                return [list(r) for r in db.execute(sql.replace(runner.SCHEMA + ".", ""))]
+
+            for name, url, copies in (("other", runner.source.SOURCE_URL, 1),
+                                      (runner.source.SOURCE_NAME, "other", 1),
+                                      (runner.source.SOURCE_NAME, runner.source.SOURCE_URL, 2)):
+                db.execute("DELETE FROM snapshots")
+                db.executemany("INSERT INTO snapshots VALUES (?,?,?,?,?,?)",
+                               [(digest, runner.pack(ROWS), SHA, now, name, url)] * copies)
+                with self.subTest(name=name, url=url, copies=copies), patch.object(runner, "install"), patch.object(
+                    runner, "statement", side_effect=query
+                ), self.assertRaisesRegex(ValueError, "snapshot readback"):
+                    runner.publish(ROWS, now, SHA)
+
     def test_current_snapshot_with_invalid_or_future_time_is_rejected(self):
         now = datetime.now(timezone.utc).isoformat()
         digest = runner.digest(runner.pack(ROWS))
         for bad_time in ("not-a-timestamp", (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()):
             with self.subTest(bad_time=bad_time), patch.object(runner, "install"), patch.object(
-                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, SHA, bad_time]]],
+                runner, "statement", side_effect=[OK, [], OK, [[digest, digest, SHA, bad_time, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]],
             ):
                 with self.assertRaisesRegex(ValueError, "snapshot readback"):
                     runner.publish(ROWS, now, SHA)

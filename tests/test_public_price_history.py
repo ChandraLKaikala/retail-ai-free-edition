@@ -153,6 +153,24 @@ class OpenPricesProjectionTests(unittest.TestCase):
                 history.build(self.path)
         self.assertEqual(self.path.read_bytes(), b"verified")
 
+    def test_lossy_export_conversions_cannot_replace_a_verified_artifact(self):
+        self.path.write_bytes(b"prior")
+        for expression in (
+            "id + 0.25 AS id", "CAST(date AS TIMESTAMP) AS date",
+            "CAST(2 AS INTEGER) AS price_is_discounted", "CAST(product_code AS BIGINT) AS product_code",
+            "price + 0.000000001 AS price",
+            "price_without_discount + 0.000000001 AS price_without_discount",
+            "CAST(duplicate_of AS VARCHAR) AS duplicate_of",
+        ):
+            def download(path):
+                self.connection.sql(f"SELECT * REPLACE ({expression}) FROM fixture").write_parquet(str(path))
+                return "d" * 40
+
+            with self.subTest(expression=expression), patch.object(history, "_download_export", side_effect=download):
+                with self.assertRaises(ValueError):
+                    history.build(self.path)
+                self.assertEqual(self.path.read_bytes(), b"prior")
+
     def test_bulk_export_does_not_expand_non_ascii_country_into_an_ascii_code(self):
         self.connection.execute("UPDATE fixture SET location_osm_address_country_code = 'uſ' WHERE id = 1")
         with patch.object(history, "_download_export", side_effect=self._fixture_download):

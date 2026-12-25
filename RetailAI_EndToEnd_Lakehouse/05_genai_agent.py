@@ -251,7 +251,14 @@ class MetricTool:
         "total_revenue": f"SELECT total_revenue AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
         "avg_order_value": f"SELECT avg_order_value AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
         "total_orders": f"SELECT total_orders AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
-        "cancelled_orders": f"SELECT SUM(cancelled_orders) AS val, MAX(order_date) AS report_date FROM {CAT}.retail_gold.daily_sales_summary",
+        "cancelled_orders": f"""
+            SELECT SUM(cancelled_orders) AS val, MAX(order_date) AS report_date
+            FROM {CAT}.retail_gold.daily_sales_summary
+            HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT order_date, channel)
+               AND COUNT_IF(order_date IS NULL OR order_date > current_date()
+                   OR channel IS NULL OR channel NOT IN ('web', 'mobile', 'store')
+                   OR cancelled_orders IS NULL OR cancelled_orders < 0) = 0
+        """,
         "active_customers": f"SELECT active_customers AS val, report_date FROM {CAT}.retail_gold.executive_kpi",
         "high_churn_risk": """SELECT sum(churn_predicted) AS val, count(*) AS rows,
             count(distinct customer_id) AS entities, count(distinct scoring_run_id) AS runs,

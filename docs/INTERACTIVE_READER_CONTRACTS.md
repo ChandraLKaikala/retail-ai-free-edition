@@ -89,3 +89,5 @@ new outcomes and retry when stable. The case IDs and table schemas are
 unchanged. Run a fresh evaluation for optional acceptance of the updated source.
 
 The manual GenAI grouped-sales answers reconcile the date-and-channel grain of Gold before totaling amounts. Duplicate keys, missing or invalid amounts, and unsupported channels make the grouped report unavailable. The evaluation independently totals Silver order rows, where more than one order per date and channel is expected.
+
+The all-history cancelled-order count reconciles unique Gold date-and-channel rows and full, nonnegative cancellation amounts before returning a count. Older valid groups remain part of the total. Malformed groups make the result unavailable.

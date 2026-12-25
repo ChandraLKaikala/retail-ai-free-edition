@@ -28,4 +28,4 @@ ORDER BY observed_at DESC LIMIT 5
 
 The full-history publisher checks a canonical GitHub run and attempt before creating warehouse objects. Its upload is hashed and read through the same file handle. Before merging, readback rejects malformed counts, nonpositive observation keys, future UTC dates and negative prices while preserving eligible records with missing optional metadata. A failure launching one publisher is recorded independently of the other lane.
 
-An unchanged snapshot can reuse an earlier committed receipt for the same verified payload. A matching payload from a later observation, or from a different commit at the same observation instant, cannot certify the current refresh.
+An unchanged snapshot can reuse an earlier committed receipt for the same verified payload. A matching payload from a later observation, or from a different commit at the same observation instant, cannot certify the current refresh. The latest timestamp must identify exactly one snapshot with the expected Open Prices source name and URL.
