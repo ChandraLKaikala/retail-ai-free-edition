@@ -102,8 +102,8 @@ def test_only_complete_uniquely_summarized_cohorts_reach_owner_review(monkeypatc
         db.create_function("date_add", 2, lambda d, n: (date.fromisoformat(d) + timedelta(days=n)).isoformat())
         db.create_function("date_sub", 2, lambda d, n: (date.fromisoformat(d) - timedelta(days=n)).isoformat())
         db.execute("CREATE TABLE churn_monitor_sample (feature_cutoff, model_version, customer_id, "
-                   "predicted, actual, observed_through, model_run_id)")
-        db.execute("CREATE TABLE model_monitor_history (feature_cutoff, model_version, matured_sample_size, model_run_id)")
+                   "predicted, actual, observed_through, model_run_id, scoring_run_id, scoring_publication_id)")
+        db.execute("CREATE TABLE model_monitor_history (feature_cutoff, model_version, matured_sample_size, model_run_id, matured_f1)")
 
         def inventory(_, warehouse, statement):
             if "rows_for_review" not in statement:
@@ -113,8 +113,12 @@ def test_only_complete_uniquely_summarized_cohorts_reach_owner_review(monkeypatc
 
         monkeypatch.setattr(policy, "read_inventory", inventory)
         for i, issue in enumerate(("valid", "partial", "duplicate summary", "wrong run", "wrong count",
-                                   "duplicate customer", "early", "nonbinary", "legacy", "undated"), 1):
-            sample = ("2025-01-01", str(i), "a", 0, 1, "2025-01-31", "run")
+                                   "duplicate customer", "early", "nonbinary", "legacy", "undated",
+                                   "stale metric", "missing metric", "undefined", "false zero",
+                                   "no score", "no publication", "oversized", "padded customer"), 1):
+            sample = ("2025-01-01", str(i), "a", 0, 1, "2025-01-31", "run", "score", "publication")
+            if issue in ("undefined", "false zero"):
+                sample = (*sample[:4], 0, *sample[5:])
             other = list(sample)
             other[2] = "a" if issue == "duplicate customer" else "b"
             if issue == "partial":
@@ -127,12 +131,23 @@ def test_only_complete_uniquely_summarized_cohorts_reach_owner_review(monkeypatc
                 other[6] = None
             if issue == "undated":
                 other[5] = None
-            db.executemany("INSERT INTO churn_monitor_sample VALUES (?,?,?,?,?,?,?)", [sample, other])
-            summary = ("2025-01-01", str(i), 1 if issue == "wrong count" else 2,
-                       "different" if issue == "wrong run" else "run")
-            db.executemany("INSERT INTO model_monitor_history VALUES (?,?,?,?)",
+            if issue == "no score":
+                other[7] = None
+            if issue == "no publication":
+                other[8] = " "
+            if issue == "padded customer":
+                other[2] = "a "
+            samples = [sample, other]
+            if issue == "oversized":
+                samples.extend((*sample[:2], str(j), *sample[3:]) for j in range(999))
+            db.executemany("INSERT INTO churn_monitor_sample VALUES (?,?,?,?,?,?,?,?,?)", samples)
+            metric = {"stale metric": 1., "missing metric": None, "undefined": None}.get(issue, 0.)
+            summary = ("2025-01-01", str(i), 1 if issue == "wrong count" else len(samples),
+                       "different" if issue == "wrong run" else "run", metric)
+            db.executemany("INSERT INTO model_monitor_history VALUES (?,?,?,?,?)",
                            [summary] * (2 if issue == "duplicate summary" else 1))
-        assert policy.review(client_for([]), "warehouse", "workspace")[0] == [("2025-01-01", "1", 2)]
+        assert policy.review(client_for([]), "warehouse", "workspace")[0] == [
+            ("2025-01-01", "1", 2), ("2025-01-01", "13", 2)]
 
 
 def test_sample_only_run_stays_protected(monkeypatch):
@@ -181,3 +196,15 @@ def test_inventory_limits_warehouse_result_and_cancels_overlong_execution(monkey
     ticks = iter([0, 91])
     with pytest.raises(TimeoutError, match="polling budget"):
         policy.read_inventory(service, "warehouse", "SELECT 1", clock=lambda: next(ticks))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("catalog_name", "other"), ("schema_name", "different"), ("model_name", "segmentation_model"),
+    ("version", 2**63), ("version", "9" * 23),
+])
+def test_wrong_registry_identity_cannot_nominate_failed_version(monkeypatch, field, value):
+    monkeypatch.setattr(policy, "read_inventory", lambda *_: [])
+    failed = version()
+    setattr(failed, field, value)
+    with pytest.raises(RuntimeError):
+        policy.review(client_for([failed]), "warehouse", "workspace")

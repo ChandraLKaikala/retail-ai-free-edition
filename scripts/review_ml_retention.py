@@ -55,8 +55,8 @@ def run_identity(value):
 
 
 def version_identity(value):
-    return (type(value) is int and value > 0) or (
-        type(value) is str and bool(re.fullmatch(r"[1-9][0-9]*", value)))
+    return (type(value) is int and 0 < value < 2**63) or (
+        type(value) is str and bool(re.fullmatch(r"[1-9][0-9]{0,18}", value)) and int(value) < 2**63)
 
 
 def validate_cohorts(rows):
@@ -91,21 +91,25 @@ def review(client, warehouse, catalog):
     # Aggregate full cohorts before filtering. A single expired row or a
     # positive but stale summary must never certify partial sample history.
     cohorts = query(f"""WITH eligible AS (
-      SELECT feature_cutoff,model_version,MIN(model_run_id) AS model_run_id,count(*) AS rows_for_review
+      SELECT feature_cutoff,model_version,MIN(model_run_id) AS model_run_id,count(*) AS rows_for_review,
+             2.0*count(CASE WHEN actual=1 AND predicted=1 THEN 1 END)
+               /nullif(sum(actual)+sum(predicted),0) AS sample_f1
       FROM {ml}.churn_monitor_sample
       WHERE date_add(feature_cutoff,30)<date_sub(current_date(),365)
       GROUP BY feature_cutoff,model_version
-      HAVING count(*)=count(DISTINCT customer_id) AND count(DISTINCT model_run_id)=1
+      HAVING count(*)<=1000 AND count(*)=count(DISTINCT customer_id) AND count(DISTINCT model_run_id)=1
         AND count(*)=count(CASE WHEN actual IN (0,1) AND predicted IN (0,1)
           AND observed_through=date_add(feature_cutoff,30)
-          AND trim(customer_id)<>'' AND trim(model_run_id)<>'' THEN 1 END)
+          AND trim(customer_id)<>'' AND customer_id=trim(customer_id) AND trim(model_run_id)<>''
+          AND trim(scoring_run_id)<>'' AND trim(scoring_publication_id)<>'' THEN 1 END)
     )
     SELECT s.feature_cutoff,s.model_version,s.rows_for_review FROM eligible s
     WHERE s.rows_for_review>0
       AND EXISTS (SELECT 1 FROM {ml}.model_monitor_history h
         WHERE h.feature_cutoff=s.feature_cutoff AND h.model_version=s.model_version
         GROUP BY h.feature_cutoff,h.model_version
-        HAVING count(*)=1 AND MAX(h.matured_sample_size)=s.rows_for_review AND MAX(h.model_run_id)=s.model_run_id)
+        HAVING count(*)=1 AND MAX(h.matured_sample_size)=s.rows_for_review AND MAX(h.model_run_id)=s.model_run_id
+          AND (MAX(h.matured_f1)=s.sample_f1 OR (MAX(h.matured_f1) IS NULL AND s.sample_f1 IS NULL)))
     ORDER BY s.feature_cutoff,s.model_version LIMIT {MAX_INVENTORY_ROWS + 1}""")
     validate_cohorts(cohorts)
     protected = query(f"""SELECT DISTINCT model_run_id FROM (
@@ -127,6 +131,10 @@ def review(client, warehouse, catalog):
         for index, v in enumerate(client.model_versions.list(f"{ml}.{name}")):
             if index >= 500:
                 raise RuntimeError("Registry retention inventory exceeds 500 versions; no candidates returned")
+            for field, expected in (("catalog_name", catalog), ("schema_name", "retail_ml"), ("model_name", name)):
+                reported = getattr(v, field, None)
+                if reported is not None and (not isinstance(reported, str) or reported.lower() != expected.lower()):
+                    raise RuntimeError("Registry response refers to a different model")
             version = getattr(v, "version", None)
             if not version_identity(version) or str(version) in seen_versions:
                 raise RuntimeError("Invalid or duplicate registry version identity")

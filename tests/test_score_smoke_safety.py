@@ -57,3 +57,63 @@ def test_immediate_receipt_must_have_valid_identity_and_complete_readback(receip
     api = SimpleNamespace(execute_statement=lambda **kw: SimpleNamespace(**fields))
     with pytest.raises(RuntimeError):
         scope["execute_smoke_statement"](api, "warehouse", "fixture")
+
+
+def test_sql_text_in_unrelated_error_does_not_certify_injected_failure():
+    scope = helper()
+    response = SimpleNamespace(statement_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                               result=None, status=SimpleNamespace(state="FAILED", error=SimpleNamespace(
+                                   message="Syntax error near raise_error('injected score failure')")))
+    api = SimpleNamespace(execute_statement=lambda **kw: response)
+    with pytest.raises(RuntimeError, match="other than"):
+        scope["execute_smoke_statement"](api, "warehouse", "fixture", "FAILED")
+    response.status.error.message = "[USER_RAISED_EXCEPTION] injected score failure SQLSTATE: P0001"
+    assert scope["execute_smoke_statement"](api, "warehouse", "fixture", "FAILED") == []
+
+
+def test_terminal_smoke_reply_after_deadline_cannot_certify_success():
+    scope = helper()
+    response = SimpleNamespace(statement_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                               status=SimpleNamespace(state="SUCCEEDED"))
+    api = SimpleNamespace(execute_statement=lambda **kw: response)
+    ticks = iter([0, 121])
+    with pytest.raises(TimeoutError):
+        scope["execute_smoke_statement"](api, "warehouse", "fixture", clock=lambda: next(ticks))
+
+
+@pytest.mark.parametrize("replaced", ["active", "stage", None])
+def test_replaced_smoke_table_is_never_overwritten_or_dropped(monkeypatch, replaced):
+    import sys
+    from unittest.mock import Mock
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    monkeypatch.setitem(sys.modules, "databricks.sdk", SimpleNamespace(WorkspaceClient=None))
+    check = run_path(str(root / "scripts/smoke_score_publication.py"))["check"]
+    client = Mock()
+    statements = []
+    reads = {}
+
+    def observe(table):
+        role = table.rsplit("_", 1)[1]
+        reads[role] = reads.get(role, 0) + 1
+        identity = "replacement" if role == replaced and reads[role] > 1 else role
+        return SimpleNamespace(table_id=identity)
+
+    def sql(_, warehouse, query, expected="SUCCEEDED"):
+        statements.append(query)
+        if query.startswith("DESCRIBE"):
+            return [["0"]]
+        if query.startswith("SELECT"):
+            return [["old", "2"]]
+
+    client.tables.get.side_effect = observe
+    check.__globals__.update(execute_smoke_statement=sql, output_queries=lambda _: {})
+    if replaced:
+        with pytest.raises(RuntimeError, match="identity"):
+            check(client, "warehouse")
+        assert not any(q.startswith("INSERT") or q.startswith("DROP") and q.endswith("_" + replaced)
+                       for q in statements)
+    else:
+        check(client, "warehouse")
+        assert len([q for q in statements if q.startswith("DROP")]) == 2
