@@ -133,6 +133,8 @@ def test_finite_weekly_evidence_and_checkpoint_metadata_remain_accepted():
     ("existing-run", "FAILED", {}, None, "approved source"),
     ("existing-run", "FINISHED", {"release_key": "other-week"}, None, "approved source"),
     ("existing-run", "FINISHED", {"promotion_gate": "rejected"}, None, "approved source"),
+    ("existing-run", "FINISHED", {"weekly_rejection": "rejected"}, None, "approved source"),
+    ("existing-run", "FINISHED", {"rejection_code": "two_class"}, None, "approved source"),
     ("existing-run", "FINISHED", {}, '{"example":[{"order_count":2}],"version":1,"version":2}', "Duplicate"),
     ("existing-run", "FINISHED", {}, '{"example":[{"order_count":1},{"order_count":2},{"order_count":3},{"order_count":4}]}', "examples"),
     ("existing-run", "FINISHED", {}, '{"example":[{"order_count":true}]}', "examples"),
