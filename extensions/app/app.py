@@ -20,6 +20,7 @@ metrics_refresh_lock = Lock()
 warehouse_discovery_lock = Lock()
 MAX_RESULT_ROWS = 1000
 MAX_RESULT_BYTES = 2_000_000
+WAREHOUSE_FAILURE_STATES = ("CANCELED", "CLOSED", "FAILED", "PENDING", "RUNNING")
 metrics_cache = {"value": None, "expires": 0.0}
 w = WorkspaceClient()
 
@@ -49,7 +50,7 @@ def _candidate_context():
     queries = money_queries(resolution)
     allowed = frozenset(sql for group in queries.values() for sql in group.values())
     def execute(sql):
-        if sql not in allowed:
+        if not isinstance(sql, str) or sql not in allowed:
             return [{"error": "Candidate query is not approved."}]
         return _execute_sql(sql)
     return {"resolution": resolution, "queries": queries, "execute": execute,
@@ -81,7 +82,7 @@ def warehouse_id():
 
 def run_sql(sql):
     """Execute a predefined read-only SQL statement and return named rows."""
-    if sql not in APPROVED_QUERIES:
+    if not isinstance(sql, str) or sql not in APPROVED_QUERIES:
         return [{"error": "Query is not approved."}]
     return _execute_sql(sql)
 
@@ -102,7 +103,8 @@ def _execute_sql(sql):
         )
         state = getattr(response.status.state, "value", response.status.state)
         if state != "SUCCEEDED":
-            app.logger.warning("Retail SQL ended in state %s", state)
+            safe_state = state if isinstance(state, str) and state in WAREHOUSE_FAILURE_STATES else "UNKNOWN"
+            app.logger.warning("Retail SQL ended in state %s", safe_state)
             return [{"error": "The Retail data query did not complete."}]
         manifest, result = response.manifest, response.result
         truncated = getattr(manifest, "truncated", None)
@@ -122,8 +124,22 @@ def _execute_sql(sql):
             value = getattr(source, key, None)
             if value is not None and (type(value) is not int or value not in expected):
                 return [{"error": "Retail query result is incomplete."}]
-        columns = [column.name for column in manifest.schema.columns]
-        if (any(not isinstance(column, str) or not column.strip() for column in columns)
+        result_format = getattr(manifest, "format", None)
+        if result_format is not None and getattr(result_format, "value", result_format) != "JSON_ARRAY":
+            return [{"error": "Retail query result has an unexpected schema."}]
+        schema = getattr(manifest, "schema", None)
+        entries = getattr(schema, "columns", None)
+        if not isinstance(entries, list) or not entries:
+            return [{"error": "Retail query result has an unexpected schema."}]
+        column_count = getattr(schema, "column_count", None)
+        if column_count is not None and (type(column_count) is not int or column_count != len(entries)):
+            return [{"error": "Retail query result has an unexpected schema."}]
+        for expected_position, column in enumerate(entries):
+            position = getattr(column, "position", None)
+            if position is not None and (type(position) is not int or position != expected_position):
+                return [{"error": "Retail query result has an unexpected schema."}]
+        columns = [getattr(column, "name", None) for column in entries]
+        if (any(not isinstance(column, str) or not column or column != column.strip() for column in columns)
                 or len({column.casefold() for column in columns}) != len(columns)
                 or any(not isinstance(row, (list, tuple)) or len(row) != len(columns)
                        or any(cell is not None and not isinstance(cell, str) for cell in row) for row in rows)):
@@ -180,6 +196,9 @@ def metrics():
             if metrics_cache["value"] is not None and time.monotonic() < metrics_cache["expires"]:
                 return jsonify(metrics_cache["value"])
         return collect_metrics()
+    except Exception as exc:
+        app.logger.warning("Retail metrics refresh failed (%s)", type(exc).__name__)
+        return jsonify({"error": "Retail metrics are unavailable. Check the app logs."}), 503
     finally:
         metrics_refresh_lock.release()
 
@@ -306,8 +325,8 @@ def published_generation(publication):
     identity = publication.get("publication_id")
     version = publication.get("published_version")
     stamp = publication.get("published_at")
-    if (not isinstance(identity, str) or not identity or identity != identity.strip()
-            or not isinstance(version, str) or not version or version != version.strip()
+    if (not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identity)
+            or not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", version)
             or publication.get("candidate_version") != version
             or not isinstance(stamp, str)
             or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?", stamp)):

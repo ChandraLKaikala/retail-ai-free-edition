@@ -36,6 +36,7 @@ def test_genai_runs_fresh_and_preserves_total_budget():
 
 def test_model_recovery_paginates_and_bounds_before_registration():
     import ast
+    import re
     from types import SimpleNamespace
     from unittest.mock import Mock
     import pytest
@@ -49,10 +50,10 @@ def test_model_recovery_paginates_and_bounds_before_registration():
     registry = Mock()
     registry.search_model_versions.side_effect = [Page([version], "next"), Page([], "next")]
     mlflow = Mock()
-    scope = {"registry": registry, "mlflow": mlflow, "ML": "demo.retail_ml", "MlflowException": RuntimeError}
+    scope = {"registry": registry, "mlflow": mlflow, "ML": "demo.retail_ml", "MlflowException": RuntimeError, "re": re}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), "<registry>", "exec"), scope)
     with pytest.raises(RuntimeError, match="pagination token"):
-        scope["verified_version"]("churn_model", "runs:/abc/model", [1])
+        scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     mlflow.register_model.assert_not_called()
     assert registry.search_model_versions.call_args_list[1].kwargs["page_token"] == "next"
 

@@ -32,6 +32,7 @@ from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
 from retail_candidate_release import table_pin
 from retail_publication import read_publication
+from retail_score_contract import decode_model_release
 from retail_demand_forecast import (
     FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
 )
@@ -172,10 +173,13 @@ def load_release(payload):
         ref = payload[name]
         full_name = f"{ML}.{name}"
         version = str(ref["version"])
-        if not re.fullmatch(r"[1-9][0-9]*", version) or ref["uri"] != f"models:/{full_name}/{version}":
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", version) or int(version) > 2**63 - 1 or ref["uri"] != f"models:/{full_name}/{version}":
             raise ValueError("Release URI and version mismatch")
+        if not isinstance(ref.get("run_id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref["run_id"]):
+            raise ValueError("Release registration identity, status or run mismatch")
         actual = registry.get_model_version(full_name,ref["version"])
-        if (actual.name != full_name or str(actual.version) != version or actual.status != "READY"
+        if (getattr(actual, "name", None) != full_name or str(getattr(actual, "version", "")) != version
+                or getattr(actual, "status", None) != "READY"
                 or not ref["run_id"] or actual.run_id != ref["run_id"]):
             raise ValueError("Release registration identity, status or run mismatch")
     if payload["segmentation_model"]["run_id"] != payload["churn_model"]["run_id"]:
@@ -210,8 +214,20 @@ def artifact_digest(uri):
         return digest.hexdigest()
 
 def verified_version(name, uri, example):
+    allowed = {"churn_model": "churn_pipeline", "segmentation_model": "segmentation_pipeline"}
+    path = allowed.get(name)
+    match = re.fullmatch(r"runs:/([A-Za-z0-9_-]{1,64})/([A-Za-z0-9_-]+)", uri) if isinstance(uri, str) else None
+    if path is None or match is None or match[2] != path:
+        raise ValueError("Registry source artifact identity does not match the requested model")
     full_name = f"{ML}.{name}"
-    run_id = uri.split("/")[1]
+    run_id = match[1]
+
+    def version_identity(value):
+        identity = str(value)
+        if (type(value) not in (int, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", identity)
+                or int(identity) > 2**63 - 1):
+            return None
+        return identity
     # UC can finish registration before the client receives its acknowledgement.
     # An interrupted release reuses the exact version for the original training run.
     existing = []
@@ -229,9 +245,8 @@ def verified_version(name, uri, example):
         if len(page) > 100:
             raise RuntimeError("Registry returned an oversized recovery page")
         for item in page:
-            identity = str(item.version)
-            if (item.name != full_name or not identity.isascii()
-                    or not identity.isdecimal() or int(identity) < 1
+            identity = version_identity(getattr(item, "version", None))
+            if (getattr(item, "name", None) != full_name or identity is None
                     or identity in seen_versions):
                 raise RuntimeError("Registry returned invalid or duplicate version identity")
             seen_versions.add(identity)
@@ -239,7 +254,8 @@ def verified_version(name, uri, example):
         token = getattr(page, "token", None)
         if token is None:
             break
-        if not isinstance(token, str) or not token or token in seen_tokens:
+        if (not isinstance(token, str) or not token or len(token) > 4096
+                or token in seen_tokens):
             raise RuntimeError("Registry returned an invalid or repeated pagination token")
         seen_tokens.add(token)
     else:
@@ -249,15 +265,17 @@ def verified_version(name, uri, example):
     if len(matches)>=2 and not usable:
         raise RuntimeError(f"{name} exceeded the two registration attempts for this run")
     version = usable[-1] if usable else mlflow.register_model(uri,full_name,await_registration_for=0)
-    registry_version = str(version.version)
-    if version.name != full_name or not re.fullmatch(r"[1-9][0-9]*", registry_version):
+    registry_version = version_identity(getattr(version, "version", None))
+    if (getattr(version, "name", None) != full_name or registry_version is None
+            or getattr(version, "run_id", None) not in (None, run_id)):
         raise RuntimeError("Registry returned an unexpected registration identity")
     for _ in range(12):
         if version.status!="PENDING_REGISTRATION":
             break
         time.sleep(5)
         version = registry.get_model_version(full_name, registry_version)
-        if version.name != full_name or str(version.version) != registry_version:
+        if (getattr(version, "name", None) != full_name or version_identity(getattr(version, "version", None)) != registry_version
+                or getattr(version, "run_id", None) not in (None, run_id)):
             raise RuntimeError("Registry polling returned an unexpected version identity")
     if version.status != "READY" or version.run_id != run_id:
         raise RuntimeError(f"{name} v{version.version} status {version.status}: verified run required")
@@ -404,9 +422,23 @@ def train_release(as_of, previous, report_only=False):
     return run_id
 
 def publish_release(run_id):
-    metadata = json.loads(registry.get_run(run_id).data.tags["release_metadata"])
-    json.dumps(metadata, allow_nan=False)
-    examples = pd.DataFrame(metadata.pop("example"))
+    if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id):
+        raise ValueError("Invalid approved training run identity")
+    training = registry.get_run(run_id)
+    info = getattr(training, "info", None)
+    tags = getattr(getattr(training, "data", None), "tags", None)
+    if (getattr(info, "run_id", None) != run_id or getattr(info, "status", None) != "FINISHED"
+            or not isinstance(tags, dict) or tags.get("release_key") != release_key
+            or tags.get("promotion_gate") != "passed"):
+        raise ValueError("Training run is not an approved source for this weekly release")
+    metadata = decode_model_release(tags.get("release_metadata"))
+    records = metadata.pop("example", None)
+    if (not isinstance(records, list) or not 1 <= len(records) <= 3
+            or any(not isinstance(record, dict) or set(record) != set(CHURN_FEAT)
+                   or any(type(value) not in (int, float) for value in record.values())
+                   for record in records)):
+        raise ValueError("Missing or invalid training artifact verification examples")
+    examples = pd.DataFrame(records)
     result = dict(metadata)
     for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
         uri = f"runs:/{run_id}/{path}"
@@ -449,7 +481,6 @@ if not evaluation_only:
         spark, CAT, source_versions["fact_orders"], (curation_version, publication_id), published_input
     )
 week = started.date() - timedelta(days=started.weekday())
-from retail_score_contract import decode_model_release
 
 
 def verified_week_payload(row):
@@ -635,10 +666,11 @@ stage_table = f"{ML}.score_staging"
 def stage_scores():
     if spark.catalog.tableExists(active_table) != (active_predecessor is not None):
         raise RuntimeError("The active score table appeared or disappeared before staging")
-    if active_predecessor is not None and spark.catalog.tableExists(stage_table):
-        active_id = spark.sql(f"DESCRIBE DETAIL {active_table}").first().id
-        staging_id = spark.sql(f"DESCRIBE DETAIL {stage_table}").first().id
-        if active_id != active_predecessor["table_id"] or active_id == staging_id:
+    if active_predecessor is not None:
+        if table_pin(spark, active_table) != active_predecessor:
+            raise RuntimeError("Unsafe active score generation before staging")
+        if (spark.catalog.tableExists(stage_table)
+                and table_pin(spark, stage_table)["table_id"] == active_predecessor["table_id"]):
             raise RuntimeError("Unsafe active score or staging table identity")
     # One shared staging commit. Pin it before any reconciliation or publication.
     candidate.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(stage_table)
@@ -683,6 +715,7 @@ def commit_stage(stage_pin):
     exists = spark.catalog.tableExists(active_table)
     if exists != (active_predecessor is not None):
         raise RuntimeError("The active score table appeared or disappeared during scoring")
+    expected_destination = active_predecessor
     if exists:
         columns = set(spark.table(active_table).columns)
         additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT",
@@ -692,8 +725,8 @@ def commit_stage(stage_pin):
             raise RuntimeError("The active score generation changed before publication")
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
-            expected = {**active_predecessor, "version": active_predecessor["version"] + 1}
-            if table_pin(spark, active_table) != expected:
+            expected_destination = {**active_predecessor, "version": active_predecessor["version"] + 1}
+            if table_pin(spark, active_table) != expected_destination:
                 raise RuntimeError("Unexpected active score generation after adding columns")
         statement = f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}"
     else:
@@ -702,6 +735,11 @@ def commit_stage(stage_pin):
     # with the same version number during destination checks or schema changes.
     if table_pin(spark, stage_table) != stage_pin:
         raise RuntimeError("Score staging changed during destination preparation")
+    if published_input() != (curation_version, publication_id):
+        raise RuntimeError("Curation publication changed during score destination preparation")
+    if (spark.catalog.tableExists(active_table) != exists
+            or (exists and table_pin(spark, active_table) != expected_destination)):
+        raise RuntimeError("The active score generation changed during destination preparation")
     spark.sql(statement)
 
 expected_rows = publish_scores(stage_scores, reconcile_stage, commit_stage)

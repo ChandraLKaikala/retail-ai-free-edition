@@ -98,11 +98,14 @@ def test_runtime_rejects_mixed_stale_or_invalid_forecast_lineage(monkeypatch):
     publication = SimpleNamespace(status="PUBLISHED", published_version=COMMITTED[0], publication_id=COMMITTED[1])
     readback = Mock(return_value=publication)
     monkeypatch.setattr(forecast, "read_publication", readback)
-    monkeypatch.setattr(forecast, "table_pin", lambda _, name: {"table": name, "version": 9, "table_id": name})
+    monkeypatch.setattr(forecast, "table_pin", lambda _, name: {
+        "table": name, "version": 13 if name.endswith(".fact_order_items") else 9, "table_id": name,
+    })
     row = dict(forecast_origin=ORIGIN, curation_version=COMMITTED[0], curation_publication_id=COMMITTED[1],
                orders_delta_version=8, order_items_delta_version=13, products_delta_version=4)
     for invalid in ([], [row, dict(row, products_delta_version=5)], [dict(row, curation_publication_id="OLD")],
-                    [dict(row, orders_delta_version=-1)]):
+                    [dict(row, orders_delta_version=-1)], [dict(row, orders_delta_version=10)],
+                    [dict(row, order_items_delta_version=14)], [dict(row, products_delta_version=10)]):
         spark.sql.return_value.collect.return_value = [SimpleNamespace(**item) for item in invalid]
         with pytest.raises(RuntimeError, match="lineage"):
             forecast.verified_forecast_input_versions(spark, "workspace")
@@ -128,13 +131,13 @@ def test_first_issue_is_preserved_before_replacing_active_and_after_success(monk
     assert events == [("retain", table), ("publish", table), ("retain", table)]
 
 
-def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence():
+def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence(monkeypatch):
     import sqlite3
     spark = Mock()
-    spark.sql.side_effect = [SimpleNamespace(first=lambda: SimpleNamespace(version=3)),
-                             SimpleNamespace(first=lambda: SimpleNamespace(total=2, products=2, origins=1, invalid=0)),
-                             None, None]
+    spark.sql.side_effect = [SimpleNamespace(first=lambda: SimpleNamespace(total=2, products=2, origins=1, invalid=0)), None, None]
     table = "workspace.retail_ml.demand_forecast"
+    pin = Mock(return_value={"table": table, "version": 3, "table_id": "first"})
+    monkeypatch.setattr(forecast, "table_pin", pin)
     forecast.preserve_issue(spark, table)
     statement = spark.sql.call_args.args[0]
     assert statement.lstrip().startswith("INSERT INTO")
@@ -151,9 +154,8 @@ def test_issue_sql_preserves_first_complete_origin_and_rejects_corrupt_evidence(
         db.execute("UPDATE active SET forecast_origin=2")
         db.execute(statement)
         assert db.execute("SELECT COUNT(*) FROM issues").fetchone()[0] == 5
-    spark.sql.side_effect = None
-    spark.sql.return_value.first.return_value = SimpleNamespace(version=-1)
-    with pytest.raises(RuntimeError, match="snapshot"):
+    pin.side_effect = ValueError("Invalid Delta version")
+    with pytest.raises(ValueError, match="Delta version"):
         forecast.preserve_issue(spark, table)
 
 
@@ -172,12 +174,12 @@ def test_coverage_rejects_nonbusiness_dates_before_warehouse_access(bad_origin):
     {"total": 2, "products": 2, "origins": 2, "invalid": 0},
     {"total": 2, "products": 2, "origins": 1, "invalid": 1},
 ])
-def test_issue_archive_validates_the_pinned_population_before_mutation(archive_support):
+def test_issue_archive_validates_the_pinned_population_before_mutation(archive_support, monkeypatch):
     spark = Mock()
     spark.sql.side_effect = [
-        SimpleNamespace(first=lambda: SimpleNamespace(version=3)),
         SimpleNamespace(first=lambda: SimpleNamespace(**archive_support) if archive_support else None),
     ]
+    monkeypatch.setattr(forecast, "table_pin", lambda _, table: {"table": table, "version": 3, "table_id": "first"})
     with pytest.raises(RuntimeError, match="archive"):
         forecast.preserve_issue(spark, "workspace.retail_ml.demand_forecast")
     assert all(call.args[0].strip().startswith(("SELECT", "DESCRIBE")) for call in spark.sql.call_args_list)
@@ -263,7 +265,12 @@ def test_forecast_lineage_and_product_validation_use_one_pinned_generation(monke
     product_table = "workspace.retail_silver.dim_products"
     forecast_pin = {"table": forecast_table, "version": 3, "table_id": "forecast"}
     product_pin = {"table": product_table, "version": 9, "table_id": "products"}
-    pins = {forecast_table: forecast_pin, product_table: product_pin}
+    order_table = "workspace.retail_silver.fact_orders"
+    order_item_table = "workspace.retail_silver.fact_order_items"
+    order_pin = {"table": order_table, "version": 9, "table_id": "orders"}
+    order_item_pin = {"table": order_item_table, "version": 14, "table_id": "items"}
+    pins = {forecast_table: forecast_pin, product_table: product_pin,
+            order_table: order_pin, order_item_table: order_item_pin}
     monkeypatch.setattr(forecast, "table_pin", lambda _, name: pins[name])
     spark.sql.return_value.collect.return_value = [SimpleNamespace(
         forecast_origin=ORIGIN, curation_version=COMMITTED[0], curation_publication_id=COMMITTED[1],
@@ -274,7 +281,49 @@ def test_forecast_lineage_and_product_validation_use_one_pinned_generation(monke
     assert (version, product_version) == (3, 4)
     assert "demand_forecast VERSION AS OF 3" in spark.sql.call_args_list[0].args[0]
 
-    calls = iter([forecast_pin, product_pin, {**forecast_pin, "table_id": "replacement"}])
+    calls = iter([forecast_pin, order_pin, order_item_pin, product_pin,
+                  {**forecast_pin, "table_id": "replacement"}])
     monkeypatch.setattr(forecast, "table_pin", lambda *_: next(calls))
     with pytest.raises(RuntimeError, match="forecast table identity"):
         forecast.verified_forecast_input_versions(spark, "workspace")
+
+    calls = iter([forecast_pin, order_pin, order_item_pin, product_pin, forecast_pin,
+                  order_pin, {**order_item_pin, "table_id": "replacement"}])
+    monkeypatch.setattr(forecast, "table_pin", lambda *_: next(calls))
+    with pytest.raises(RuntimeError, match="forecast source identity"):
+        forecast.verified_forecast_input_versions(spark, "workspace")
+
+
+def test_archive_does_not_write_after_same_version_table_replacement(monkeypatch):
+    spark = Mock()
+    table = "workspace.retail_ml.demand_forecast"
+    old = {"table": table, "version": 3, "table_id": "old"}
+    monkeypatch.setattr(forecast, "table_pin", Mock(side_effect=[old, dict(old, table_id="changed")]))
+    spark.sql.return_value.first.return_value = SimpleNamespace(version=3, total=2, products=2, origins=1, invalid=0)
+    with pytest.raises(RuntimeError, match="forecast.*identity"):
+        forecast.preserve_issue(spark, table)
+    assert all(call.args[0].strip().startswith(("SELECT", "DESCRIBE")) for call in spark.sql.call_args_list)
+
+
+def test_archive_rejects_malformed_scalar_evidence_before_mutation(monkeypatch):
+    spark = Mock()
+    table = "workspace.retail_ml.demand_forecast"
+    monkeypatch.setattr(forecast, "table_pin", lambda *_: {"table": table, "version": 3, "table_id": "first"})
+    spark.sql.return_value.first.return_value = SimpleNamespace(version=3, total=2, products=2.0, origins=True, invalid=False)
+    with pytest.raises(RuntimeError, match="archive"):
+        forecast.preserve_issue(spark, table)
+    assert all(call.args[0].strip().startswith(("SELECT", "DESCRIBE")) for call in spark.sql.call_args_list)
+
+
+def test_forecast_preflight_rejects_boolean_counts_from_sql(monkeypatch):
+    spark, candidate = Mock(), Mock()
+    spark.catalog.tableExists.return_value = False
+    spark.sql.side_effect = [candidate, SimpleNamespace(first=lambda: SimpleNamespace(
+        total=1, unique_products=True, forecasts=1.0, products=1, invalid=False, unexpected_products=0))]
+    mock_archive = Mock()
+    monkeypatch.setattr(forecast, "preserve_issue", mock_archive)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        forecast.publish_forecast(spark, "workspace.retail_ml.demand_forecast", "candidate",
+                                  ORIGIN, VERSIONS, COMMITTED, lambda: COMMITTED)
+    assert not candidate.write.mock_calls
+    mock_archive.assert_not_called()

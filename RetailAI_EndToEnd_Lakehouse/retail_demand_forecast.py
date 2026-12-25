@@ -69,18 +69,22 @@ def require_forecast_coverage(spark, operations_schema, as_of):
 def preserve_issue(spark, table):
     """Copy one complete Delta snapshot per origin under the job's single-writer policy."""
     validate_table_identifier(table)
-    version = getattr(spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first(), "version", None)
-    if type(version) is not int or not 0 <= version <= 2**63 - 1:
-        raise RuntimeError("Invalid published demand snapshot")
+    pin = table_pin(spark, table)
+    version = pin["version"]
     support = spark.sql(f"""
         SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS products,
                COUNT(DISTINCT forecast_origin) AS origins,
-               COUNT_IF(forecast_origin IS NULL OR predicted_units IS NULL OR predicted_units < 0) AS invalid
+               COUNT_IF(forecast_origin IS NULL OR predicted_units IS NULL OR isnan(predicted_units)
+                        OR predicted_units < 0 OR predicted_units = CAST('Infinity' AS DOUBLE)) AS invalid
         FROM {table} VERSION AS OF {version}
     """).first()
-    if (support is None or type(support.total) is not int or support.total <= 0
+    if (support is None or any(type(getattr(support, field, None)) is not int
+                              for field in ("total", "products", "origins", "invalid"))
+            or support.total <= 0
             or support.total != support.products or support.origins != 1 or support.invalid != 0):
         raise RuntimeError("Cannot archive an incomplete or mixed demand issue")
+    if table_pin(spark, table) != pin:
+        raise RuntimeError("Published forecast identity or generation changed before archival")
     # Like the active table, the history is a managed Delta table. Never
     # mutate an issued origin or fill it with products from a later revision.
     history = table + "_issues"
@@ -135,7 +139,9 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
         )
         SELECT * FROM source CROSS JOIN candidate CROSS JOIN unexpected
     """, args=params).first()
-    if (support is None or not support.total or support.total != support.unique_products
+    if (support is None or any(type(getattr(support, field, None)) is not int for field in
+                              ("total", "unique_products", "forecasts", "products", "invalid", "unexpected_products"))
+            or support.total <= 0 or support.total != support.unique_products
             or support.total != support.forecasts or support.forecasts != support.products
             or support.invalid != 0 or support.unexpected_products != 0):
         raise RuntimeError("Demand baseline has incomplete or ambiguous observations")
@@ -162,9 +168,15 @@ def verified_forecast_input_versions(spark, catalog):
     if publication is None or publication.status != "PUBLISHED":
         raise RuntimeError("Demand baseline has no committed curation")
     forecast_table = f"{catalog}.retail_ml.demand_forecast"
-    product_table = f"{catalog}.retail_silver.dim_products"
     forecast_pin = table_pin(spark, forecast_table)
-    product_pin = table_pin(spark, product_table)
+    source_pins = {
+        lineage_field: table_pin(spark, f"{catalog}.retail_silver.{source}")
+        for lineage_field, source in (
+            ("orders_delta_version", "fact_orders"),
+            ("order_items_delta_version", "fact_order_items"),
+            ("products_delta_version", "dim_products"),
+        )
+    }
     forecast_version = forecast_pin["version"]
     rows = spark.sql(f"""
         SELECT forecast_origin, curation_version, curation_publication_id, orders_delta_version,
@@ -180,12 +192,13 @@ def verified_forecast_input_versions(spark, catalog):
             or any(type(version) is not int or not 0 <= version <= 2**63 - 1 for version in
                    (row.orders_delta_version, row.order_items_delta_version, row.products_delta_version))):
         raise RuntimeError("Demand baseline lineage does not match committed curation")
-    if row.products_delta_version > product_pin["version"]:
-        raise RuntimeError("Demand baseline lineage points past the current product Delta version")
+    if any(getattr(row, field) > pin["version"] for field, pin in source_pins.items()):
+        raise RuntimeError("Demand baseline lineage points past a current source Delta version")
     require_forecast_coverage(spark, f"{catalog}.retail_monitoring", row.forecast_origin)
-    if (table_pin(spark, forecast_table)["table_id"] != forecast_pin["table_id"]
-            or table_pin(spark, product_table)["table_id"] != product_pin["table_id"]):
+    if table_pin(spark, forecast_table)["table_id"] != forecast_pin["table_id"]:
         raise RuntimeError("Physical Retail forecast table identity changed during validation")
+    if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in source_pins.values()):
+        raise RuntimeError("Physical Retail forecast source identity changed during validation")
     if read_publication(spark, marker) != publication:
         raise RuntimeError("Curation publication changed during demand baseline validation")
     return forecast_version, row.products_delta_version

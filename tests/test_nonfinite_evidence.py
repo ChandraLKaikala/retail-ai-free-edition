@@ -7,10 +7,11 @@ checks do not execute native Delta operations or establish model acceptance.
 import ast
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -23,6 +24,7 @@ import retail_stream_policy as stream_policy
 import test_candidate_materialization as storage
 from test_weekly_selection_recovery import choose
 from test_loaded_model_identity import load_fixture
+from retail_score_contract import decode_model_release
 
 TOKENS = ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"]
 
@@ -85,10 +87,14 @@ def test_direct_model_readback_rejects_nonfinite_before_registry_or_artifact_cal
 @pytest.mark.parametrize("token", TOKENS)
 def test_registry_release_metadata_rejected_before_registration_or_frame_creation(token):
     registry, pd, mlflow = Mock(), Mock(), Mock()
-    registry.get_run.return_value = SimpleNamespace(data=SimpleNamespace(tags={
-        "release_metadata": '{"example":[],"gate_metrics":{"pr_auc":' + token + '}}'}))
+    registry.get_run.return_value = SimpleNamespace(
+        info=SimpleNamespace(run_id="existing-run", status="FINISHED"),
+        data=SimpleNamespace(tags={"release_key": "week-1", "promotion_gate": "passed",
+            "release_metadata": '{"example":[],"gate_metrics":{"pr_auc":' + token + '}}'}),
+    )
     pd.DataFrame.side_effect = AssertionError("Invalid evidence reached feature-frame creation")
-    publish = notebook_function("publish_release", registry=registry, pd=pd, mlflow=mlflow)
+    publish = notebook_function("publish_release", registry=registry, pd=pd, mlflow=mlflow,
+                                re=re, decode_model_release=decode_model_release, release_key="week-1")
     with pytest.raises(ValueError):
         publish("existing-run")
     pd.DataFrame.assert_not_called()
@@ -120,3 +126,70 @@ def test_finite_weekly_evidence_and_checkpoint_metadata_remain_accepted():
     assert stream_policy.committed_source_offset('v1\n{"batchWatermarkMs":123.0}\n{"logOffset":0}') == 0
     receipt = '{"path":"/landing/a.json","batchId":0,"timestamp":123.0}'
     assert stream_policy.processed_landing_files(0, ["0"], lambda _: "v1\n" + receipt) == {"a.json"}
+
+
+@pytest.mark.parametrize(("identity", "status", "tag_adjustment", "payload", "message"), [
+    ("wrong-run", "FINISHED", {}, None, "approved source"),
+    ("existing-run", "FAILED", {}, None, "approved source"),
+    ("existing-run", "FINISHED", {"release_key": "other-week"}, None, "approved source"),
+    ("existing-run", "FINISHED", {"promotion_gate": "rejected"}, None, "approved source"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"order_count":2}],"version":1,"version":2}', "Duplicate"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"order_count":1},{"order_count":2},{"order_count":3},{"order_count":4}]}', "examples"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"order_count":true}]}', "examples"),
+    ("existing-run", "FINISHED", {}, '{"example":[{"unapproved_feature":2}]}', "examples"),
+    ("existing-run", "FINISHED", {}, '{"examples":[]}', "examples"),
+])
+def test_candidate_registration_uses_exact_training_run_and_bounded_examples(
+    identity, status, tag_adjustment, payload, message,
+):
+    registry, pd, mlflow = Mock(), Mock(), Mock()
+    tags = {"release_key": "week-1", "promotion_gate": "passed",
+            "release_metadata": payload or '{"example":[{"order_count":2}]}'}
+    tags.update(tag_adjustment)
+    registry.get_run.return_value = SimpleNamespace(
+        info=SimpleNamespace(run_id=identity, status=status),
+        data=SimpleNamespace(tags=tags),
+    )
+    publish = notebook_function(
+        "publish_release", registry=registry, pd=pd, mlflow=mlflow, re=re,
+        decode_model_release=decode_model_release, release_key="week-1", CHURN_FEAT=["order_count"],
+    )
+    with pytest.raises(ValueError, match=message):
+        publish("existing-run")
+    pd.DataFrame.assert_not_called()
+    assert mlflow.mock_calls == []
+
+
+def test_approved_finished_training_can_reach_artifact_smoke_check():
+    registry, pd, mlflow = Mock(), Mock(), Mock()
+    payload = {"example": [{"order_count": 2}], "training_data_through": "2026-12-01"}
+    registry.get_run.return_value = SimpleNamespace(
+        info=SimpleNamespace(run_id="existing-run", status="FINISHED"),
+        data=SimpleNamespace(tags={
+            "release_key": "week-1", "promotion_gate": "passed",
+            "release_metadata": json.dumps(payload),
+        }),
+    )
+
+
+    pd.DataFrame.return_value = MagicMock()
+    model = mlflow.sklearn.load_model.return_value
+    model.feature_names_in_ = ["order_count"]
+    model.predict.return_value = [1]
+    verified = Mock(return_value={"uri": "models:/demo/1"})
+    numpy = Mock()
+    numpy.testing.assert_array_equal = Mock()
+    numpy.isfinite.return_value.all.return_value = True
+    publish = notebook_function(
+        "publish_release", registry=registry, pd=pd, mlflow=mlflow, re=re, np=numpy,
+        decode_model_release=decode_model_release, verified_version=verified,
+        release_key="week-1", CHURN_FEAT=["order_count"], FEAT=["order_count"],
+    )
+    with pytest.raises(ValueError, match="Invalid approved training run identity"):
+        publish("not/a/run")
+    registry.get_run.assert_not_called()
+    result = publish("existing-run")
+    pd.DataFrame.assert_called_once_with(payload["example"])
+    assert verified.call_count == 2
+    assert result["training_data_through"] == payload["training_data_through"]
+    assert result["anomaly_uri"] == "runs:/existing-run/anomaly_pipeline"

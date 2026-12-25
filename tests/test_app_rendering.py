@@ -783,3 +783,84 @@ def test_refresh_and_chat_expose_native_controls_and_status_regions():
     assert parser.elements["refresh-metrics"][1]["type"] == "button"
     for name in ("chat-status", "metrics-status"):
         assert parser.elements[name][1]["role"] == "status"
+
+
+def test_warehouse_response_format_size_and_positions_must_match_inline_schema(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "fixture")
+    schema = NS(column_count=2, columns=[NS(name="first", position=0), NS(name="second", position=1)])
+    response = NS(status=NS(state="SUCCEEDED"), manifest=NS(schema=schema, format="JSON_ARRAY"),
+                  result=NS(data_array=[["one", "two"]]))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kwargs: response))
+    sql = app.METRIC_QUERIES["revenue"]
+    assert app.run_sql(sql) == [{"first": "one", "second": "two"}]
+    for target, field, value in [
+        (response.manifest, "format", "ARROW_STREAM"),
+        (schema, "column_count", 3),
+        (schema.columns[1], "position", 0),
+        (schema.columns[0], "name", " first "),
+    ]:
+        before = getattr(target, field)
+        setattr(target, field, value)
+        assert "error" in app.run_sql(sql)[0], (field, value)
+        setattr(target, field, before)
+
+
+def test_unknown_warehouse_state_is_logged_without_raw_transport_value(monkeypatch):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "fixture")
+    app.app.logger = Mock()
+    response = NS(status=NS(state="UNRELATED_BACKEND_TEXT"))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kwargs: response))
+    assert "error" in app.run_sql(app.METRIC_QUERIES["revenue"])[0]
+    assert "UNRELATED_BACKEND_TEXT" not in repr(app.app.logger.mock_calls)
+
+
+def test_both_app_allowlists_decline_unhashable_query_before_transport(monkeypatch):
+    app = load_retail_app(monkeypatch)
+    sql = "SELECT 1"
+    monkeypatch.setattr(app, "CANDIDATE_CATALOG", "candidate")
+    monkeypatch.setattr(app, "resolve_sql_release", lambda *_: {}, raising=False)
+    monkeypatch.setattr(app, "money_queries", lambda *_: {"metrics": {"fixture": sql}}, raising=False)
+    monkeypatch.setattr(app, "_execute_sql", lambda *_: [{"value": "1"}])
+    candidate = app._candidate_context()
+    for supplied in ([], {}, None):
+        assert app.run_sql(supplied) == [{"error": "Query is not approved."}]
+        assert candidate["execute"](supplied) == [{"error": "Candidate query is not approved."}]
+    assert candidate["execute"](sql) == [{"value": "1"}]
+
+
+def test_unexpected_default_metrics_failure_stays_redacted_and_releases_refresh_lock(monkeypatch):
+    from unittest.mock import Mock
+
+    app = load_retail_app(monkeypatch)
+    app.app.logger = Mock()
+    collect = Mock(side_effect=[RuntimeError("PRIVATE_BACKEND_DETAIL"), {"recovered": True}])
+    monkeypatch.setattr(app, "collect_metrics", collect)
+    response, status = app.metrics()
+    assert status == 503
+    assert "unavailable" in response["error"]
+    assert "PRIVATE_BACKEND_DETAIL" not in repr(app.app.logger.mock_calls)
+    assert app.metrics() == {"recovered": True}
+
+
+def test_app_publication_rejects_noncanonical_curation_identifiers(monkeypatch):
+    app = load_retail_app(monkeypatch)
+    marker = {
+        "status": "PUBLISHED",
+        "publication_id": "pub-1",
+        "published_version": "v1",
+        "candidate_version": "v1",
+        "published_at": "2026-01-01 00:00:00",
+    }
+    assert app.published_generation(marker) == ("pub-1", "v1", marker["published_at"])
+    for invalid in ("bad/route", "x"*129, "control\nrecord"):
+        assert app.published_generation({**marker, "publication_id": invalid}) is None
+        assert app.published_generation({
+            **marker, "published_version": invalid, "candidate_version": invalid,
+        }) is None
