@@ -1,7 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
-# MAGIC The task rechecks the staging and active Delta identities and versions before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
+# MAGIC The task reconciles each staged customer and its feature values against pinned inputs. It rechecks the staging and active Delta identities and versions before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
 # MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation, gate and final cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
 
 # MAGIC Validation prefers models that detect both classes above chance before comparing F1. Promotion still requires the separate untouched gate. Class probability columns must correspond to labels 0 and 1 in order.
@@ -186,7 +186,7 @@ def validate_candidate(candidate, prevalence, incumbent=None):
     if incumbent is not None and any(candidate[k] < incumbent[k] - .02 for k in ("pr_auc","f1")):
         raise ValueError("Candidate regressed more than 0.02 against the previous release")
 
-def load_release(payload):
+def load_release(payload, *, incumbent_only=False):
     # A direct caller must not bypass the finite-evidence receipt boundary.
     json.dumps(payload, allow_nan=False)
     for name in ("churn_model","segmentation_model"):
@@ -206,7 +206,10 @@ def load_release(payload):
         raise ValueError("Release models belong to different training runs")
     if payload["anomaly_uri"] != f"runs:/{payload['churn_model']['run_id']}/anomaly_pipeline":
         raise ValueError("Release anomaly artifact must match the approved training run")
-    return (mlflow.sklearn.load_model(payload["churn_model"]["uri"]),
+    verified_churn = mlflow.sklearn.load_model(payload["churn_model"]["uri"])
+    if incumbent_only:
+        return verified_churn
+    return (verified_churn,
             mlflow.sklearn.load_model(payload["segmentation_model"]["uri"]),
             mlflow.sklearn.load_model(payload["anomaly_uri"]))
 
@@ -351,7 +354,7 @@ def train_release(as_of, previous, report_only=False):
     prevalence = float(gate.churn_label.mean())
     incumbent_scores = None
     if previous is not None:
-        incumbent = mlflow.sklearn.load_model(previous["churn_model"]["uri"])
+        incumbent = load_release(previous, incumbent_only=True)
         incumbent_scores = churn_metrics(incumbent, gate)
     gate_reason = None
     try:
@@ -581,13 +584,19 @@ def get_or_train():
     if published_input() != (curation_version,publication_id):
         raise RuntimeError("Curation publication changed before registration")
     candidate = publish_release(run_id)
+    if published_input() != (curation_version, publication_id):
+        raise AmbiguousTrainingCandidate("Curation publication changed during registration")
     spark.sql(f"""MERGE INTO {ML}.verified_releases t USING
         (SELECT :week AS release_week, :payload AS payload) s ON t.release_week=s.release_week
         WHEN NOT MATCHED THEN INSERT (release_week,payload,published_at) VALUES(s.release_week,s.payload,current_timestamp())""",
         args={"week": week, "payload": json.dumps(candidate)})
     row = spark.sql(f"""SELECT count(*) AS copies,max(payload) AS payload
         FROM {ML}.verified_releases WHERE release_week=:week""",args={"week":week}).first()
-    return verified_week_payload(row)
+    # The insert-only MERGE may have lost a race to another publisher.
+    observed = verified_week_payload(row)
+    if json.dumps(observed, sort_keys=True, allow_nan=False) != json.dumps(candidate, sort_keys=True, allow_nan=False):
+        raise AmbiguousTrainingCandidate("Weekly release differs from the verified candidate")
+    return observed
 
 def classify_release_fallback(error, stage):
     """Use reviewed codes only; provider exception text may contain secrets."""
@@ -699,7 +708,7 @@ def stage_scores():
 
 def reconcile_stage(stage_pin):
     stage_source = f"{stage_table} VERSION AS OF {stage_pin['version']}"
-    stage = spark.sql(f"SELECT customer_id FROM {stage_source}")
+    uses_tenure = bool("tenure_days" in churn.feature_names_in_)
     counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
@@ -712,16 +721,19 @@ def reconcile_stage(stage_pin):
       OR NOT (model_version <=> :churn_version) OR NOT (segmentation_version <=> :segment_version)
       OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
       OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
-      FROM {stage_source}""",args={"uses_tenure":bool("tenure_days" in churn.feature_names_in_),"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
+      FROM {stage_source}""",args={"uses_tenure":uses_tenure,"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
       "churn_version":release["churn_model"]["version"],"segment_version":release["segmentation_model"]["version"],
       "cutoff":as_of,"publication":publication_id,"orders_version":source_versions["fact_orders"],
       "customers_version":source_versions["dim_customers"]}).first()
     if counts.n == 0 or counts.n != counts.unique_ids or counts.bad:
         raise ValueError("Staged score coverage, probabilities or provenance failed")
-    expected = features(as_of).select("customer_id")
-    actual = stage.select("customer_id")
+    columns = ["customer_id", *FEAT]
+    if uses_tenure:
+        columns.append("tenure_days")
+    expected = features(as_of).select(*columns)
+    actual = spark.sql(f"SELECT {', '.join(columns)} FROM {stage_source}")
     if expected.subtract(actual).take(1) or actual.subtract(expected).take(1):
-        raise ValueError("Staged customer keys differ from the eligible customer population")
+        raise ValueError("Staged customer keys or features differ from the pinned inputs")
 
     return counts.n
 

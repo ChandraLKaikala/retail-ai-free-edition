@@ -1,5 +1,6 @@
 """Behavior for ambiguous interrupted weekly release recovery."""
 import ast
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ def test_restore_only_a_unique_finished_training_candidate(run_ids):
     nodes = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))
              and node.name in {"get_or_train", "finished_training_candidate", "AmbiguousTrainingCandidate"}]
     operations = []
+    receipt = {"run_id": ORDERED if run_ids else "new-id"}
 
     class Registry:
         def get_experiment_by_name(self, _):
@@ -32,7 +34,7 @@ def test_restore_only_a_unique_finished_training_candidate(run_ids):
 
     def publish(run):
         operations.append(("registered", run))
-        return {}
+        return {"run_id": run}
 
     scope = dict(
         current_row=None, bounds=SimpleNamespace(train_through="bounded"), registry=Registry(),
@@ -40,13 +42,13 @@ def test_restore_only_a_unique_finished_training_candidate(run_ids):
         release_key="identity", previous_release=lambda: None, train_release=train,
         published_input=lambda: ("v","p"), curation_version="v", publication_id="p",
         publish_release=publish, ML="scope", week="week",
-        json=SimpleNamespace(dumps=lambda _: "{}"),
-        spark=SimpleNamespace(sql=lambda *args, **kwargs: SimpleNamespace(first=lambda: "receipt")),
+        json=json,
+        spark=SimpleNamespace(sql=lambda *args, **kwargs: SimpleNamespace(first=lambda: receipt)),
         verified_week_payload=lambda row: row,
     )
     exec(compile(ast.Module(body=nodes,type_ignores=[]),str(SOURCE),"exec"),scope)
     if run_ids in ([], [ORDERED]):
-        assert scope["get_or_train"]() == "receipt"
+        assert scope["get_or_train"]() == receipt
         assert operations[0] == ("read", 2)
         assert operations[-1] == ("registered", ORDERED if run_ids else "new-id")
     else:
