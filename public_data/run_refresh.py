@@ -17,7 +17,11 @@ def run(phase, snapshot_outcome, history_outcome):
             failed.append(f"{script} fetch")
             continue
         path = Path(__file__).with_name(script)
-        result = subprocess.run([sys.executable, "-B", str(path), phase], check=False)
+        try:
+            result = subprocess.run([sys.executable, "-B", str(path), phase], check=False)
+        except OSError:
+            failed.append(f"{script} launch")
+            continue
         if result.returncode:
             failed.append(f"{script} publish")
     if failed:

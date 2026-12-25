@@ -46,3 +46,13 @@ class IndependentRefreshTest(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), ["refresh", "publish_history"])
             self.assertEqual(result.returncode, 1)
+
+    def test_child_launch_error_is_classified_without_suppressing_other_input(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        with patch.object(run_refresh.subprocess, "run",
+                          side_effect=[OSError("unavailable binary"), SimpleNamespace(returncode=0)]) as child:
+            self.assertTrue(run_refresh.run("publish", "success", "success"))
+            scripts = [Path(call.args[0][2]).name for call in child.call_args_list]
+            self.assertEqual(scripts, ["refresh.py", "publish_history.py"])

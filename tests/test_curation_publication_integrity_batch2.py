@@ -83,3 +83,68 @@ def test_malformed_remaining_count_cannot_activate_publication(monkeypatch):
         with pytest.raises(RuntimeError, match="Invalid remaining"):
             policy.publish_quality_candidate(spark, "publication", "manifest", candidate)
         assert not any("SET published_version" in call.args[0] for call in spark.sql.call_args_list)
+
+
+@pytest.mark.parametrize("changed", ["status", "published_version", "candidate_version", "batch_ids"])
+def test_begin_curation_does_not_overwrite_a_changed_predecessor(monkeypatch, changed):
+    import sqlite3
+
+    previous = policy.Publication("existing", "VERIFYING", "v1", ("daily_20261209",), "v2")
+    observed = {
+        "publication_id": "existing", "status": "VERIFYING", "published_version": "v1",
+        "candidate_version": "v2", "batch_ids": "daily_20261209",
+    }
+    observed[changed] = {"status": "PUBLISHED", "published_version": "v4",
+                         "candidate_version": "v4", "batch_ids": "daily_20261208"}[changed]
+    spark = MagicMock()
+    spark.table.return_value.columns = ["candidate_batch_ids"]
+
+    def execute_merge(statement, *, args):
+        # Apply the actual MERGE predicate to one predecessor row in a local
+        # relational fixture. Sort-array is the only Spark-specific expression.
+        predicate = statement.split("WHEN MATCHED AND ", 1)[1].split(" THEN UPDATE SET", 1)[0]
+        predicate = predicate.replace("t.", "").replace("sort_array(candidate_batch_ids)", "batch_ids")
+        predicate = predicate.replace("CAST(array('daily_20261209') AS ARRAY<STRING>)", "'daily_20261209'")
+        predicate = predicate.replace("<=>", "IS")
+        with sqlite3.connect(":memory:") as db:
+            actual, = db.execute(f"""
+                SELECT CASE WHEN {predicate} THEN 1 ELSE 0 END FROM (
+                    SELECT :existing_id publication_id, :existing_status status,
+                           :existing_prior published_version, :existing_version candidate_version,
+                           :existing_batches batch_ids
+                )""", {**args, "existing_id": observed["publication_id"],
+                        "existing_status": observed["status"], "existing_prior": observed["published_version"],
+                        "existing_version": observed["candidate_version"], "existing_batches": observed["batch_ids"]}).fetchone()
+        if actual:
+            observed.update(publication_id="new", status="TRANSFORMING",
+                            candidate_version="v3", batch_ids="daily_20261210")
+
+    spark.sql.side_effect = execute_merge
+    monkeypatch.setattr(policy, "read_publication", lambda *_: policy.Publication(
+        observed["publication_id"], observed["status"], observed["published_version"],
+        (observed["batch_ids"],), observed["candidate_version"]))
+    with pytest.raises(RuntimeError, match="changed before transformation"):
+        policy.begin_publication(spark, "publication", "new", "v3", ["daily_20261210"], previous)
+    assert observed["publication_id"] == "existing"
+
+
+def test_begin_curation_cannot_adopt_same_id_after_failed_fence(monkeypatch):
+    original = policy.Publication("collision", "TRANSFORMING", "v1", (), "v2")
+    monkeypatch.setattr(policy, "read_publication", lambda *_: original)
+    spark = MagicMock()
+    with pytest.raises(ValueError, match="generation"):
+        policy.begin_publication(spark, "publication", original.publication_id, "v2", (), original)
+    spark.sql.assert_not_called()
+
+
+def test_candidate_and_reader_reject_excessive_batches_instead_of_constructing_a_wider_query():
+    from datetime import date, timedelta
+    excessive = [f"daily_{date(2020, 1, 1) + timedelta(days=offset):%Y%m%d}" for offset in range(1001)]
+    with pytest.raises(ValueError, match="batch budget"):
+        policy.validated_batch_ids(excessive)
+
+
+@pytest.mark.parametrize("field", ["publication_id", "published_version", "candidate_version"])
+def test_publication_rejects_ambiguous_whitespace_envelopes(field):
+    with pytest.raises(RuntimeError, match="metadata"):
+        policy.read_publication(spark_for(**{field: "  valid  "}), "publication")

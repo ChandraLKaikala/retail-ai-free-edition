@@ -25,7 +25,7 @@ PROJECT_VERSION = "4.0-free-edition-e2e-2026-09-21"
 import uuid
 from datetime import datetime, timezone
 from retail_demo_scenarios import EXPANDED_V1_COUNTS
-from retail_publication import begin_publication, read_publication
+from retail_publication import MAX_CURATION_BATCHES, begin_publication, read_publication
 from retail_quality_policy import required_business_date_queries
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -52,7 +52,6 @@ CURATION_VERSION = "retail-curation-v4"
 publication = read_publication(spark, PUBLICATION)
 revision_refresh = publication is None or publication.published_version != CURATION_VERSION
 # Fail before opening a publication rather than partially committing a large backlog.
-MAX_CURATION_BATCHES = 1000
 batches = spark.sql(f"""
 SELECT batch_id, expected_rows FROM {MANIFEST} WHERE status IN ('BRONZE_WRITTEN', 'TRANSFORMED')
 ORDER BY batch_id LIMIT {MAX_CURATION_BATCHES + 1}

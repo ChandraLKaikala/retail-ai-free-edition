@@ -17,6 +17,7 @@ CANDIDATE_SCHEMA = "retail_v2_candidates"
 KINDS = ("stream", "money")
 SOURCE_SCHEMAS = ("retail_bronze", "retail_silver", "retail_gold", "retail_monitoring", "retail_realtime")
 CONTENT_SERIALIZATION = "spark-json-null-preserving-sorted-row-sha256-v1"
+MAX_DELTA_VERSION = 2**63 - 1
 
 
 def _json(value):
@@ -80,10 +81,11 @@ def _validate_receipt(receipt):
             raise ValueError("Unsafe pinned source identifier")
         if table.split(".")[1] not in SOURCE_SCHEMAS:
             raise ValueError("Candidate source is outside Retail project schemas")
-        if type(pin["version"]) is not int or pin["version"] < 0 or not isinstance(pin["table_id"], str):
+        if type(pin["version"]) is not int or not 0 <= pin["version"] <= MAX_DELTA_VERSION or not isinstance(pin["table_id"], str):
             raise ValueError("Invalid candidate source identity/version")
-        if str(UUID(pin["table_id"])) != pin["table_id"]:
-            raise ValueError("Candidate source UUID must be canonical")
+        identity = UUID(pin["table_id"])
+        if not identity.int or str(identity) != pin["table_id"]:
+            raise ValueError("Candidate source identity must be a nonzero canonical UUID")
     modules = receipt.get("module_sha256")
     if not isinstance(modules, dict) or not modules:
         raise ValueError("Candidate receipt must bind the reviewed module source")
@@ -135,11 +137,10 @@ def prepare_candidate_plan(frames, receipt, target_catalog, candidate_kind):
 
 
 def _verify_sources(spark, receipt):
+    from retail_candidate_release import table_pin
+
     for pin in receipt["sources"].values():
-        detail = spark.sql(f"DESCRIBE DETAIL {pin['table']}").first()
-        history = spark.sql(f"DESCRIBE HISTORY {pin['table']} LIMIT 1").first()
-        if (detail is None or history is None or detail.format.lower() != "delta"
-                or detail.id != pin["table_id"] or int(history.version) != pin["version"]):
+        if table_pin(spark, pin["table"]) != pin:
             raise RuntimeError("Source identity/head changed; obtain a fresh approved candidate plan")
 
 

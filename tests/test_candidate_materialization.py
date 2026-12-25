@@ -324,3 +324,49 @@ def test_create_only_sql_rejects_unowned_target_before_registering_view():
     with pytest.raises(ValueError, match="Unsafe isolated"):
         candidate._save_new(frames["order_state"], "workspace.retail_gold.live_sales_minute")
     assert not spark.views and not spark.queries and not spark.writes
+
+
+def test_candidate_source_replacement_while_reading_history_prevents_any_write(monkeypatch):
+    spark, frames, receipt = inputs()
+    sql = spark.sql
+
+    def replace_after_detail_read(statement):
+        result = sql(statement)
+        if statement.startswith("DESCRIBE HISTORY "):
+            spark.source_id = "22222222-2222-2222-2222-222222222222"
+        return result
+
+    monkeypatch.setattr(spark, "sql", replace_after_detail_read)
+    with pytest.raises(RuntimeError, match="identit"):
+        apply(spark, frames, receipt)
+    assert not spark.writes
+
+
+@pytest.mark.parametrize("malformed", [True, "7", 7.1, 2**63])
+def test_candidate_source_metadata_does_not_coerce_versions(monkeypatch, malformed):
+    spark, frames, receipt = inputs()
+    sql = spark.sql
+
+    def return_malformed_history(statement):
+        if statement.startswith("DESCRIBE HISTORY "):
+            return SimpleNamespace(first=lambda: SimpleNamespace(version=malformed))
+        return sql(statement)
+
+    monkeypatch.setattr(spark, "sql", return_malformed_history)
+    with pytest.raises((ValueError, RuntimeError), match="ersion"):
+        apply(spark, frames, receipt)
+    assert not spark.writes
+
+
+@pytest.mark.parametrize("pin", [
+    {"version": 2**63},
+    {"table_id": "00000000-0000-0000-0000-000000000000"},
+])
+def test_candidate_plan_rejects_inoperable_pin_without_spark_access(pin):
+    spark, frames, receipt = inputs()
+    receipt["sources"]["available_now"].update(pin)
+    fields = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+    receipt["receipt_sha256"] = candidate._digest(fields)
+    with pytest.raises(ValueError, match="version|identity"):
+        apply(spark, frames, receipt)
+    assert not spark.queries

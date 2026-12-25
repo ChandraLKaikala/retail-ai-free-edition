@@ -5,6 +5,7 @@ from datetime import date
 import re
 
 GROUP = "retail_silver_gold"
+MAX_CURATION_BATCHES = 1000
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,10 @@ def validate_table_identifier(table):
         raise ValueError("Invalid curation table identifier.")
 
 
+def _token(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) is not None
+
+
 def read_publication(spark, table):
     validate_table_identifier(table)
     columns = spark.table(table).columns
@@ -35,12 +40,11 @@ def read_publication(spark, table):
     if not rows:
         return None
     row = rows[0]
-    if (not isinstance(row.publication_id, str) or not row.publication_id.strip()
+    if (not _token(row.publication_id)
             or not isinstance(row.status, str)
             or row.status not in {"TRANSFORMING", "VERIFYING", "PUBLISHED"}
-            or not isinstance(row.candidate_version, str) or not row.candidate_version.strip()
-            or (row.published_version is not None and
-                (not isinstance(row.published_version, str) or not row.published_version.strip()))):
+            or not _token(row.candidate_version)
+            or (row.published_version is not None and not _token(row.published_version))):
         raise RuntimeError("Invalid Retail curation publication metadata.")
     batches = validated_batch_ids(row.batch_ids) if row.batch_ids is not None else None
     if row.status == "PUBLISHED" and row.published_version != row.candidate_version:
@@ -74,6 +78,8 @@ def published_frame(spark, table, statement, row_limit=1000, *, expected_publica
 def validated_batch_ids(batches):
     if not isinstance(batches, (list, tuple, set, frozenset)):
         raise ValueError("Expected an explicit collection of ingestion batch IDs.")
+    if len(batches) > MAX_CURATION_BATCHES:
+        raise ValueError("Ingestion manifest exceeds the curation batch budget.")
     values = list(batches)
     if any(not isinstance(batch, str) or not re.fullmatch(r"snapshot_v1|(?:daily_|expanded_v1_)[0-9]{8}", batch) for batch in values):
         raise ValueError("Unexpected ingestion manifest batch ID.")
@@ -92,24 +98,36 @@ def validated_batch_ids(batches):
 def begin_publication(spark, table, generation, version, batches, previous):
     validate_table_identifier(table)
     batch_ids = validated_batch_ids(batches)
-    if not isinstance(generation, str) or not generation.strip() or not isinstance(version, str) or not version.strip():
+    if not _token(generation) or not _token(version):
         raise ValueError("Candidate generation and transformation version are required.")
+    if previous is not None and generation == previous.publication_id:
+        raise ValueError("Candidate generation must differ from the predecessor.")
     if "candidate_batch_ids" not in spark.table(table).columns:
         spark.sql(f"ALTER TABLE {table} ADD COLUMNS (candidate_batch_ids ARRAY<STRING>)")
     literals = ", ".join(f"'{batch}'" for batch in batch_ids)
+    predecessor_batches = previous.candidate_batch_ids if previous is not None else None
+    predecessor_batch_sql = ("CAST(NULL AS ARRAY<STRING>)" if predecessor_batches is None else
+                             "CAST(array(" + ", ".join(f"'{batch}'" for batch in validated_batch_ids(predecessor_batches))
+                             + ") AS ARRAY<STRING>)")
     spark.sql(f"""
     MERGE INTO {table} t USING (
       SELECT :group AS dataset_group, :generation AS publication_id, :version AS candidate_version,
              CAST(array({literals}) AS ARRAY<STRING>) AS candidate_batch_ids
     ) s ON t.dataset_group = s.dataset_group
-    WHEN MATCHED AND t.publication_id = :previous THEN UPDATE SET
+    WHEN MATCHED AND t.publication_id = :previous AND t.status = :previous_status
+         AND t.candidate_version = :previous_candidate_version
+         AND t.published_version <=> :previous_published_version
+         AND sort_array(t.candidate_batch_ids) <=> {predecessor_batch_sql} THEN UPDATE SET
       publication_id = s.publication_id, candidate_version = s.candidate_version,
       candidate_batch_ids = s.candidate_batch_ids, status = 'TRANSFORMING', started_at = current_timestamp()
     WHEN NOT MATCHED AND :previous IS NULL THEN INSERT
       (dataset_group, publication_id, candidate_version, status, started_at, candidate_batch_ids)
     VALUES (s.dataset_group, s.publication_id, s.candidate_version, 'TRANSFORMING', current_timestamp(), s.candidate_batch_ids)
     """, args={"group": GROUP, "generation": generation, "version": version,
-               "previous": previous.publication_id if previous else None})
+               "previous": previous.publication_id if previous else None,
+               "previous_status": previous.status if previous else None,
+               "previous_candidate_version": previous.candidate_version if previous else None,
+               "previous_published_version": previous.published_version if previous else None})
     active = read_publication(spark, table)
     if (active is None or active.publication_id != generation or active.status != "TRANSFORMING"
             or active.candidate_version != version or active.candidate_batch_ids != batch_ids):
