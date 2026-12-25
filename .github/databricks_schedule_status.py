@@ -1,13 +1,12 @@
 """Inspect a bounded window of scheduled runs without starting any workloads."""
 
 from datetime import datetime, time, timedelta, timezone
-import json
 import re
 import subprocess
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from databricks_release_check import PROTECTED_RESOURCES, databricks_get
+from databricks_release_check import PROTECTED_RESOURCES, databricks_get, parse_release_evidence
 
 
 DAILY_CRON = re.compile(r"0 ([0-9]{1,2}) ([0-9]{1,2}) \* \* \?")
@@ -15,6 +14,12 @@ ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEU
 HISTORY_LIMIT = 25
 GRACE = timedelta(hours=2)
 TERMINAL_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+# Databricks Jobs API enum values. Unrecognized values are not evidence that
+# a run was manual, failed, or missing.
+TRIGGERS = {"CONTINUOUS", "CONTINUOUS_RESTART", "FILE_ARRIVAL", "JOB_COMPLETION",
+            "ONE_TIME", "PERIODIC", "RETRY", "RUN_JOB_TASK", "TABLE"}
+OUTCOMES = {"CANCELED", "DISABLED", "EXCLUDED", "FAILED", "MAXIMUM_CONCURRENT_RUNS_REACHED",
+            "SUCCESS", "SUCCESS_WITH_FAILURES", "TIMEDOUT", "UPSTREAM_CANCELED", "UPSTREAM_FAILED"}
 
 
 def latest_daily_tick(schedule, now):
@@ -29,6 +34,8 @@ def latest_daily_tick(schedule, now):
         return None
     try:
         clock = time(int(match[2]), int(match[1]))
+        if not re.fullmatch(r"[A-Za-z][A-Za-z_0-9+.-]*(?:/[A-Za-z_0-9+.-]+)*", timezone_id):
+            return None
         zone = ZoneInfo(timezone_id)
     except (ValueError, ZoneInfoNotFoundError):
         return None
@@ -61,18 +68,22 @@ def validated_history(runs, now, history_limit):
         if (type(identity) is not int or identity <= 0 or identity in seen
                 or type(stamp) is not int or stamp <= 0
                 or not isinstance(state, dict)
-                or not isinstance(run.get("trigger"), str) or not run["trigger"].strip()
+                or not isinstance(run.get("trigger"), str) or run["trigger"] not in TRIGGERS
                 or not isinstance(state.get("life_cycle_state"), str)
-                or not state["life_cycle_state"].strip()):
+                or state["life_cycle_state"] not in ACTIVE_STATES | TERMINAL_STATES):
             return None
         lifecycle = state["life_cycle_state"]
         result = state.get("result_state")
-        if result is not None and (not isinstance(result, str) or not result.strip()):
+        if result is not None and (not isinstance(result, str) or result not in OUTCOMES):
             return None
         if result == "SUCCESS" and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
             return None
         try:
             if start_time(run) > now:
+                return None
+            end = run.get("end_time", 0)
+            if (type(end) is not int or end < 0
+                    or (end and (end < stamp or datetime.fromtimestamp(end / 1000, timezone.utc) > now))):
                 return None
         except (ValueError, OverflowError, OSError, TypeError):
             return None
@@ -161,13 +172,19 @@ def recent_runs(job_id, now):
             text=True,
             timeout=30,
         )
-        data = json.loads(call.stdout)
-        if not isinstance(data, list) or any(
+        if len(call.stdout.encode("utf-8")) > 4 * 1024 * 1024:
+            raise ValueError("Oversized schedule history")
+        data = parse_release_evidence(call.stdout, expected_type=list)
+        if any(
             not isinstance(run, dict) or type(run.get("job_id")) is not int
             or str(run["job_id"]) != job_id
             for run in data
         ):
             sys.exit("Databricks Jobs history did not confirm the requested job.")
+        if len(data) > HISTORY_LIMIT or any(
+            type(run.get("start_time")) is not int or not start <= run["start_time"] <= end for run in data
+        ):
+            sys.exit("Databricks Jobs history exceeded its bounded observation window.")
         return data
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")

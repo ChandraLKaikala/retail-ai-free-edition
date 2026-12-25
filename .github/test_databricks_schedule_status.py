@@ -199,5 +199,36 @@ class ScheduleStatusTests(unittest.TestCase):
                 self.assertEqual(summarize(self.schedule, [run], self.now)["status"],
                                  "HISTORY_NOT_EVALUATED")
 
+    def test_invalid_timezone_and_unreported_enum_cannot_certify_a_missed_slot(self):
+        for zone in ("", "  ", "America/Chicago\x00"):
+            with self.subTest(zone=zone):
+                self.assertEqual(summarize({**self.schedule, "timezone_id": zone}, [], self.now)["status"],
+                                 "SCHEDULE_NOT_EVALUATED")
+        for run in (fake_run(101, self.tick, trigger="PERODIC"),
+                    fake_run(101, self.tick, state="FINSIHED", result="FAILED"),
+                    fake_run(101, self.tick, result="SUCCES")):
+            with self.subTest(run=run):
+                self.assertEqual(summarize(self.schedule, [run], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_inverted_or_future_end_time_cannot_certify_a_success(self):
+        record = fake_run(101, self.tick)
+        for end in (record["start_time"] - 1, int(self.now.timestamp() * 1000) + 10, False, "1"):
+            with self.subTest(end=end):
+                report = summarize(self.schedule, [dict(record, end_time=end)], self.now)
+                self.assertEqual(report["status"], "HISTORY_NOT_EVALUATED")
+                self.assertIsNone(report["latest_success"])
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_schedule_cli_rejects_duplicated_nonfinite_or_off_window_metadata(self, cli):
+        record = {**fake_run(101, self.tick), "job_id": 42}
+        legal = json.dumps([record])
+        for response in (legal.replace('"job_id": 42', '"job_id": 41, "job_id": 42'),
+                         legal.replace('"job_id": 42', '"job_id": 42, "extra": 1e999'),
+                         json.dumps([dict(record, start_time=record["start_time"] - 86400000 * 10)])):
+            cli.return_value = SimpleNamespace(stdout=response)
+            with self.assertRaisesRegex(SystemExit, "bounded run history|observation window"):
+                recent_runs("42", self.now)
+
+
 if __name__ == "__main__":
     unittest.main()

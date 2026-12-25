@@ -491,7 +491,7 @@ def smoke_check(summary, config):
         print(f"Verified {resource}")
 
 
-def parse_release_evidence(raw):
+def parse_release_evidence(raw, *, expected_type=dict):
     def unique_object(pairs):
         result = {}
         for key, value in pairs:
@@ -509,8 +509,8 @@ def parse_release_evidence(raw):
         return number
 
     result = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant, parse_float=finite_float)
-    if not isinstance(result, dict):
-        raise ValueError("Release evidence must be a JSON object")
+    if not isinstance(result, expected_type):
+        raise ValueError("Unexpected release evidence JSON type")
     return result
 
 
