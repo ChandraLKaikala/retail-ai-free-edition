@@ -6,6 +6,7 @@ from threading import Lock
 from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from itertools import islice
 from flask import Flask, request, jsonify
@@ -380,7 +381,15 @@ def consistent_score_groups(rows, total):
         if any(not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(row.get(key))) for key in fields):
             return False
         customers = int(row["customers"])
-        if not customers or max(int(row["churn_count"]), int(row["anomaly_count"])) > customers:
+        if not 0 < customers <= 2**63 - 1 or max(int(row["churn_count"]), int(row["anomaly_count"])) > customers:
+            return False
+    # Mirror Spark ROUND(AVG(binary_flag) * 100, 2) for both displayed totals.
+    for metric in ("churn", "anomaly"):
+        rate = str(total.get(f"{metric}_rate_pct"))
+        if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,2})?", rate):
+            return False
+        percentage = int(total[f"{metric}_count"]) / int(total["customers"]) * 100
+        if Decimal(rate) != Decimal(str(percentage)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
             return False
     return all(sum(int(row[key]) for row in details) == int(total[key]) for key in fields)
 

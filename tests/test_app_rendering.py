@@ -944,3 +944,40 @@ def test_sdk_default_empty_links_do_not_hide_complete_inline_rows(monkeypatch):
         import pytest
         with pytest.raises(RuntimeError):
             check(reply, "invalid", require_manifest=True)
+
+
+def test_cache_requires_rates_consistent_with_score_counts(monkeypatch):
+    app = load_retail_app(monkeypatch)
+    marker = {"status": "PUBLISHED", "publication_id": "p", "published_version": "v",
+              "candidate_version": "v", "published_at": "2025-01-01 00:00:00"}
+    monkeypatch.setattr(app, "read_publication", lambda: marker)
+    total = {"is_total": "1", "scoring_run_id": "run", "customers": "3",
+             "churn_count": "1", "churn_rate_pct": "33.33", "anomaly_count": "2", "anomaly_rate_pct": "66.67"}
+    segment = {**total, "is_total": "0", "segment_label": "Low frequency"}
+    for change in ({"churn_rate_pct": "99"}, {"anomaly_rate_pct": None},
+                   {"churn_rate_pct": "NaN"}, {"anomaly_rate_pct": "66.66"}, {}):
+        rows = [{**total, **change}, segment]
+        monkeypatch.setattr(app, "run_sql", lambda sql: rows if sql == app.METRIC_QUERIES["scores"] else [{"value": "1"}])
+        response = app.metrics()
+        if change:
+            assert app.metrics_cache["value"] is None
+            assert {"churn", "anomaly", "segments"} <= set(response["unavailable"])
+            assert "scoring_run_id" not in response
+        else:
+            assert app.metrics_cache["value"] == response
+            assert response["churn"]["churn_rate_pct"] == "33.33"
+
+
+def test_score_cache_preserves_half_up_rates_and_bounds_population(monkeypatch):
+    app = load_retail_app(monkeypatch)
+
+    def valid(customers, rate):
+        total = {"is_total": "1", "scoring_run_id": "r", "customers": str(customers),
+                 "churn_count": "1", "churn_rate_pct": rate, "anomaly_count": "0", "anomaly_rate_pct": "0.0"}
+        segment = {**total, "is_total": "0", "segment_label": "High frequency"}
+        return app.consistent_score_groups([total, segment], total)
+
+    assert valid(32, "3.13")
+    assert not valid(32, "3.12")
+    assert valid(2**63 - 1, "0")
+    assert not valid(2**63, "0")
