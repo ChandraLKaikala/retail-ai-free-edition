@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import sys
+import tempfile
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -40,7 +41,7 @@ def sql_contract():
     return columns, primary_key
 
 
-def file_evidence(data):
+def file_evidence(data, *, snapshot=None):
     metadata = os.fstat(data.fileno())
     size = metadata.st_size
     if not stat.S_ISREG(metadata.st_mode) or not 12 <= size <= MAX_BYTES:
@@ -58,6 +59,8 @@ def file_evidence(data):
         if seen > size:
             raise ValueError("Public Parquet file size changed while checking its digest")
         digest.update(block)
+        if snapshot is not None:
+            snapshot.write(block)
     if seen != size or os.fstat(data.fileno()).st_mtime_ns != metadata.st_mtime_ns:
         raise ValueError("Public Parquet file changed while checking its digest")
     data.seek(0)
@@ -65,7 +68,7 @@ def file_evidence(data):
 
 
 def file_digest(path):
-    with path.open("rb") as data:
+    with refresh.open_staged(path) as data:
         return file_evidence(data)[1]
 
 
@@ -80,8 +83,10 @@ def files_request(method, remote, local=None, *, expected_digest=None):
     if local is None:
         with opener.open(Request(target, method=method, headers=headers), timeout=45):
             return
-    with local.open("rb") as payload:
-        size, digest = file_evidence(payload)
+    # Keep the upload independent of subsequent changes to the runner path.
+    with refresh.open_staged(local) as data, tempfile.TemporaryFile() as payload:
+        size, digest = file_evidence(data, snapshot=payload)
+        payload.seek(0)
         if digest != expected_digest:
             raise ValueError("Public Parquet upload digest differs from the reviewed file")
         headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(size)})
@@ -213,7 +218,7 @@ def main(command):
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("Unexpected public history revision or branch")
     if command == "fetch":
-        if path.exists() or receipt.exists():
+        if any(item.exists() or item.is_symlink() for item in (path, receipt)):
             raise ValueError("Public history scratch file already exists")
         details = history.build(path)
         rows = details.get("rows")
@@ -226,7 +231,7 @@ def main(command):
         print("Validated source batch rows", rows, flush=True)
         print("Upstream dataset revision", upstream_revision, flush=True)
     elif command == "publish":
-        with receipt.open("rb") as stream:
+        with refresh.open_staged(receipt) as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")

@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from email.message import Message
 import hashlib
 from importlib.util import find_spec
 from io import BytesIO
@@ -43,7 +44,10 @@ class OpenPricesDownloadTests(unittest.TestCase):
                     history._export_revision()
 
     def test_metadata_cannot_overwrite_a_duplicate_provenance_value(self):
-        with patch.object(history, "_open", return_value=BytesIO(b'{"sha":"first","sha":"second"}')):
+        response = BytesIO(b'{"sha":"first","sha":"second"}')
+        response.headers = Message()
+        response.status = 200
+        with patch.object(history, "_open", return_value=response):
             with self.assertRaisesRegex(ValueError, "Duplicate public JSON field"):
                 history._metadata(history.SOURCE_URL)
 

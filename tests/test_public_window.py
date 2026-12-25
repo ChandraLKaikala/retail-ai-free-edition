@@ -4,6 +4,7 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from email.message import Message
 from unittest.mock import patch
 
 from public_data import refresh as runner
@@ -104,7 +105,7 @@ class PublicWindowTests(unittest.TestCase):
         from unittest.mock import MagicMock
 
         context = MagicMock()
-        context.__enter__.return_value = SimpleNamespace(status=200, read=lambda _: b'{"amount": 1000000000.00000001}')
+        context.__enter__.return_value = SimpleNamespace(status=200, headers=Message(), read=lambda _: b'{"amount": 1000000000.00000001}')
         with patch.object(runner, "build_opener") as opener:
             opener.return_value.open.return_value = context
             parsed = runner.fetch(runner.source.FEED_URL)
@@ -213,7 +214,7 @@ class PublicWindowTests(unittest.TestCase):
         for body in (b'{"items":[{"price":2,"price":3}]}', b'{"items":[{"price":NaN}]}'):
             with self.subTest(body=body), patch.object(runner, "build_opener") as opener:
                 context = MagicMock()
-                context.__enter__.return_value = SimpleNamespace(status=200, read=lambda _: body)
+                context.__enter__.return_value = SimpleNamespace(status=200, headers=Message(), read=lambda _: body)
                 opener.return_value.open.return_value = context
                 with self.assertRaisesRegex(ValueError, "Duplicate public JSON field|Nonfinite public JSON number"):
                     runner.fetch(runner.source.FEED_URL)
