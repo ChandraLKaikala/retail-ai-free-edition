@@ -98,3 +98,57 @@ def test_historical_bootstrap_refuses_ambiguous_receipt_or_later_ingestion():
     exec(block, scope)
     assert writes == []
     initializer.assert_not_called()
+
+
+def test_existing_snapshot_contents_are_checked_before_adoption():
+    from ast import literal_eval
+    from datetime import date
+    from types import SimpleNamespace
+
+    import pytest
+
+    source = NOTEBOOK.read_text(encoding="utf-8")
+    segment = source.split("# DBTITLE 1,Historical Snapshot and Existing Catalog Adoption", 1)[1]
+    block = compile(segment.split("# COMMAND ----------", 1)[0], "<adoption>", "exec")
+    tables = literal_eval(source.split("BASELINE_TABLES = ", 1)[1].split("}", 1)[0] + "}")
+    anchor = date(2026, 9, 21)
+    for fault in ("duplicates", "invalid_date", "gap", None):
+        calls = []
+        writes = []
+
+        def sql(query, args=None):
+            query = " ".join(query.split())
+            calls.append(query)
+            if query.startswith("SHOW TABLES"):
+                return SimpleNamespace(collect=lambda: [SimpleNamespace(tableName=t) for t in tables])
+            if query.startswith("SELECT dataset FROM"):
+                # Orders predate ingestion columns. Payments already have batch IDs.
+                assert "fixture.bronze.orders WHERE _batch_id" not in query
+                assert "fixture.bronze.payments WHERE _batch_id" in query
+                assert all(f"fixture.bronze.{t} " in query for t in tables)
+                return SimpleNamespace(collect=lambda: [SimpleNamespace(dataset="payments")]
+                                       if fault == "duplicates" else [])
+            if query.startswith("SELECT MIN"):
+                assert "_batch_id" not in query
+                return SimpleNamespace(first=lambda: SimpleNamespace(
+                    first_date=anchor, last_date=anchor, days=2 if fault == "gap" else 1,
+                    invalid=int(fault == "invalid_date")))
+            if query.startswith("SELECT"):
+                return SimpleNamespace(first=lambda: None, collect=lambda: [])
+            writes.append(query)
+
+        def table(name):
+            return SimpleNamespace(columns=["_batch_id"] if name.endswith(".payments") else [])
+
+        scope = dict(spark=SimpleNamespace(sql=sql, table=table), MANIFEST="fixture.manifest",
+                     BRONZE="fixture.bronze", SNAPSHOT="snapshot_v1", BASE=anchor, BASELINE_TABLES=tables)
+        if fault:
+            with pytest.raises(RuntimeError, match="Historical snapshot"):
+                exec(block, scope)
+            assert not writes
+        else:
+            exec(block, scope)
+            assert len(writes) == len(tables) + 1
+            assert writes[-1].startswith("INSERT INTO fixture.manifest")
+            assert "'BRONZE_WRITTEN'" in writes[-1]
+            assert calls.index(writes[0]) > next(i for i, q in enumerate(calls) if q.startswith("SELECT MIN"))
