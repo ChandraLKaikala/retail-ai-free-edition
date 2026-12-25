@@ -168,9 +168,15 @@ def verified_forecast_input_versions(spark, catalog):
     if publication is None or publication.status != "PUBLISHED":
         raise RuntimeError("Demand baseline has no committed curation")
     forecast_table = f"{catalog}.retail_ml.demand_forecast"
-    product_table = f"{catalog}.retail_silver.dim_products"
     forecast_pin = table_pin(spark, forecast_table)
-    product_pin = table_pin(spark, product_table)
+    source_pins = {
+        lineage_field: table_pin(spark, f"{catalog}.retail_silver.{source}")
+        for lineage_field, source in (
+            ("orders_delta_version", "fact_orders"),
+            ("order_items_delta_version", "fact_order_items"),
+            ("products_delta_version", "dim_products"),
+        )
+    }
     forecast_version = forecast_pin["version"]
     rows = spark.sql(f"""
         SELECT forecast_origin, curation_version, curation_publication_id, orders_delta_version,
@@ -186,12 +192,13 @@ def verified_forecast_input_versions(spark, catalog):
             or any(type(version) is not int or not 0 <= version <= 2**63 - 1 for version in
                    (row.orders_delta_version, row.order_items_delta_version, row.products_delta_version))):
         raise RuntimeError("Demand baseline lineage does not match committed curation")
-    if row.products_delta_version > product_pin["version"]:
-        raise RuntimeError("Demand baseline lineage points past the current product Delta version")
+    if any(getattr(row, field) > pin["version"] for field, pin in source_pins.items()):
+        raise RuntimeError("Demand baseline lineage points past a current source Delta version")
     require_forecast_coverage(spark, f"{catalog}.retail_monitoring", row.forecast_origin)
-    if (table_pin(spark, forecast_table)["table_id"] != forecast_pin["table_id"]
-            or table_pin(spark, product_table)["table_id"] != product_pin["table_id"]):
+    if table_pin(spark, forecast_table)["table_id"] != forecast_pin["table_id"]:
         raise RuntimeError("Physical Retail forecast table identity changed during validation")
+    if any(table_pin(spark, pin["table"])["table_id"] != pin["table_id"] for pin in source_pins.values()):
+        raise RuntimeError("Physical Retail forecast source identity changed during validation")
     if read_publication(spark, marker) != publication:
         raise RuntimeError("Curation publication changed during demand baseline validation")
     return forecast_version, row.products_delta_version
