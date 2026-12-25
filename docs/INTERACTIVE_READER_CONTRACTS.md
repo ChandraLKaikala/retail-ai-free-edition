@@ -87,3 +87,5 @@ Reordered, duplicate or malformed examples and unsupported extra statements
 cannot certify an answer. If recent runs change during evaluation, review the
 new outcomes and retry when stable. The case IDs and table schemas are
 unchanged. Run a fresh evaluation for optional acceptance of the updated source.
+
+The manual GenAI grouped-sales answers reconcile the date-and-channel grain of Gold before totaling amounts. Duplicate keys, missing or invalid amounts, and unsupported channels make the grouped report unavailable. The evaluation independently totals Silver order rows, where more than one order per date and channel is expected.

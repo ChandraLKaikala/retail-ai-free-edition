@@ -147,8 +147,7 @@ def test_quality_agent_reconciles_spark_rounding_and_rejects_mismatched_kpi(spar
 def test_actual_grouped_sales_sql_matches_closed_calendar_fixture(spark, metric):
     today = spark.sql("SELECT current_date() AS today").first().today
     oldest = today - timedelta(days=29)
-    data = [(today, "web", Decimal("1.10")), (today, "web", Decimal("2.20")),
-            (today, "store", Decimal("4.44")), (oldest, "web", Decimal("-1.00")),
+    data = [(today, "web", Decimal("3.30")), (today, "store", Decimal("4.44")), (oldest, "web", Decimal("-1.00")),
             (today - timedelta(days=30), "web", Decimal("999.00")),
             (today + timedelta(days=1), "web", Decimal("999.00"))]
     spark.createDataFrame(data, "order_date date, channel string, total_revenue decimal(22,2)").createTempView("agent_sales_fixture")
@@ -157,6 +156,36 @@ def test_actual_grouped_sales_sql_matches_closed_calendar_fixture(spark, metric)
         expected = ({"store": Decimal("4.44"), "web": Decimal("2.30")} if metric == "revenue_by_channel"
                     else {oldest.isoformat(): Decimal("-1.00"), today.isoformat(): Decimal("7.74")})
         assert result == {"status": "OK", "value": expected}
+    finally:
+        spark.catalog.dropTempView("agent_sales_fixture")
+
+
+def test_grouped_sales_reference_preserves_multiple_orders_per_date_and_channel(spark):
+    today = spark.sql("SELECT current_date() AS today").first().today
+    rows = [(today, "web", Decimal("1.10")), (today, "web", Decimal("2.20"))]
+    spark.createDataFrame(rows, "order_date date, channel string, net_revenue decimal(22,2)").createTempView("agent_order_fixture")
+    try:
+        scope = load("05_genai_agent.py", {"grouped_sales_statements"})
+        statements = scope["grouped_sales_statements"]("agent_order_fixture", "order_date", "net_revenue")
+        observations = spark.sql(statements["revenue_by_channel"]).collect()
+        assert [(row.dimension, row.val) for row in observations] == [("web", Decimal("3.30"))]
+    finally:
+        spark.catalog.dropTempView("agent_order_fixture")
+
+
+@pytest.mark.parametrize("metric", ["revenue_by_channel", "daily_sales_trend"])
+@pytest.mark.parametrize("bad_row", ["duplicate", "null_amount", "null_channel"])
+def test_grouped_sales_refuses_corrupt_gold_grain_instead_of_partial_amount(spark, metric, bad_row):
+    today = spark.sql("SELECT current_date() AS today").first().today
+    rows = [(today, "web", Decimal("1.10")), (today, "store", Decimal("4.44"))]
+    rows.append({
+        "duplicate": (today, "web", Decimal("2.20")),
+        "null_amount": (today, "mobile", None),
+        "null_channel": (today, None, Decimal("3.30")),
+    }[bad_row])
+    spark.createDataFrame(rows, "order_date date, channel string, total_revenue decimal(22,2)").createTempView("agent_sales_fixture")
+    try:
+        assert metric_tool(spark).get(metric)["status"] == "UNAVAILABLE"
     finally:
         spark.catalog.dropTempView("agent_sales_fixture")
 

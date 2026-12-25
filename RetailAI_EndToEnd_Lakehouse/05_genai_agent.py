@@ -10,6 +10,7 @@
 
 # MAGIC %md
 # MAGIC # 05 · GenAI Knowledge Base & Agentic AI System
+# MAGIC Grouped sales validate the published date/channel grain before summing Gold. Evaluation compares independently aggregated Silver orders.
 # MAGIC
 # MAGIC ## Architecture
 # MAGIC ```
@@ -214,12 +215,28 @@ class RetrievalTool:
         return hits
 
 
-def grouped_sales_statements(table, date_column, amount_column):
+def grouped_sales_statements(table, date_column, amount_column, *, curated=False):
+    # Gold has one row per date and channel. Silver has many valid orders
+    # per day and channel, so the independent comparison uses a different grain.
+    grain_check = f"AND COUNT(*) = COUNT(DISTINCT {date_column}, channel)" if curated else ""
     return {
-        metric: f"""SELECT {date_column if column == 'order_date' else 'channel'} AS dimension,
-                    ROUND(SUM({amount_column}),2) AS val, MAX(MAX({date_column})) OVER () AS report_date
-            FROM {table}
-            WHERE {date_column} BETWEEN date_sub(current_date(),29) AND current_date()
+        metric: f"""WITH in_scope AS (
+                SELECT {date_column}, channel, {amount_column}
+                FROM {table}
+                WHERE {date_column} BETWEEN date_sub(current_date(),29) AND current_date()
+            ), checked AS (
+                SELECT MAX({date_column}) AS report_date
+                FROM in_scope
+                HAVING COUNT(*) > 0 {grain_check}
+                   AND COUNT_IF(
+                       {amount_column} IS NULL OR isnan({amount_column})
+                       OR abs({amount_column}) = CAST('Infinity' AS DOUBLE)
+                       OR channel IS NULL OR channel NOT IN ('web', 'mobile', 'store')
+                   ) = 0
+            )
+            SELECT {date_column if column == 'order_date' else 'channel'} AS dimension,
+                   ROUND(SUM({amount_column}),2) AS val, MAX(report_date) AS report_date
+            FROM in_scope CROSS JOIN checked
             GROUP BY {date_column if column == 'order_date' else 'channel'}
             LIMIT {31 if column == 'order_date' else 21}"""
         for metric, column in GROUPED_SALES.items()
@@ -307,7 +324,7 @@ class MetricTool:
             return {"status":"UNAVAILABLE","message":"Customer evidence is missing, stale or invalid."}
         if isinstance(metric, str) and metric in GROUPED_SALES:
             table = f"{CAT}.retail_gold.daily_sales_summary"
-            statement = grouped_sales_statements(table, "order_date", "total_revenue")[metric]
+            statement = grouped_sales_statements(table, "order_date", "total_revenue", curated=True)[metric]
             now = datetime.now(timezone.utc).replace(tzinfo=None)
             try:
                 observed = grouped_sales_evidence(spark.sql(statement).collect(), metric, now)
