@@ -220,7 +220,8 @@ def complete_rows(response):
         if name in source and (type(value) is not int or value not in expected):
             raise RuntimeError(error)
     if (manifest.get("truncated") is not None and manifest["truncated"] is not False
-            or any(data.get(name) is not None for name in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+            or data.get("external_links") not in (None, [])
+            or any(data.get(name) is not None for name in ("next_chunk_index", "next_chunk_internal_link"))):
         raise RuntimeError(error)
     if "schema" in manifest and "columns" in schema:
         columns = schema["columns"]
@@ -229,6 +230,10 @@ def complete_rows(response):
                     type(column["position"]) is not int or column["position"] != index))
                        for index, column in enumerate(columns))):
             raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
+    # One inline chunk can report its byte count in three places. The
+    # service encoding may differ from a local JSON reserialization.
+    sizes = [source[key] for source, key in ((manifest, "total_byte_count"), (data, "byte_count"))
+             if key in source]
     if "chunks" in manifest:
         parts = manifest["chunks"]
         if not isinstance(parts, list) or len(parts) != manifest.get("total_chunk_count", int(bool(rows))):
@@ -237,6 +242,10 @@ def complete_rows(response):
                       or any(type(parts[0].get(key)) is not int or parts[0][key] != expected
                              for key, expected in (("chunk_index", 0), ("row_offset", 0), ("row_count", len(rows))))):
             raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+        if parts and "byte_count" in parts[0]:
+            sizes.append(parts[0]["byte_count"])
+    if any(type(size) is not int or not 0 <= size < 2**63 or size != sizes[0] for size in sizes):
+        raise RuntimeError("Warehouse inline byte counts are inconsistent.")
     return rows
 
 
