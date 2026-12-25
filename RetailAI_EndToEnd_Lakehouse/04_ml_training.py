@@ -652,10 +652,11 @@ stage_table = f"{ML}.score_staging"
 def stage_scores():
     if spark.catalog.tableExists(active_table) != (active_predecessor is not None):
         raise RuntimeError("The active score table appeared or disappeared before staging")
-    if active_predecessor is not None and spark.catalog.tableExists(stage_table):
-        active_id = spark.sql(f"DESCRIBE DETAIL {active_table}").first().id
-        staging_id = spark.sql(f"DESCRIBE DETAIL {stage_table}").first().id
-        if active_id != active_predecessor["table_id"] or active_id == staging_id:
+    if active_predecessor is not None:
+        if table_pin(spark, active_table) != active_predecessor:
+            raise RuntimeError("Unsafe active score generation before staging")
+        if (spark.catalog.tableExists(stage_table)
+                and table_pin(spark, stage_table)["table_id"] == active_predecessor["table_id"]):
             raise RuntimeError("Unsafe active score or staging table identity")
     # One shared staging commit. Pin it before any reconciliation or publication.
     candidate.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(stage_table)
@@ -700,6 +701,7 @@ def commit_stage(stage_pin):
     exists = spark.catalog.tableExists(active_table)
     if exists != (active_predecessor is not None):
         raise RuntimeError("The active score table appeared or disappeared during scoring")
+    expected_destination = active_predecessor
     if exists:
         columns = set(spark.table(active_table).columns)
         additions = {"segment_label":"STRING","scoring_run_id":"STRING","active_days_90d":"BIGINT","recency_days":"BIGINT","orders_30d":"BIGINT","tenure_days":"BIGINT",
@@ -709,8 +711,8 @@ def commit_stage(stage_pin):
             raise RuntimeError("The active score generation changed before publication")
         if missing:
             spark.sql(f"ALTER TABLE {active_table} ADD COLUMNS ({','.join(missing)})")
-            expected = {**active_predecessor, "version": active_predecessor["version"] + 1}
-            if table_pin(spark, active_table) != expected:
+            expected_destination = {**active_predecessor, "version": active_predecessor["version"] + 1}
+            if table_pin(spark, active_table) != expected_destination:
                 raise RuntimeError("Unexpected active score generation after adding columns")
         statement = f"INSERT OVERWRITE TABLE {active_table} BY NAME SELECT * FROM {stage_source}"
     else:
@@ -719,6 +721,11 @@ def commit_stage(stage_pin):
     # with the same version number during destination checks or schema changes.
     if table_pin(spark, stage_table) != stage_pin:
         raise RuntimeError("Score staging changed during destination preparation")
+    if published_input() != (curation_version, publication_id):
+        raise RuntimeError("Curation publication changed during score destination preparation")
+    if (spark.catalog.tableExists(active_table) != exists
+            or (exists and table_pin(spark, active_table) != expected_destination)):
+        raise RuntimeError("The active score generation changed during destination preparation")
     spark.sql(statement)
 
 expected_rows = publish_scores(stage_scores, reconcile_stage, commit_stage)

@@ -78,7 +78,7 @@ def test_stable_stage_does_not_authorize_overwriting_an_intervening_active_write
 
 def test_only_the_expected_schema_upgrade_may_advance_the_predecessor():
     expected = {**LIVE, "version": 11}
-    assert commit_with_writer(PIN, True, seen=[LIVE, expected], needs_upgrade=True).startswith("INSERT OVERWRITE")
+    assert commit_with_writer(PIN, True, seen=[LIVE, expected, expected], needs_upgrade=True).startswith("INSERT OVERWRITE")
     for changed in [{**expected, "version": 12}, {**expected, "table_id": PIN["table_id"]}]:
         with pytest.raises(RuntimeError, match="active score"):
             commit_with_writer(PIN, True, seen=[LIVE, changed], needs_upgrade=True)
@@ -89,7 +89,7 @@ def test_staging_must_not_write_through_an_alias_of_the_active_table():
     spark.catalog.tableExists.return_value = True
     spark.sql.return_value.first.return_value = SimpleNamespace(id=LIVE["table_id"])
     scope = dict(candidate=candidate, spark=spark, active_predecessor=LIVE, stage_table=STAGE,
-                 active_table=ACTIVE, table_pin=lambda *_: {**PIN, "table_id": LIVE["table_id"]})
+                 active_table=ACTIVE, table_pin=lambda _, table: LIVE if table == ACTIVE else {**PIN, "table_id": LIVE["table_id"]})
     stage = next(n for n in ast.parse(NOTEBOOK.read_text()).body if getattr(n, "name", "") == "stage_scores")
     exec(compile(ast.Module(body=[stage], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
     with pytest.raises(RuntimeError, match="active score"):
@@ -104,3 +104,38 @@ def test_staging_replacement_during_destination_preflight_cannot_publish(exists,
     with pytest.raises(RuntimeError, match="staging"):
         commit_with_writer([PIN, replacement], exists, predecessor=LIVE if exists else None,
                            needs_upgrade=needs_upgrade, seen=[LIVE, {**LIVE, "version": 11}])
+
+
+def test_active_generation_is_rechecked_after_stage_verification():
+    mutated = {**LIVE, "version": LIVE["version"] + 1}
+    with pytest.raises(RuntimeError, match="active score"):
+        commit_with_writer(PIN, True, seen=[LIVE, mutated])
+
+
+def test_score_commit_rechecks_published_input_after_destination_preflight():
+    module = ast.parse(NOTEBOOK.read_text())
+    function = next(n for n in module.body if getattr(n, "name", "") == "commit_stage")
+    spark = MagicMock()
+    spark.catalog.tableExists.return_value = True
+    spark.table.return_value.columns = COLUMNS
+    observations = iter([("v2", "receipt"), ("v2", "other")])
+    scope = dict(spark=spark, stage_table=STAGE, active_table=ACTIVE, active_predecessor=LIVE,
+                 table_pin=lambda _, table: LIVE if table == ACTIVE else PIN,
+                 published_input=lambda: next(observations), curation_version="v2",
+                 publication_id="receipt")
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
+    with pytest.raises(RuntimeError, match="Curation publication changed"):
+        scope["commit_stage"](PIN)
+    spark.sql.assert_not_called()
+
+
+def test_score_staging_cannot_ignore_concurrent_active_update_when_stage_is_absent():
+    candidate, spark = MagicMock(), MagicMock()
+    spark.catalog.tableExists.side_effect = lambda table: table == ACTIVE
+    scope = dict(candidate=candidate, spark=spark, active_predecessor=LIVE, stage_table=STAGE,
+                 active_table=ACTIVE, table_pin=lambda *_: {**LIVE, "version": LIVE["version"] + 1})
+    stage = next(n for n in ast.parse(NOTEBOOK.read_text()).body if getattr(n, "name", "") == "stage_scores")
+    exec(compile(ast.Module(body=[stage], type_ignores=[]), str(NOTEBOOK), "exec"), scope)
+    with pytest.raises(RuntimeError, match="active score"):
+        scope["stage_scores"]()
+    assert not candidate.write.mock_calls
