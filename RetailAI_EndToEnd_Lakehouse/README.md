@@ -403,6 +403,10 @@ Training and scoring verify one consistent committed curation marker before and 
 
 Pinned score readers validate the catalog identifier and require a nonnegative integer Delta version before creating temporary views. Invalid history fails closed; workspace validation is pending.
 
+Training and evaluation verify the incumbent registry identity before loading its churn artifact for holdout comparison. Registration rechecks the curation publication before writing the weekly receipt. If the publication changed during registration or an insert-only merge returned another candidate, inspect the original training run and weekly receipt before retrying. Leave existing registrations and release records intact.
+
+Daily scoring compares the customer ID and each staged activity feature with the pinned inputs. Older models without tenure must still produce null tenure. Models that use tenure must match the exact value for each customer.
+
 Before loading a scoring release, the ML task records the existing `retail_ml.churn_predictions` Delta ID and version or its absence. The task refuses staging if the existing staging and active tables share a physical ID. Before publishing, it checks the active table again and stops on an unexpected creation, removal, replacement or version change. When the reviewed additive upgrade is needed, the same table must advance by one version. On a conflict, reconcile the latest active scores and wait for any other writer to finish before retrying the ML task. Never delete a score table or restore a prior version just to clear this check.
 
 The ML task materializes bounded prediction batches in `retail_ml.score_staging`. It checks unique customer keys, exact eligible population, probabilities, segment labels and model lineage. A single Delta overwrite of the existing `retail_ml.churn_predictions` is the publish operation. The table retains its UC identifier and grants. Segment, anomaly and summary projections read this table and expose the same `scoring_run_id`. The app groups churn, segments and anomalies in one statement. Notebook reports pin a Delta version before executing multiple queries.
