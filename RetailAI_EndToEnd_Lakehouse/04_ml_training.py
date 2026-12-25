@@ -172,10 +172,13 @@ def load_release(payload):
         ref = payload[name]
         full_name = f"{ML}.{name}"
         version = str(ref["version"])
-        if not re.fullmatch(r"[1-9][0-9]*", version) or ref["uri"] != f"models:/{full_name}/{version}":
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", version) or int(version) > 2**63 - 1 or ref["uri"] != f"models:/{full_name}/{version}":
             raise ValueError("Release URI and version mismatch")
+        if not isinstance(ref.get("run_id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref["run_id"]):
+            raise ValueError("Release registration identity, status or run mismatch")
         actual = registry.get_model_version(full_name,ref["version"])
-        if (actual.name != full_name or str(actual.version) != version or actual.status != "READY"
+        if (getattr(actual, "name", None) != full_name or str(getattr(actual, "version", "")) != version
+                or getattr(actual, "status", None) != "READY"
                 or not ref["run_id"] or actual.run_id != ref["run_id"]):
             raise ValueError("Release registration identity, status or run mismatch")
     if payload["segmentation_model"]["run_id"] != payload["churn_model"]["run_id"]:
@@ -210,8 +213,20 @@ def artifact_digest(uri):
         return digest.hexdigest()
 
 def verified_version(name, uri, example):
+    allowed = {"churn_model": "churn_pipeline", "segmentation_model": "segmentation_pipeline"}
+    path = allowed.get(name)
+    match = re.fullmatch(r"runs:/([A-Za-z0-9_-]{1,64})/([A-Za-z0-9_-]+)", uri) if isinstance(uri, str) else None
+    if path is None or match is None or match[2] != path:
+        raise ValueError("Registry source artifact identity does not match the requested model")
     full_name = f"{ML}.{name}"
-    run_id = uri.split("/")[1]
+    run_id = match[1]
+
+    def version_identity(value):
+        identity = str(value)
+        if (type(value) not in (int, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", identity)
+                or int(identity) > 2**63 - 1):
+            return None
+        return identity
     # UC can finish registration before the client receives its acknowledgement.
     # An interrupted release reuses the exact version for the original training run.
     existing = []
@@ -229,9 +244,8 @@ def verified_version(name, uri, example):
         if len(page) > 100:
             raise RuntimeError("Registry returned an oversized recovery page")
         for item in page:
-            identity = str(item.version)
-            if (item.name != full_name or not identity.isascii()
-                    or not identity.isdecimal() or int(identity) < 1
+            identity = version_identity(getattr(item, "version", None))
+            if (getattr(item, "name", None) != full_name or identity is None
                     or identity in seen_versions):
                 raise RuntimeError("Registry returned invalid or duplicate version identity")
             seen_versions.add(identity)
@@ -239,7 +253,8 @@ def verified_version(name, uri, example):
         token = getattr(page, "token", None)
         if token is None:
             break
-        if not isinstance(token, str) or not token or token in seen_tokens:
+        if (not isinstance(token, str) or not token or len(token) > 4096
+                or token in seen_tokens):
             raise RuntimeError("Registry returned an invalid or repeated pagination token")
         seen_tokens.add(token)
     else:
@@ -249,15 +264,17 @@ def verified_version(name, uri, example):
     if len(matches)>=2 and not usable:
         raise RuntimeError(f"{name} exceeded the two registration attempts for this run")
     version = usable[-1] if usable else mlflow.register_model(uri,full_name,await_registration_for=0)
-    registry_version = str(version.version)
-    if version.name != full_name or not re.fullmatch(r"[1-9][0-9]*", registry_version):
+    registry_version = version_identity(getattr(version, "version", None))
+    if (getattr(version, "name", None) != full_name or registry_version is None
+            or getattr(version, "run_id", None) not in (None, run_id)):
         raise RuntimeError("Registry returned an unexpected registration identity")
     for _ in range(12):
         if version.status!="PENDING_REGISTRATION":
             break
         time.sleep(5)
         version = registry.get_model_version(full_name, registry_version)
-        if version.name != full_name or str(version.version) != registry_version:
+        if (getattr(version, "name", None) != full_name or version_identity(getattr(version, "version", None)) != registry_version
+                or getattr(version, "run_id", None) not in (None, run_id)):
             raise RuntimeError("Registry polling returned an unexpected version identity")
     if version.status != "READY" or version.run_id != run_id:
         raise RuntimeError(f"{name} v{version.version} status {version.status}: verified run required")

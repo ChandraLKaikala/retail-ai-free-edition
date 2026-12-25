@@ -537,3 +537,5 @@ preview = reconcile_interrupted_start(spark, dbutils.fs, **inputs)
 6. If acknowledgment or readback fails, inspect the exact invocation and generation in `stream_executions` before considering another review. A terminal receipt cannot be applied twice. Do not synthesize a completion or reset the checkpoint. Use maintenance inspection to check the independent backlog, file and retention safeguards.
 
 Curation begins with a conditional update against the full predecessor marker: generation, status, versions and sorted batch membership. Notebook and helper entry points share the 1,000-batch cap. Generation and transformation IDs are canonical tokens; a new invocation cannot reuse its predecessor generation.
+
+Model registration uses the reviewed per-model artifact path and requires a canonical positive registry version within the signed 64-bit range. Recovery rejects malformed pagination tokens and stops polling if the observed version belongs to a different training run. Daily scoring rejects unsafe run IDs and registries with an invalid version before loading the existing artifacts.

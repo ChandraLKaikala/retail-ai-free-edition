@@ -73,3 +73,84 @@ def test_registration_requires_the_exact_model_and_version_before_artifact_load(
     with pytest.raises(RuntimeError, match="identity"):
         scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
     mlflow.sklearn.load_model.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", ["01", True, "9" * 40])
+def test_registry_search_cannot_alias_or_exhaust_version_identity(invalid):
+    from unittest.mock import Mock
+
+    fn = next(node for node in ast.parse(SOURCE.read_text()).body if getattr(node, "name", "") == "verified_version")
+    registry, mlflow = Mock(), Mock()
+    registry.search_model_versions.return_value = [
+        SimpleNamespace(name="demo.retail_ml.churn_model", version=invalid, run_id="abc", status="READY")
+    ]
+    scope = dict(registry=registry, mlflow=mlflow, ML="demo.retail_ml", re=re,
+                 time=SimpleNamespace(sleep=lambda _: None), MlflowException=RuntimeError)
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<registration>", "exec"), scope)
+    with pytest.raises(RuntimeError, match="invalid or duplicate"):
+        scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
+    mlflow.register_model.assert_not_called()
+    mlflow.sklearn.load_model.assert_not_called()
+
+
+def test_registration_polling_refuses_a_version_from_another_training_run():
+    from unittest.mock import Mock
+
+    fn = next(node for node in ast.parse(SOURCE.read_text()).body if getattr(node, "name", "") == "verified_version")
+    registry, mlflow = Mock(), Mock()
+    name = "demo.retail_ml.churn_model"
+    registry.search_model_versions.return_value = [SimpleNamespace(
+        name=name, version="1", status="PENDING_REGISTRATION", run_id="abc",
+    )]
+    registry.get_model_version.side_effect = [
+        SimpleNamespace(name=name, version="1", status="PENDING_REGISTRATION", run_id="other"),
+        AssertionError("Do not poll after a foreign writer appears"),
+    ]
+    scope = dict(registry=registry, mlflow=mlflow, ML="demo.retail_ml", re=re,
+                 time=SimpleNamespace(sleep=lambda _: None), MlflowException=RuntimeError)
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<registration>", "exec"), scope)
+    with pytest.raises(RuntimeError, match="identity"):
+        scope["verified_version"]("churn_model", "runs:/abc/churn_pipeline", [1])
+    mlflow.sklearn.load_model.assert_not_called()
+
+
+def test_release_receipt_rejects_artifact_reference_with_path_separators():
+    load, payload, downloaded = load_fixture()
+    for name in ("churn_model", "segmentation_model"):
+        payload[name]["run_id"] = "run/.."
+    payload["anomaly_uri"] = "runs:/run/../anomaly_pipeline"
+    with pytest.raises(ValueError, match="identity"):
+        load(payload)
+    assert not downloaded
+
+
+def test_registry_recovery_cannot_allocate_after_wrong_artifact_or_unbounded_page():
+    from unittest.mock import Mock
+
+    fn = next(node for node in ast.parse(SOURCE.read_text()).body if getattr(node, "name", "") == "verified_version")
+    registry, mlflow = Mock(), Mock()
+
+    class Page(list):
+        token = "a" * 4097
+
+    registry.search_model_versions.return_value = Page()
+    scope = dict(registry=registry, mlflow=mlflow, ML="demo.retail_ml", re=re,
+                 time=SimpleNamespace(sleep=lambda _: None), MlflowException=RuntimeError)
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<registration>", "exec"), scope)
+    verify = scope["verified_version"]
+    with pytest.raises(ValueError, match="artifact identity"):
+        verify("segmentation_model", "runs:/abc/churn_pipeline", [1])
+    registry.search_model_versions.assert_not_called()
+    with pytest.raises(RuntimeError, match="pagination"):
+        verify("churn_model", "runs:/abc/churn_pipeline", [1])
+    registry.search_model_versions.assert_called_once()
+    mlflow.register_model.assert_not_called()
+
+
+def test_daily_loader_rejects_out_of_range_weekly_model_version():
+    load, payload, downloaded = load_fixture()
+    payload["churn_model"]["version"] = str(2**63)
+    payload["churn_model"]["uri"] = f"models:/fixture.churn_model/{2**63}"
+    with pytest.raises(ValueError, match="version mismatch"):
+        load(payload)
+    assert not downloaded
