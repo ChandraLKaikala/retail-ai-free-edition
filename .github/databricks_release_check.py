@@ -146,6 +146,15 @@ def check_plan(plan):
                 sys.exit(f"Invalid Databricks deployment plan state: {resource}")
 
     for resource, (identity_key, identity) in PROTECTED_RESOURCES.items():
+        # Another logical resource of the same kind must not compete for
+        # the adopted identity, even if its own action looks harmless.
+        kind = resource.split(".", 1)[0]
+        for other, candidate in entries.items():
+            if other == f"resources.{resource}" or not other.startswith(f"resources.{kind}."):
+                continue
+            for state in (candidate.get("remote_state"), (candidate.get("new_state") or {}).get("value")):
+                if isinstance(state, dict) and str(state.get(identity_key)) == identity:
+                    sys.exit(f"Conflicting protected resource binding for {resource} and {other}")
         entry = entries.get(f"resources.{resource}", {})
         actual = (entry.get("remote_state") or {}).get(identity_key)
         if type(actual) not in (str, int) or str(actual) != identity:
@@ -196,6 +205,10 @@ def databricks_get(kind, identity):
     id_value = data.get(identity_fields[kind])
     if type(id_value) not in (str, int) or str(id_value) != str(identity):
         sys.exit(f"Read-only Databricks response did not confirm the requested {kind} identity.")
+    if ("error_code" in data or data.get("error") is not None
+            or data.get("has_more", False) is not False
+            or any(data.get(token) not in (None, "") for token in ("next_page_token", "prev_page_token"))):
+        sys.exit(f"Databricks returned a failed or incomplete {kind} readback.")
     required = {"jobs": "settings", "pipelines": "spec"}.get(kind)
     if required and not isinstance(data.get(required), dict):
         sys.exit(f"Read-only Databricks response lacks valid {kind} configuration.")
@@ -403,7 +416,32 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             return binding[1]
         return pipeline_id
 
+    def recipients(settings):
+        # Jobs returns empty notification blocks even when none are configured.
+        # Compare destinations by event, independent of recipient order.
+        result = {}
+        for channel in ("email_notifications", "webhook_notifications"):
+            events = settings.get(channel, {})
+            if not isinstance(events, dict):
+                mismatch()
+            for event, values in events.items():
+                if not event.startswith("on_"):
+                    continue
+                if not isinstance(values, list):
+                    mismatch()
+                ids = [item.get("id") if channel == "webhook_notifications" and isinstance(item, dict)
+                       else item if channel == "email_notifications" else None for item in values]
+                if any(type(item) is not str or not item.strip() for item in ids):
+                    mismatch()
+                if ids:
+                    result[channel, event] = sorted(ids)
+        return result
+
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
+    # Compare configured run_as, not the service-derived run_as_user_name.
+    if (any(observed.get(field) != expected.get(field) for field in ("run_as", "trigger", "continuous"))
+            or recipients(observed) != recipients(expected)):
+        mismatch()
     if target_tasks.keys() != actual_tasks.keys():
         mismatch()
     for job in (observed, expected):
@@ -416,8 +454,12 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
         actual = actual_tasks[key]
         if any(CLASSIC_COMPUTE_KEYS.intersection(task) or task.get("libraries") for task in (actual, target)):
             mismatch(key)
-        kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
-        actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
+        if (type(target.get("disabled", False)) is not bool
+                or actual.get("disabled", False) is not target.get("disabled", False)
+                or recipients(actual) != recipients(target)):
+            mismatch(key)
+        kinds = {name for name in target if name.endswith("_task")}
+        actual_kinds = {name for name in actual if name.endswith("_task")}
         if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
             mismatch(key)
         kind, = kinds

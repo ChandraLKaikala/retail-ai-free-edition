@@ -99,3 +99,9 @@ The new UTC corrections retain existing timestamp schemas and resource identitie
 A current monetary or stream reconciliation receipt must bind the corrected module hashes, complete retained source history and exact UTC interval. Do not reuse a no-change receipt or cut over only new batches. Existing historical timestamps are not automatically shifted or repaired: inspect their actual originating runtime timezone, raw/source instants, downstream consumers and retained history first. Any resulting historical mutation, native candidate execution, deployment, consumer cutover or permission change requires separate approval.
 
 The read-only schedule helper now reports unknown malformed schedule metadata while retaining observed failure history. It does not authorize a schedule change. Effective App grants, protected deployment policy, actual serverless resources, shared quotas and native plans remain separately blocked until access is restored.
+
+### Operator checks for the saved plan and readback
+
+A second resource key of the same kind cannot claim a protected binding. The saved job and live readback must match the target execution identity, triggers, continuous mode, task enablement and job/task notification destinations. Empty notification lists and reordered recipients are equivalent. An extra null task type, an error response or an incomplete page prevents acceptance. Schedule history rejects terminal durations longer than the elapsed interval.
+
+The retained Retail plan passed a local replay of these checks. That replay does not establish live state or authorize deployment. Use a current reviewed plan for a release.

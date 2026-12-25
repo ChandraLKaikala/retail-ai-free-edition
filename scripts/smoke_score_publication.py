@@ -52,9 +52,14 @@ def execute_smoke_statement(api, warehouse, query, expected="SUCCEEDED",
         raise
     if state != expected:
         raise RuntimeError(f"Unexpected terminal smoke statement status: {state}")
+    if clock() >= deadline:
+        raise TimeoutError("Smoke statement exceeded its budget")
     if expected == "FAILED":
         error = getattr(result.status, "error", None)
-        if "injected score failure" not in (getattr(error, "message", "") or ""):
+        message = getattr(error, "message", "") or ""
+        # A parser or permissions error may merely echo the failing SQL text.
+        if not re.fullmatch(r"(?:\[USER_RAISED_EXCEPTION\]\s+)?injected score failure"
+                            r"(?:\s+SQLSTATE:\s+P0001)?", message.strip()):
             raise RuntimeError("Smoke test failed for a reason other than the injected failure.")
     return checked_inline_rows(result, "Smoke statement returned incomplete readback")
 
@@ -65,8 +70,23 @@ def check(client, warehouse):
     suffix = uuid.uuid4().hex
     active = f"workspace.retail_ml.score_smoke_{suffix}_active"
     staged = f"workspace.retail_ml.score_smoke_{suffix}_stage"
-    created = []
+    created = {}
     uncertain = False
+
+    def verify_identity(table):
+        nonlocal uncertain
+        try:
+            identity = client.tables.get(table).table_id
+            if not isinstance(identity, str) or not identity.strip() or created.get(table, identity) != identity:
+                raise RuntimeError("Smoke fixture identity changed or is unavailable")
+            created[table] = identity
+        except Exception:
+            uncertain = True
+            raise
+
+    def verify_fixtures():
+        for table in created:
+            verify_identity(table)
 
     def sql(query, expected="SUCCEEDED"):
         nonlocal uncertain
@@ -82,17 +102,19 @@ def check(client, warehouse):
        FROM range(2)"""
     try:
         sql(f"CREATE TABLE {active} USING DELTA AS {rows}")
-        created.append(active)
+        verify_identity(active)
         versions = sql(f"DESCRIBE HISTORY {active} LIMIT 1")
         if len(versions) != 1 or not versions[0] or not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(versions[0][0])):
             raise RuntimeError("Smoke fixture did not return one valid Delta version")
         version = int(versions[0][0])
         sql(f"CREATE TABLE {staged} USING DELTA AS SELECT * EXCEPT(scoring_run_id),'new' scoring_run_id FROM {active}")
-        created.append(staged)
+        verify_identity(staged)
         cols="* EXCEPT(scoring_run_id)"
+        verify_fixtures()
         sql(f"INSERT OVERWRITE TABLE {active} BY NAME SELECT {cols}, IF(customer_id='C1',raise_error('injected score failure'),scoring_run_id) scoring_run_id FROM {staged}","FAILED")
         if sql(f"SELECT scoring_run_id, count(*) FROM {active} GROUP BY scoring_run_id") != [["old", "2"]]:
             raise RuntimeError("Failed overwrite did not preserve the prior score run")
+        verify_fixtures()
         sql(f"INSERT OVERWRITE TABLE {active} BY NAME SELECT * FROM {staged}")
         for name, view in output_queries(active).items():
             expected_rows = "1" if name in {"anomaly_summary", "anomaly_kpi"} else "2"
@@ -100,12 +122,14 @@ def check(client, warehouse):
                 raise RuntimeError("Published projection does not match the new score run and row count")
         if sql(f"SELECT scoring_run_id, count(*) FROM {active} VERSION AS OF {version} GROUP BY scoring_run_id") != [["old", "2"]]:
             raise RuntimeError("Pinned score reader did not preserve the prior run")
+        verify_fixtures()
         print("Failed Delta overwrite preserved old scores. All five new projections agree after commit. Pinned reader retained old generation.")
     finally:
         if uncertain:
-            print(f"SQL completion uncertain. Review fixture ownership and statement state before cleanup: {active}, {staged}")
+            print(f"SQL completion or fixture identity uncertain. Review fixture ownership and statement state before cleanup: {active}, {staged}")
         else:
             for owned_table in reversed(created):
+                verify_identity(owned_table)
                 sql(f"DROP TABLE {owned_table}")
 
 

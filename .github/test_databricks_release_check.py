@@ -44,6 +44,16 @@ class DeploymentPlanTests(unittest.TestCase):
         }
         self.protected = next(iter(self.plan["plan"]))
 
+    def test_another_resource_cannot_claim_an_adopted_binding(self):
+        for resource, (field, identity) in PROTECTED_RESOURCES.items():
+            kind = resource.split(".", 1)[0]
+            for state in ({"remote_state": {field: identity}},
+                          {"new_state": {"value": {field: identity}}}):
+                plan = copy.deepcopy(self.plan)
+                plan["plan"][f"resources.{kind}.alias"] = {"action": "update", **state}
+                with self.subTest(resource=resource, state=state), self.assertRaisesRegex(SystemExit, "binding"):
+                    check_plan(plan)
+
     def test_install_allows_new_resource_without_recreating_an_adopted_resource(self):
         self.plan["plan"]["resources.jobs.new_job"] = {"action": "create"}
         check_plan(self.plan)
@@ -460,6 +470,34 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
                                 {"resources": {"jobs": {"example": self.target}}},
                             )
 
+    def test_service_defaults_do_not_change_execution_policy(self):
+        observed = copy.deepcopy(self.live)
+        observed.update(email_notifications={}, webhook_notifications={}, run_as_user_name="derived")
+        observed["tasks"][0].update(disabled=False, email_notifications={"on_failure": []})
+        check_job_entrypoints(observed, self.target, "jobs.example")
+
+    def test_plan_and_readback_reject_execution_policy_drift(self):
+        for phase in ("update", "skip", "live"):
+            for change in (
+                lambda job: job.update(run_as={"user_name": "other@example.invalid"}),
+                lambda job: job.update(trigger={"pause_status": "UNPAUSED"}),
+                lambda job: job.update(continuous={"pause_status": "UNPAUSED"}),
+                lambda job: job.update(email_notifications={"on_failure": ["other@example.invalid"]}),
+                lambda job: job["tasks"][0].update(webhook_notifications={"on_success": [{"id": "other"}]}),
+                lambda job: job["tasks"][0].update(disabled=True),
+                lambda job: job["tasks"][0].update(disabled=0),
+                lambda job: job["tasks"][0].update(condition_task=None),
+            ):
+                actual = copy.deepcopy(self.target if phase == "update" else self.live)
+                change(actual)
+                with self.subTest(phase=phase, change=change), self.assertRaises(SystemExit):
+                    if phase == "live":
+                        check_job_entrypoints(actual, self.target, "jobs.example")
+                    else:
+                        entry = {"action": phase, "new_state": {"value": actual}, "remote_state": actual}
+                        check_saved_job_entrypoints({"plan": {"resources.jobs.example": entry}},
+                                                    {"resources": {"jobs": {"example": self.target}}})
+
     def test_environment_defaults_order_and_legacy_client_alias_are_equivalent(self):
         self.target["environments"].append({
             "environment_key": "other",
@@ -617,6 +655,18 @@ class LiveIdentityTests(unittest.TestCase):
             run.return_value.stdout = text
             with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "Databricks"):
                 databricks_get("jobs", "123")
+
+    @patch("databricks_release_check.subprocess.run")
+    def test_error_or_partial_page_does_not_certify_readback(self, run):
+        response = {"job_id": 123, "settings": {}}
+        for marker in ({"error_code": "ERROR"}, {"error": {"message": "fixture"}},
+                       {"next_page_token": "more"}, {"prev_page_token": "prior"}, {"has_more": True}):
+            run.return_value.stdout = json.dumps(dict(response, **marker))
+            with self.subTest(marker=marker), self.assertRaises(SystemExit):
+                databricks_get("jobs", "123")
+        run.return_value.stdout = json.dumps(dict(response, next_page_token="", has_more=False))
+        self.assertEqual(databricks_get("jobs", "123")["job_id"], 123)
+
 
 class StrictReleaseJsonTests(unittest.TestCase):
     def test_release_evidence_rejects_nested_exponent_overflow(self):

@@ -20,7 +20,7 @@ def seed_required(sql, source, columns):
         return missing, True
     rows = sql(f"""SELECT count(*), count(DISTINCT customer_id),
         count_if(scoring_run_id IS NULL OR trim(scoring_run_id) = '' OR segment_label IS NULL OR trim(segment_label) = ''),
-        count(DISTINCT scoring_run_id) FROM {source}""")
+        count(DISTINCT CASE WHEN trim(scoring_run_id) <> '' THEN scoring_run_id END) FROM {source}""")
     if len(rows) != 1 or len(rows[0]) != 4 or any(value is None for value in rows[0]):
         raise RuntimeError("Cannot verify legacy score lineage")
     if any(type(value) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(value))
@@ -50,7 +50,7 @@ def validate_seed(sql, source, legacy, columns):
             OR NOT (s.segment_id <=> p.cluster) OR NOT (s.model_run_id <=> p.model_run_id)
             {existing}),
          count(DISTINCT p.scored_at), count(DISTINCT p.model_run_id)
-         FROM {source} p LEFT JOIN {legacy} s USING(customer_id)""")
+         FROM {source} p FULL OUTER JOIN {legacy} s ON p.customer_id = s.customer_id""")
     if len(rows) != 1 or len(rows[0]) != 5 or any(value is None for value in rows[0]):
         raise RuntimeError("Incomplete score/segment reconciliation")
     if any(type(value) not in (int, str) or not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(value))
@@ -62,8 +62,8 @@ def validate_seed(sql, source, legacy, columns):
 
 
 def execute_reader_statement(service, warehouse, statement, *, clock=time.monotonic, pause=time.sleep):
-    run = service.execute_statement(warehouse_id=warehouse,statement=statement,wait_timeout="10s")
     deadline = clock() + 180
+    run = service.execute_statement(warehouse_id=warehouse,statement=statement,wait_timeout="10s")
     identity = run.statement_id
     if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity):
         raise RuntimeError("Invalid score reader SQL statement identity")
@@ -91,6 +91,8 @@ def execute_reader_statement(service, warehouse, statement, *, clock=time.monoto
         raise
     if state != "SUCCEEDED":
         raise RuntimeError(f"Score reader SQL statement ended in {state}")
+    if clock() >= deadline:
+        raise TimeoutError("Score reader SQL statement exceeded its budget")
     return checked_inline_rows(run, "Incomplete score reader SQL evidence")
 
 
