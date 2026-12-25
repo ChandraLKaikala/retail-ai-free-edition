@@ -57,7 +57,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## Grocery price observations\n",
-                "This sample uses up to 100 of the most recently submitted records from Open Prices, restricted to observations dated within 30 UTC calendar days including the fetch date. Contributors determine which markets and products appear. Price dates are the dates the prices were observed. Blank dates indicate an empty eligible sample.\n\n",
+                "This sample uses up to 100 of the most recently submitted records from Open Prices, restricted to observations dated within 30 UTC calendar days including the fetch date. Contributors determine which markets and products appear. Price dates are the dates the prices were observed. Blank dates indicate an empty eligible sample.\n",
+                "\n",
                 "Compare observations within the same product or category, country, currency and price unit. Rows can represent discounted prices. [Open Food Facts Open Prices](https://prices.openfoodfacts.org/) · [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/)"
               ]
             }

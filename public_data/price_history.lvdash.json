@@ -70,7 +70,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## Open Prices grocery history\n",
-                "Monthly activity reflects contributor-observed prices in the public export. Coverage varies across countries, products and months. The newest month can be partial.\n\n",
+                "Monthly activity reflects contributor-observed prices in the public export. Coverage varies across countries, products and months. The newest month can be partial.\n",
+                "\n",
                 "The median series uses one barcode, country, currency and unit. It selects the combination with the most observed months, then the most observations, using only positive prices marked as undiscounted. The selection can change after a refresh. Check the product and sample size in the table. [Open Food Facts Open Prices export](https://huggingface.co/datasets/openfoodfacts/open-prices) · [Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/)"
               ]
             }
