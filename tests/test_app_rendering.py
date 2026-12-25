@@ -180,7 +180,9 @@ def test_metrics_partial_errors_and_invalid_chat_requests(monkeypatch):
             return [committed]
         if "GROUPING SETS" in statement:
             return [{"is_total":"1","scoring_run_id":"generation","churn_count":0,"churn_rate_pct":0,"customers":1,
-                     "anomaly_count":0,"anomaly_rate_pct":0}]
+                     "anomaly_count":0,"anomaly_rate_pct":0},
+                    {"is_total":"0","scoring_run_id":"generation","customers":1,"segment_label":"Low frequency",
+                     "churn_count":0,"anomaly_count":0}]
         return [{"error": "unavailable"}] if "data_quality_kpi" in statement else [{"value": "1"}]
     monkeypatch.setattr(app, "run_sql", query)
     result = app.metrics()
@@ -864,3 +866,58 @@ def test_app_publication_rejects_noncanonical_curation_identifiers(monkeypatch):
         assert app.published_generation({
             **marker, "published_version": invalid, "candidate_version": invalid,
         }) is None
+
+
+def test_display_budget_includes_repeated_keys_and_escaped_text(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "fixture")
+    monkeypatch.setattr(app, "MAX_RESULT_BYTES", 120)
+    schema = NS(columns=[NS(name="long_column_name")])
+    response = NS(status=NS(state="SUCCEEDED"), manifest=NS(schema=schema),
+                  result=NS(data_array=[["1"]] * 6))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kwargs: response))
+    sql = app.METRIC_QUERIES["revenue"]
+    for rows in ([["1"]] * 6, [["😀" * 12]]):
+        response.result.data_array = rows
+        assert "error" in app.run_sql(sql)[0]
+    response.result.data_array = [["1"]]
+    assert app.run_sql(sql) == [{"long_column_name": "1"}]
+
+
+def test_inline_app_rows_cannot_contradict_chunk_inventory(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "fixture")
+    schema = NS(columns=[NS(name="value")])
+    chunk = NS(chunk_index=0, row_offset=0, row_count=2)
+    response = NS(status=NS(state="SUCCEEDED"), manifest=NS(schema=schema, chunks=[chunk]),
+                  result=NS(data_array=[["1"]]))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kwargs: response))
+    sql = app.METRIC_QUERIES["revenue"]
+    assert "error" in app.run_sql(sql)[0]
+    chunk.row_count = 1
+    assert app.run_sql(sql) == [{"value": "1"}]
+
+
+def test_score_metrics_require_one_generation_and_reconciled_segments(monkeypatch):
+    app = load_retail_app(monkeypatch)
+    marker = {"status": "PUBLISHED", "publication_id": "p", "published_version": "v",
+              "candidate_version": "v", "published_at": "2025-01-01 00:00:00"}
+    total = {"is_total": "1", "scoring_run_id": "run", "customers": "2",
+             "churn_count": "1", "churn_rate_pct": "50", "anomaly_count": "0", "anomaly_rate_pct": "0"}
+    segment = {**total, "is_total": "0", "segment_label": "Low frequency"}
+    monkeypatch.setattr(app, "read_publication", lambda: marker)
+    for details in ([], [{**segment, "scoring_run_id": "other"}], [{**segment, "customers": "1"}],
+                    [{**segment, "churn_count": "0"}], [{**segment, "anomaly_count": "1"}],
+                    [{**segment, "customers": "1"}] * 2, [segment]):
+        monkeypatch.setattr(app, "run_sql", lambda sql: [total, *details] if sql == app.METRIC_QUERIES["scores"] else [])
+        result = app.metrics()
+        if details == [segment]:
+            assert result["scoring_run_id"] == "run"
+        else:
+            assert "scoring_run_id" not in result
+            assert {"churn", "segments", "anomaly"} <= set(result["unavailable"])
+        assert app.metrics_cache["value"] is None

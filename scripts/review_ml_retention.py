@@ -143,9 +143,9 @@ def review(client, warehouse, catalog):
                 raise RuntimeError("Invalid registry creation timestamp")
             # A failed registration can share its artifact run with a READY
             # or pending version of either registered model.
-            if status != "FAILED_REGISTRATION" or getattr(v, "aliases", None):
+            if status != "FAILED_REGISTRATION" or getattr(v, "aliases", None) or created >= cutoff_ms:
                 runs.add(run_id)
-            elif created < cutoff_ms:
+            else:
                 failed.append((name, version, run_id))
     return cohorts, [item for item in failed if item[2] not in runs]
 

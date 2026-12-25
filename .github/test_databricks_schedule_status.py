@@ -27,6 +27,57 @@ class ScheduleStatusTests(unittest.TestCase):
         self.now = self.tick + timedelta(hours=3)
         self.schedule = {"quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC", "pause_status": "UNPAUSED"}
 
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_history_uses_exact_utc_window_across_dst(self, cli):
+        from zoneinfo import ZoneInfo
+        now = datetime(2026, 11, 3, 12, tzinfo=ZoneInfo("America/Chicago"))
+        cli.return_value = SimpleNamespace(stdout="[]")
+        recent_runs("42", now)
+        command = cli.call_args.args[0]
+        start = int(command[command.index("--start-time-from") + 1])
+        end = int(command[command.index("--start-time-to") + 1])
+        self.assertEqual(end - start, 8 * 86400000)
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_invalid_observer_never_queries_local_machine_time(self, cli):
+        with self.assertRaises(ValueError):
+            recent_runs("42", self.now.replace(tzinfo=None))
+        cli.assert_not_called()
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_wrong_window_or_oversized_history_cannot_supply_evidence(self, cli):
+        run = dict(fake_run(1, self.tick), job_id=42)
+        for records in ([dict(run, start_time=1)], [dict(run, run_id=i+1) for i in range(26)]):
+            cli.return_value = SimpleNamespace(stdout=json.dumps(records))
+            with self.assertRaises(SystemExit):
+                recent_runs("42", self.now)
+
+    def test_dst_gap_and_second_occurrence_do_not_certify_yesterday(self):
+        schedule = dict(self.schedule, timezone_id="America/Chicago")
+        for hour, instant in ((2, datetime(2026, 3, 8, 8, 10, tzinfo=UTC)),
+                              (1, datetime(2026, 11, 1, 7, 10, tzinfo=UTC))):
+            schedule["quartz_cron_expression"] = f"0 30 {hour} * * ?"
+            self.assertIsNone(latest_daily_tick(schedule, instant))
+
+    def test_impossible_numeric_metadata_never_reaches_report_formatting(self):
+        run = fake_run(1, self.tick)
+        for item in (dict(run, run_id=2**63), dict(run, run_duration=10**400),
+                     dict(run, end_time=0), dict(run, run_duration=-1)):
+            self.assertEqual(summarize(self.schedule, [item], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_invalid_zone_cannot_crash_schedule_report(self):
+        for key in ("a" * 512, "right/UTC", "localtime"):
+            self.assertIsNone(latest_daily_tick(dict(self.schedule, timezone_id=key), self.now))
+
+    def test_equal_success_times_have_no_unique_latest_identity(self):
+        runs = [fake_run(100, self.tick), fake_run(101, self.tick)]
+        for group in (runs, runs[::-1]):
+            report = summarize(self.schedule, group, self.now)
+            self.assertIsNone(report["latest_scheduled_success"])
+            self.assertIsNone(report["latest_success"])
+            self.assertEqual(report["status"], "SCHEDULED_ORDER_AMBIGUOUS")
+
     def test_pause_and_missing_schedule_do_not_claim_a_missed_run(self):
         self.assertEqual(summarize({**self.schedule, "pause_status": "PAUSED"}, [], self.now)["status"], "PAUSED")
         self.assertEqual(summarize({}, [], self.now)["status"], "SCHEDULE_NOT_EVALUATED")
