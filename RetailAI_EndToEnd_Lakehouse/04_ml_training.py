@@ -32,6 +32,7 @@ from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
 from retail_candidate_release import table_pin
 from retail_publication import read_publication
+from retail_score_contract import decode_model_release
 from retail_demand_forecast import (
     FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
 )
@@ -421,9 +422,23 @@ def train_release(as_of, previous, report_only=False):
     return run_id
 
 def publish_release(run_id):
-    metadata = json.loads(registry.get_run(run_id).data.tags["release_metadata"])
-    json.dumps(metadata, allow_nan=False)
-    examples = pd.DataFrame(metadata.pop("example"))
+    if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id):
+        raise ValueError("Invalid approved training run identity")
+    training = registry.get_run(run_id)
+    info = getattr(training, "info", None)
+    tags = getattr(getattr(training, "data", None), "tags", None)
+    if (getattr(info, "run_id", None) != run_id or getattr(info, "status", None) != "FINISHED"
+            or not isinstance(tags, dict) or tags.get("release_key") != release_key
+            or tags.get("promotion_gate") != "passed"):
+        raise ValueError("Training run is not an approved source for this weekly release")
+    metadata = decode_model_release(tags.get("release_metadata"))
+    records = metadata.pop("example", None)
+    if (not isinstance(records, list) or not 1 <= len(records) <= 3
+            or any(not isinstance(record, dict) or set(record) != set(CHURN_FEAT)
+                   or any(type(value) not in (int, float) for value in record.values())
+                   for record in records)):
+        raise ValueError("Missing or invalid training artifact verification examples")
+    examples = pd.DataFrame(records)
     result = dict(metadata)
     for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
         uri = f"runs:/{run_id}/{path}"
@@ -466,7 +481,6 @@ if not evaluation_only:
         spark, CAT, source_versions["fact_orders"], (curation_version, publication_id), published_input
     )
 week = started.date() - timedelta(days=started.weekday())
-from retail_score_contract import decode_model_release
 
 
 def verified_week_payload(row):
