@@ -95,6 +95,10 @@ def validated_history(runs, now, history_limit):
                     or (end == 0 and "end_time" in run and lifecycle == "TERMINATED" and result is not None)
                     or (end and (end < stamp or datetime.fromtimestamp(end / 1000, timezone.utc) > now))):
                 return None
+            if duration is not None and lifecycle in TERMINAL_STATES:
+                observed_ms = (now.astimezone(timezone.utc) - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+                if duration > (end or observed_ms) - stamp:
+                    return None
         except (ValueError, OverflowError, OSError, TypeError):
             return None
         seen.add(identity)

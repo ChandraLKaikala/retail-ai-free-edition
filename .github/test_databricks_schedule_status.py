@@ -28,6 +28,16 @@ class ScheduleStatusTests(unittest.TestCase):
         self.schedule = {"quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC", "pause_status": "UNPAUSED"}
 
 
+    def test_reported_duration_must_fit_the_observation_interval(self):
+        run = fake_run(101, self.tick)
+        end = run["start_time"] + 1000
+        for invalid in (dict(run, end_time=end, run_duration=3600000),
+                        dict(run, run_duration=86400000)):
+            with self.subTest(run=invalid):
+                self.assertEqual(summarize(self.schedule, [invalid], self.now)["status"], "HISTORY_NOT_EVALUATED")
+        valid = dict(run, end_time=end, run_duration=1000)
+        self.assertEqual(summarize(self.schedule, [valid], self.now)["status"], "SUCCEEDED")
+
     @patch("databricks_schedule_status.subprocess.run")
     def test_history_uses_exact_utc_window_across_dst(self, cli):
         from zoneinfo import ZoneInfo
