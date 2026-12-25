@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from retail_candidate_release import (
     MAX_EPOCH, parse_release_head, relation_sql, release_locations,
-    resolve_candidate_release, validate_release_manifest,
+    resolve_candidate_release, validate_head_manifest, validate_release_manifest,
 )
 from retail_monetary_contract import money_ratio_sql
 
@@ -43,8 +43,10 @@ def validate_resolution(resolution, kind=None):
             or manifest["candidate_kind"] != head["candidate_kind"]
             or (kind is not None and kind != manifest["candidate_kind"])
             or head["table"] != release_locations(manifest["target_catalog"], manifest["candidate_kind"])["head_table"]
-            or resolution["bindings"] != manifest["outputs"]):
+            or json.dumps(resolution["bindings"], sort_keys=True, allow_nan=False)
+            != json.dumps(manifest["outputs"], sort_keys=True, allow_nan=False)):
         raise ValueError("Reader binding differs from its published release")
+    validate_head_manifest(head, manifest)
     return resolution
 
 
@@ -200,10 +202,25 @@ def render_consumer_artifacts(dashboard, genie, money, stream):
                    "WHERE dataset_group='retail_silver_gold' HAVING COUNT(*)=1 AND COUNT(CASE WHEN status='PUBLISHED' "
                    "AND LENGTH(TRIM(publication_id))>0 AND LENGTH(TRIM(published_version))>0 "
                    "AND published_version=candidate_version AND published_at IS NOT NULL THEN 1 END)=1)")
-    if (customer_sql.count(old_customer) != 1 or not customer_sql.endswith(legacy_gate)
-            or " WHERE " in customer_sql[:-len(legacy_gate)]):
+    # Only replace reviewed projections. An added join or filter must not be
+    # silently carried over to a new source or discarded in a rewrite.
+    customer_fields = ("record_marker", "customer_id", "full_name", "customer_segment", "country", "status",
+                       "total_orders", "total_revenue", "avg_order_value", "days_since_last_order", "tenure_days",
+                       "loyalty_points", "baseline_3yr_clv", "clv_tier", "recency_risk")
+    stream_columns = ("record_marker", "event_minute", "channel", "order_count", "unique_customers",
+                      "gross_sales", "discounts", "revenue", "avg_order_value")
+    def projection(fields):
+        return "SELECT 1 AS " + ", ".join(f"`{name}`" for name in fields) + " FROM "
+    if customer_sql != projection(customer_fields) + old_customer + legacy_gate:
         raise ValueError("Review the changed customer dashboard query before rendering")
-    datasets["customer_360"]["queryLines"] = [customer_sql[:-len(legacy_gate)].replace(old_customer, relation_sql(money["bindings"]["customer_360"]))]
+    if "".join(datasets["live_sales_minute"]["queryLines"]) != (
+            projection(stream_columns) + "`workspace`.`retail_gold`.`live_sales_minute`"):
+        raise ValueError("Review the changed stream dashboard query before rendering")
+    for name, resolution in (("customer_360", money), ("live_sales_minute", stream)):
+        datasets[name].update(catalog=resolution["release"]["target_catalog"],
+                              schema=resolution["release"]["plan"]["target_schema"])
+    datasets["customer_360"]["queryLines"] = [
+        projection(customer_fields) + relation_sql(money["bindings"]["customer_360"])]
     datasets["customer_360"]["displayName"] = "Exact-decimal customer revenue · pinned release"
     stream_fields = ("event_minute", "channel", "order_attempt_count", "recognized_order_count", "cancelled_order_count", "returned_order_count",
                      "order_attempt_customer_count", "recognized_customer_count", "gross_sales", "discounts", "taxes",
@@ -251,8 +268,12 @@ def render_consumer_artifacts(dashboard, genie, money, stream):
             replaced += 1
     if replaced != 1:
         raise ValueError("Genie financial source contract changed")
-    for example in result_genie["instructions"]["example_question_sqls"]:
-        example["sql"] = [line.replace(source, relation_sql(target)) for line in example["sql"]]
+    examples = result_genie["instructions"]["example_question_sqls"]
+    sales = [item for item in examples if "daily_sales_summary" in "".join(item["sql"]).lower()]
+    reviewed = f"SELECT channel, ROUND(SUM(total_revenue), 2) AS revenue FROM {source} GROUP BY channel ORDER BY revenue DESC"
+    if len(sales) != 1 or "".join(sales[0]["sql"]) != reviewed:
+        raise ValueError("Review the changed Genie financial example before rendering")
+    sales[0]["sql"] = [reviewed.replace(source, relation_sql(target))]
     result_genie["instructions"]["text_instructions"][0]["content"].append(
         FINANCIAL_LABEL + f". Sales use immutable money release {money['head']['release_id']} at Delta version {target['version']}; "
         f"include VERSION AS OF {target['version']} for financial queries over this attached candidate table. "

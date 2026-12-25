@@ -37,15 +37,22 @@ def closed_window(start, end, as_of):
     return start, end
 
 
-def source_pin(catalog, source, table_id, version):
-    """Construct a pin only for a reviewed raw-history source, never dynamic SQL."""
+def source_table(catalog, source):
+    """Resolve a table name only for a reviewed raw-history source."""
     if not isinstance(catalog, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
         raise ValueError("Invalid Retail source catalog")
-    if source not in SOURCE_SUFFIXES or type(version) is not int or version < 0:
+    if source not in SOURCE_SUFFIXES:
+        raise ValueError("Unknown Retail source")
+    return f"{catalog}.{SOURCE_SUFFIXES[source]}"
+
+
+def source_pin(catalog, source, table_id, version):
+    table = source_table(catalog, source)
+    if type(version) is not int or not 0 <= version < 2**63:
         raise ValueError("Unknown Retail source or invalid Delta version")
-    if not isinstance(table_id, str) or str(UUID(table_id)) != table_id:
+    if not isinstance(table_id, str) or not UUID(table_id).int or str(UUID(table_id)) != table_id:
         raise ValueError("A canonical source Delta table UUID is required")
-    return {"table": f"{catalog}.{SOURCE_SUFFIXES[source]}", "table_id": table_id, "version": version}
+    return {"table": table, "table_id": table_id, "version": version}
 
 
 def _read_pinned(spark, pin):
@@ -154,8 +161,14 @@ def run_stream_dry_run(spark, catalog, pins, start, end, as_of, source_revision,
     if len({pin["table_id"] for pin in reviewed.values()}) != 2:
         raise ValueError("Parity requires two distinct source Delta identities")
     def heads():
-        return {name: int(spark.sql(f"DESCRIBE HISTORY {pin['table']} LIMIT 1").first().version)
-                for name, pin in reviewed.items()}
+        observed = {}
+        for name, pin in reviewed.items():
+            row = spark.sql(f"DESCRIBE HISTORY {pin['table']} LIMIT 1").first()
+            version = getattr(row, "version", None)
+            if type(version) is not int or not pin["version"] <= version < 2**63:
+                raise RuntimeError("Invalid observed Delta source head")
+            observed[name] = version
+        return observed
     initial_heads = heads()
     source_frames = {name: _read_pinned(spark, pin) for name, pin in reviewed.items()}
     compare_options = {"allow_empty_window": True} if allow_empty_window is True else {}

@@ -301,3 +301,43 @@ def test_optional_app_drops_all_candidate_financial_values_if_head_changes(monke
     # With no usable legacy result, failed candidate fencing produces 503.
     assert result[1] == 503
     assert app.metrics_cache["value"] is None
+
+
+def test_offline_export_cannot_substitute_boolean_for_version_zero():
+    _, money = resolution("money")
+    exported = json.loads(json.dumps(money))
+    exported["bindings"]["daily_sales_summary"]["version"] = False
+    with pytest.raises(ValueError):
+        consumers.validate_resolution(exported)
+
+
+def test_rendered_dataset_defaults_and_genie_examples_follow_pinned_release():
+    _, money = resolution("money")
+    _, stream = resolution()
+    dashboard = json.loads((ROOT / "dashboards/retail_gold_explorer.lvdash.json").read_text())
+    genie = json.loads((ROOT / "extensions/genie/retail_ai_space.json").read_text())
+    rendered = consumers.render_consumer_artifacts(dashboard, genie, money, stream)
+    for dataset in rendered["dashboard"]["datasets"]:
+        if dataset["name"] in ("customer_360", "live_sales_minute"):
+            assert (dataset["catalog"], dataset["schema"]) == (storage.CAT, "retail_v2_candidates")
+
+
+@pytest.mark.parametrize("fault", ["stale_genie", "missing_genie", "stream_filter", "customer_join"])
+def test_unreviewed_financial_query_cannot_be_rewritten_or_silently_lost(fault):
+    _, money = resolution("money")
+    _, stream = resolution()
+    dashboard = json.loads((ROOT / "dashboards/retail_gold_explorer.lvdash.json").read_text())
+    genie = json.loads((ROOT / "extensions/genie/retail_ai_space.json").read_text())
+    datasets = {item["name"]: item for item in dashboard["datasets"]}
+    examples = genie["instructions"]["example_question_sqls"]
+    if fault == "stale_genie":
+        examples[-1]["sql"] = ["SELECT * FROM `workspace`.`retail_gold`.`daily_sales_summary`"]
+    elif fault == "missing_genie":
+        examples.pop()
+    elif fault == "stream_filter":
+        datasets["live_sales_minute"]["queryLines"].append(" WHERE channel='Store'")
+    else:
+        sql = datasets["customer_360"]["queryLines"][0]
+        datasets["customer_360"]["queryLines"][0] = sql.replace(" WHERE EXISTS", " JOIN other USING(customer_id) WHERE EXISTS")
+    with pytest.raises(ValueError):
+        consumers.render_consumer_artifacts(dashboard, genie, money, stream)

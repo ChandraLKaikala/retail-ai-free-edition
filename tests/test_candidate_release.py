@@ -439,3 +439,39 @@ def test_delta_read_version_cannot_overflow_bigint():
     with pytest.raises(ValueError, match="Delta version"):
         release._pin_valid({"table": "workspace.retail_bronze.orders",
                             "table_id": str(UUID(int=1)), "version": 2**63})
+
+
+@pytest.mark.parametrize("fault", ["zero_identity", "epoch", "source_version", "rollback_regression"])
+def test_invalid_head_cannot_supply_candidate_readers(fault):
+    store, plan = prepared()
+    head = publish(store, plan)["head"]
+    table = head["table"]
+    frame = store.table(table)
+    kind, epoch, raw = frame.rows[0]
+    state = json.loads(raw)
+    if fault == "zero_identity":
+        store.tables[table]["id"] = str(UUID(int=0))
+    elif fault == "epoch":
+        epoch += 5
+    else:
+        state["frontier_sources"]["available_now"]["version"] -= 1
+        if fault == "rollback_regression":
+            state["action"] = "ROLLBACK"
+    frame.rows = [(kind, epoch, release._json(state))]
+    with pytest.raises((ValueError, RuntimeError)):
+        release.resolve_candidate_release(store, CAT, "stream")
+
+
+def test_cross_catalog_manifest_copy_cannot_redirect_resolution():
+    store, plan = prepared()
+    head = publish(store, plan)["head"]
+    other = "retail_demo_candidate_other"
+    manifest_table = head["release_table"].replace(CAT, other)
+    store.install(manifest_table, store.table(head["release_table"]))
+    original = store.table(head["table"])
+    kind, epoch, raw = original.rows[0]
+    state = {**json.loads(raw), "release_table": manifest_table}
+    table = release.release_locations(other, kind)["head_table"]
+    store.install(table, Frame(store, [(kind, epoch, release._json(state))], original.text), epoch)
+    with pytest.raises((ValueError, RuntimeError)):
+        release.resolve_candidate_release(store, other, kind)

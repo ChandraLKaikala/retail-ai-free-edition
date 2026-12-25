@@ -126,3 +126,5 @@ local generated protocol tests, not native Delta concurrency, browser layout,
 effective permission or live asset evidence.
 
 For the separate legacy score-reader preparation command, require a single exact scoring generation. When filling missing or blank lineage, match the legacy segment timestamp as well as the customer, cluster and model run. The operator command refuses partial SQL results or a mismatched statement receipt and cancels a still-pending receipt after the polling budget. Run it only in the already approved maintenance window for the selected catalog.
+
+The offline renderer checks the exact reviewed customer and minute-sales projections before changing them, including any joins or filters. A revised source query requires review. The two rendered datasets use their respective pinned catalog and schema as defaults. The Genie draft must include the reviewed daily-sales example exactly once before the renderer substitutes its pinned relation. Exported binding values retain JSON types, so a Boolean cannot stand in for a Delta version. Local fixtures exercise the renderer without publishing a dashboard or modifying the Genie space.

@@ -99,15 +99,14 @@ def plan_stream_refresh(spark, source_catalog, target_catalog, start, end, as_of
     histories must still agree. Such a window is explicitly NO_SOURCE_EVIDENCE,
     never represented as observed event-time interval parity.
     """
-    from retail_stream_reconciliation import SOURCE_SUFFIXES, closed_window, source_pin, run_stream_dry_run
+    from retail_stream_reconciliation import SOURCE_SUFFIXES, closed_window, source_table, run_stream_dry_run
     closed_window(start, end, as_of)
     if as_of > datetime.now(timezone.utc) or not isinstance(source_revision, str) or not re.fullmatch(r"[0-9a-f]{40}", source_revision):
         raise ValueError("Use a non-future as-of and the exact reviewed Git revision")
     if spark.conf.get("spark.sql.session.timeZone") != "UTC":
         raise ValueError("Candidate refresh requires an explicit UTC Spark session")
     head, current = _current(spark, target_catalog, "stream")
-    pins = {name: release.table_pin(spark, source_pin(source_catalog, name,
-            "00000000-0000-0000-0000-000000000000", 0)["table"]) for name in SOURCE_SUFFIXES}
+    pins = {name: release.table_pin(spark, source_table(source_catalog, name)) for name in SOURCE_SUFFIXES}
     request = {"source_catalog": source_catalog, "start": start.isoformat(), "end": end.isoformat(),
                "as_of": as_of.isoformat(), "source_revision": source_revision}
     old = current["plan"]["source_receipt"] if current else None
@@ -143,6 +142,21 @@ def apply_candidate_refresh(spark, review, approval_reference=None, opt_in=False
         raise ValueError("Refresh review or implementation changed")
     catalog, kind = review["target_catalog"], review["candidate_kind"]
     release.release_locations(catalog, kind)
+    receipt, request = review["receipt"], review["request"]
+    expected = review["expected_head"]
+    interval = {"previous": expected["frontier_sources"] if expected else {}, "current": receipt["sources"]}
+    if (_digest(review["source_interval"]) != _digest(interval)
+            or {pin["table"].split(".")[0] for pin in receipt["sources"].values()} != {request["source_catalog"]}
+            or (kind == "money" and request["as_of_date"] != receipt["as_of_date"])
+            or (kind == "stream" and request["source_revision"] != receipt["source_revision"])):
+        raise ValueError("Refresh request or source interval differs from the reviewed sources")
+    if review["status"] == "READY_FOR_APPROVED_REFRESH":
+        plan = release._validate_plan(review["candidate_plan"])
+        if (plan["candidate_kind"] != kind or plan["target_catalog"] != catalog
+                or _digest(plan["source_receipt"]) != _digest(receipt)):
+            raise ValueError("Refresh plan differs from its reviewed receipt or scope")
+    elif review["candidate_plan"] is not None:
+        raise ValueError("No-change review cannot include a materialization plan")
     if not opt_in:
         return {"status": "DRY_RUN", "review": review, "persistent_mutations": False}
     release._approval(approval_reference, opt_in)
@@ -151,11 +165,11 @@ def apply_candidate_refresh(spark, review, approval_reference=None, opt_in=False
         if current != review["expected_head"] or not _same_contract(review["receipt"]) or not _same_sources(spark, review["receipt"]):
             raise RuntimeError("No-change receipt is stale")
         resolved = release.resolve_candidate_release(spark, catalog, kind)
-        if (resolved["head"] != current or not _same_sources(spark, review["receipt"])
+        if (resolved["head"] != current or _digest(resolved["release"]["plan"]["source_receipt"]) != _digest(receipt)
+                or not _same_sources(spark, receipt)
                 or release.read_release_head(spark, catalog, kind) != current):
             raise RuntimeError("No-change receipt is stale")
         return {"status": "NO_SOURCE_OR_CONTRACT_CHANGE", "head": current, "persistent_mutations": False}
-    expected = review["expected_head"]
     # Retry after a successful pointer update: recover the exact persisted
     # release rather than requiring yesterday's raw sources to remain current.
     if current != expected and current is not None and current["epoch"] > 0:
@@ -168,13 +182,14 @@ def apply_candidate_refresh(spark, review, approval_reference=None, opt_in=False
         raise RuntimeError("Refresh predecessor changed; review a new plan")
     if current != expected and not (expected is None and current is not None and current["epoch"] == 0):
         raise RuntimeError("Refresh predecessor changed; review a new plan")
-    receipt = review["receipt"]
+    # A changed writer would otherwise create a different immutable plan
+    # before the post-write comparison detects the mismatch.
+    release._validate_plan(plan, current_code=True)
     if kind == "money":
         from retail_money_migration import prepare_money_candidate
         result = prepare_money_candidate(spark, receipt, catalog, approval_reference=approval_reference, opt_in=True)
     else:
         from retail_stream_reconciliation import run_stream_dry_run
-        request = review["request"]
         outputs, rebuilt = run_stream_dry_run(spark, request["source_catalog"], receipt["sources"],
                 datetime.fromisoformat(request["start"]), datetime.fromisoformat(request["end"]),
                 datetime.fromisoformat(request["as_of"]), request["source_revision"],
