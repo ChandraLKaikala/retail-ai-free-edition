@@ -820,3 +820,27 @@ def test_operational_references_match_real_bounded_tools(spark, monkeypatch, pop
             spark.catalog.dropTempView(name)
         monkeypatch.undo()
         time.tzset()
+
+
+@pytest.mark.parametrize("corruption", [None, "duplicate", "missing", "negative", "missing_date", "unsupported_channel", "future"])
+def test_actual_cancelled_order_metric_requires_complete_canonical_daily_totals(spark, corruption):
+    today = spark.sql("SELECT current_date() AS today").first().today
+    rows = [(today, "web", 0), (today, "store", 4), (today - timedelta(days=60), "web", 2)]
+    if corruption is not None:
+        rows.append({
+            "duplicate": (today, "store", 4),
+            "missing": (today, "mobile", None),
+            "negative": (today, "mobile", -1),
+            "missing_date": (None, "mobile", 1),
+            "unsupported_channel": (today, "wholesale", 1),
+            "future": (today + timedelta(days=1), "mobile", 1),
+        }[corruption])
+    spark.createDataFrame(rows, "order_date date, channel string, cancelled_orders long").createTempView("agent_sales_fixture")
+    try:
+        result = metric_tool(spark).get("cancelled_orders")
+        if corruption is None:
+            assert result == {"status": "OK", "metric": "cancelled_orders", "value": 6}
+        else:
+            assert result["status"] == "UNAVAILABLE" and "value" not in result
+    finally:
+        spark.catalog.dropTempView("agent_sales_fixture")
