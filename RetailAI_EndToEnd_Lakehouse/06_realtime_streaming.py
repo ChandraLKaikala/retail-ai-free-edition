@@ -78,11 +78,12 @@ print(f"Checkpoint={CHECKPOINT}")
 # COMMAND ----------
 
 # DBTITLE 1,Identify Checkpoint Generation and Audit Tables
+# Match the exact token written at creation. Stripping a bounded read can hide a truncated marker.
 dbutils.fs.mkdirs(CHECKPOINT)
 generation_file = f"{CHECKPOINT}/_retail_generation"
 if not any(file.name == "_retail_generation" for file in dbutils.fs.ls(CHECKPOINT)):
     dbutils.fs.put(generation_file, uuid.uuid4().hex, overwrite=False)
-CHECKPOINT_ID = dbutils.fs.head(generation_file, 64).strip()
+CHECKPOINT_ID = dbutils.fs.head(generation_file, 64)
 if not re.fullmatch(r"[0-9a-f]{32}", CHECKPOINT_ID):
     raise RuntimeError("Unexpected AvailableNow checkpoint generation identifier.")
 

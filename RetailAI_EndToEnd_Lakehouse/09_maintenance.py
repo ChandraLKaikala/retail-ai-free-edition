@@ -7,7 +7,7 @@
 # MAGIC The scheduled job checks eligibility after validation. The default performs maintenance on Sunday
 # MAGIC in America/Chicago. Inspect mode reports file counts and sizes without changing any table.
 # MAGIC Compaction requires at least eight files averaging at most 32 MiB at preflight and immediately before OPTIMIZE.
-# MAGIC Streaming maintenance defers ambiguous workflow or microbatch retries. Retry summaries and batch counts must agree. It checks for active writers after landing review.
+# MAGIC Streaming maintenance defers ambiguous workflow or microbatch retries. Retry timing and batch counts must agree. It rechecks landing names and the terminal offset after inspecting writers.
 
 # COMMAND ----------
 
@@ -80,7 +80,9 @@ def streaming_recovery_eligible():
                 raise ValueError("Checkpoint log exceeds the bounded maintenance inspection size.")
             return content
 
-        committed_offset = committed_source_offset(read_checkpoint(f"{checkpoint_path}/offsets/{latest_commit.name}"))
+        offset_path = f"{checkpoint_path}/offsets/{latest_commit.name}"
+        offset_contents = read_checkpoint(offset_path)
+        committed_offset = committed_source_offset(offset_contents)
         source_path = f"{checkpoint_path}/sources/0"
         source_logs = [file.name for file in dbutils.fs.ls(source_path)]
         incoming = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/incoming_orders"
@@ -88,7 +90,7 @@ def streaming_recovery_eligible():
             committed_offset, source_logs, lambda name: read_checkpoint(f"{source_path}/{name}"),
             expected_parent=incoming,
         )
-        generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
+        generation = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64)
         if not re.fullmatch(r"[0-9a-f]{32}", generation):
             raise ValueError("Checkpoint generation is missing or invalid.")
         landed = {entry.name for entry in dbutils.fs.ls(incoming)}
@@ -123,7 +125,8 @@ def streaming_recovery_eligible():
         # unambiguous terminal receipt. Never infer an interactive session ended.
         active_attempts = spark.sql(f"""
         WITH summaries AS (
-            SELECT run_id, MAX(rows_written) AS confirmed_rows
+            SELECT run_id, MAX(rows_written) AS confirmed_rows,
+                   MAX(start_time) AS summary_start, MAX(end_time) AS summary_end
             FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE notebook = '06_realtime_streaming'
             GROUP BY run_id
@@ -149,7 +152,9 @@ def streaming_recovery_eligible():
             JOIN summaries s ON s.run_id = b.invocation_id AND s.confirmed_rows = b.rows_written
             LEFT JOIN batches m ON m.invocation_id = b.invocation_id
             WHERE b.rows_written = CASE WHEN m.invocation_id IS NULL THEN 0 ELSE m.committed END
-              AND b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[1-9][0-9]*$'
+              AND b.workflow_run_id = a.workflow_run_id AND b.workflow_run_id RLIKE '^[1-9][0-9]{{0,18}}$'
+              AND try_cast(b.workflow_run_id AS BIGINT) IS NOT NULL
+              AND s.summary_start <= b.started_at AND s.summary_end BETWEEN b.started_at AND b.finished_at
               AND b.checkpoint_id = a.checkpoint_id AND b.undated = 0
               AND a.finished_at IS NULL AND a.rows_written IS NULL
               AND a.same_id = 1 AND a.invocation_id RLIKE '^[0-9a-f]{{32}}$'
@@ -160,12 +165,15 @@ def streaming_recovery_eligible():
               AND b.finished_at BETWEEN b.started_at AND current_timestamp()
           )
         """, args={"generation": generation}).first()["count"]
+        landed_readback = {entry.name for entry in dbutils.fs.ls(incoming)}
+        offset_readback = read_checkpoint(offset_path)
         latest_readback = certified_checkpoint_end(dbutils.fs.ls(f"{checkpoint_path}/commits"),
                                                    dbutils.fs.ls(f"{checkpoint_path}/offsets"))
-        generation_readback = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64).strip()
+        generation_readback = dbutils.fs.head(f"{checkpoint_path}/_retail_generation", 64)
         streaming_eligible = (
             0 <= age_hours < 168 and latest_readback.name == latest_commit.name
             and latest_readback.modificationTime == latest_commit.modificationTime
+            and landed_readback == landed and offset_readback == offset_contents
             and generation_readback == generation and active_attempts == 0
             and unresolved == 0 and missing == 0 and not uncommitted_files
         )

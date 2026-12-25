@@ -202,7 +202,7 @@ except Exception as e:
 if workflow_id:
     try:
         checkpoint = f"/Volumes/{CAT}/retail_monitoring/retail_ai_files/checkpoints/orders_available_now_v4"
-        generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64).strip()
+        generation = dbutils.fs.head(f"{checkpoint}/_retail_generation", 64)
         attempts = spark.sql(f"""
         -- A summary is keyed only by invocation ID. Check identity across
         -- workflows and generations before bounding the returned attempts.
@@ -211,7 +211,7 @@ if workflow_id:
                    started_at, finished_at, COUNT(*) OVER (PARTITION BY invocation_id) AS copies
             FROM {CAT}.retail_monitoring.stream_executions
         ), recent AS (
-        SELECT invocation_id, status, checkpoint_id, rows_written, copies,
+        SELECT invocation_id, status, checkpoint_id, rows_written, copies, started_at, finished_at,
                COUNT_IF(started_at IS NULL) OVER (PARTITION BY workflow_run_id) AS undated,
                date_format(started_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS start_utc,
                date_format(finished_at, 'yyyy-MM-dd HH:mm:ss.SSSSSSXXX') AS finish_utc,
@@ -220,7 +220,8 @@ if workflow_id:
         WHERE workflow_run_id = :id
         ORDER BY attempt_at DESC NULLS LAST LIMIT 2
         ), summaries AS (
-            SELECT run_id, MAX(rows_written) AS confirmed_rows
+            SELECT run_id, MAX(rows_written) AS confirmed_rows,
+                   MAX(start_time) AS summary_start, MAX(end_time) AS summary_end
             FROM {CAT}.retail_monitoring.pipeline_runs
             WHERE notebook = '06_realtime_streaming'
             GROUP BY run_id
@@ -238,6 +239,7 @@ if workflow_id:
         SELECT invocation_id, checkpoint_id, rows_written, start_utc, finish_utc, attempt_at,
                CASE WHEN status = 'SUCCEEDED' AND confirmed_rows = rows_written
                          AND copies = 1 AND undated = 0
+                         AND summary_start <= started_at AND summary_end BETWEEN started_at AND finished_at
                          AND rows_written = CASE WHEN metric_invocation IS NULL THEN 0 ELSE committed END
                     THEN 'SUCCEEDED' ELSE 'UNVERIFIED' END AS status
         FROM recent LEFT JOIN batches ON invocation_id = metric_invocation
