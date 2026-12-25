@@ -119,8 +119,10 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 """
 
 
-def publish(path, revision, expected_digest):
+def publish(path, revision, expected_digest, expected_rows):
     columns, primary_key = sql_contract()
+    if type(expected_rows) is not int or not 1 <= expected_rows <= MAX_ROWS:
+        raise ValueError("Invalid certified history row count")
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
         raise ValueError("Staged history file did not match the protected revision or digest")
     comparable = comparable_columns(columns, primary_key)
@@ -168,7 +170,7 @@ FROM {staging}""")
     if (len(result) != 1 or len(result[0]) != 3
             or not isinstance(result[0][0], str)
             or not re.fullmatch(r"[1-9][0-9]{0,6}", result[0][0])
-            or int(result[0][0]) > MAX_ROWS
+            or int(result[0][0]) != expected_rows
             or result[0][0] != result[0][1] or result[0][2] != "0"):
         raise ValueError("Duplicate keys, out-of-budget rows, or invalid history observations")
     if table_info:
@@ -214,24 +216,31 @@ def main(command):
         if path.exists() or receipt.exists():
             raise ValueError("Public history scratch file already exists")
         details = history.build(path)
+        rows = details.get("rows")
+        upstream_revision = details.get("source_revision")
+        if (type(rows) is not int or not 1 <= rows <= MAX_ROWS
+                or not isinstance(upstream_revision, str) or not re.fullmatch(r"[0-9a-f]{40}", upstream_revision)):
+            raise ValueError("Invalid public history diagnostics")
+        manifest = {"revision": revision, "digest": file_digest(path), "upstream_revision": upstream_revision, "rows": rows}
         with receipt.open("x", encoding="utf-8") as stream:
-            json.dump({"revision": revision, "digest": file_digest(path)}, stream)
-        if isinstance(details, dict):
-            print("Validated source batch rows", details.get("rows"), flush=True)
-            upstream_revision = details.get("source_revision")
-            if isinstance(upstream_revision, str) and re.fullmatch(r"[0-9a-f]{40}", upstream_revision):
-                print("Upstream dataset revision", upstream_revision, flush=True)
+            json.dump(manifest, stream)
+        print("Validated source batch rows", rows, flush=True)
+        print("Upstream dataset revision", upstream_revision, flush=True)
     elif command == "publish":
         with receipt.open("rb") as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
-        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest"}
+        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "upstream_revision", "rows"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
-                or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])):
+                or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])
+                or type(manifest["rows"]) is not int or not 1 <= manifest["rows"] <= MAX_ROWS
+                or not isinstance(manifest["upstream_revision"], str)
+                or not re.fullmatch(r"[0-9a-f]{40}", manifest["upstream_revision"])):
             raise ValueError("Unverified public history manifest")
-        publish(path, revision, manifest["digest"])
+        publish(path, revision, manifest["digest"], manifest["rows"])
+        print("Published history from upstream dataset revision", manifest["upstream_revision"], flush=True)
     else:
         raise ValueError("Expected fetch or publish")
 

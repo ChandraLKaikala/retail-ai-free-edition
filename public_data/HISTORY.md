@@ -26,4 +26,4 @@ The refresh stages the current snapshot and history in separate GitHub Actions s
 
 Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
 
-The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt with one revision and one digest. Invalid run attempts or column contracts stop before any warehouse request.
+The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt containing the protected revision, upstream revision, Parquet digest, and locally validated row count. A warehouse projection with a different row count cannot reach MERGE. Invalid run attempts or column contracts stop before any warehouse request.
