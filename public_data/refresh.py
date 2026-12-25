@@ -169,7 +169,7 @@ def complete_rows(response):
     rows = data.get("data_array")
     if rows is None:
         rows = []
-    if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
+    if not isinstance(rows, list) or len(rows) > 20 or any(not isinstance(row, list) or not row for row in rows):
         raise RuntimeError(error)
     column_count = len(rows[0]) if rows else 0
     if any(len(row) != column_count or any(cell is not None and not isinstance(cell, str) for cell in row)
@@ -177,9 +177,9 @@ def complete_rows(response):
         raise RuntimeError(error)
     result_format = manifest.get("format")
     schema = manifest.get("schema")
-    if result_format is not None and result_format != "JSON_ARRAY":
+    if "format" in manifest and result_format != "JSON_ARRAY":
         raise RuntimeError(error)
-    if schema is not None:
+    if "schema" in manifest:
         declared = schema.get("column_count") if isinstance(schema, dict) else None
         if type(declared) is not int or declared < 0 or (rows and declared != column_count):
             raise RuntimeError(error)
@@ -189,11 +189,26 @@ def complete_rows(response):
               (data, "chunk_index", (0,)))
     for source, name, expected in counts:
         value = source.get(name)
-        if value is not None and (type(value) is not int or value not in expected):
+        if name in source and (type(value) is not int or value not in expected):
             raise RuntimeError(error)
     if (manifest.get("truncated") is not None and manifest["truncated"] is not False
             or any(data.get(name) is not None for name in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
         raise RuntimeError(error)
+    if "schema" in manifest and "columns" in schema:
+        columns = schema["columns"]
+        if (not isinstance(columns, list) or len(columns) != schema["column_count"]
+                or any(not isinstance(column, dict) or ("position" in column and (
+                    type(column["position"]) is not int or column["position"] != index))
+                       for index, column in enumerate(columns))):
+            raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
+    if "chunks" in manifest:
+        parts = manifest["chunks"]
+        if not isinstance(parts, list) or len(parts) != manifest.get("total_chunk_count", int(bool(rows))):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+        if parts and (not isinstance(parts[0], dict)
+                      or any(type(parts[0].get(key)) is not int or parts[0][key] != expected
+                             for key, expected in (("chunk_index", 0), ("row_offset", 0), ("row_count", len(rows))))):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     return rows
 
 
