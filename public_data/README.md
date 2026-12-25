@@ -37,3 +37,5 @@ The refresh reads at most 20 inline JSON rows per verification query. It rejects
 ### Fetch and publication integrity
 
 Each successful GitHub Actions fetch step records the SHA-256 of the exact bytes it staged in its own step output. Publication requires the matching snapshot or history digest before parsing that receipt. The history manifest also pins the Parquet digest. Replacing a staged file together with its local checksum cannot certify the replacement. A missing or wrong digest blocks that input while the other validated input can proceed. This protects the handoff within a trusted runner and assumes trustworthy fetch code. For local staging, supply a separate `GITHUB_OUTPUT` file per fetch. Ordinary unstaged snapshot previews do not need it.
+
+The latest-window publisher checks its 30-minute fetch limit again immediately before submitting the insert. Bronze, Silver and Gold must each report the exact staged count even when the warehouse validation flag is true. These safeguards are tested with simulated responses and clocks.

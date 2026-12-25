@@ -30,3 +30,16 @@ def test_inconsistent_churn_signal_inputs_are_rejected():
                  ([1, 1], [0, 2], 2, 0)):
         with pytest.raises(ValueError):
             evaluate(*args)
+
+
+def test_extreme_volume_preserves_order_even_when_both_probabilities_underflow():
+    assert audit["evaluate"]([1, 2], [0, 5000], 2, 5000)["auc"] == 1
+    assert audit["evaluate"]([2, 1], [0, 5000], 2, 5000)["auc"] == 0
+    assert audit["evaluate"]([2, 2], [0, 5000], 2, 5000)["auc"] == .5
+
+
+def test_simulator_rejects_mislabeled_or_negative_volume_fixtures():
+    import pytest
+    for mode, history in (("False", 50), (False, -1), (True, True)):
+        with pytest.raises(ValueError):
+            audit["simulate"](11, mode, customers=10, history_orders=history, future_orders=2)

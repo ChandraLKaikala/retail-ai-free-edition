@@ -31,7 +31,10 @@ def evaluate(histories, futures, customers, order_count):
     # Mann-Whitney AUC with half credit for tied scores.
     wins = 0
     prior_negatives = 0
-    for _, tied in groupby(sorted(zip(scores, labels)), key=lambda pair: pair[0]):
+    # The score strictly decreases with history count. Use exact ranks so
+    # underflow or rounding in the Brier probabilities cannot create ties.
+    ranks = sorted((-count, label) for count, label in zip(histories, labels))
+    for _, tied in groupby(ranks, key=lambda pair: pair[0]):
         outcomes = [label for _, label in tied]
         pos = sum(outcomes)
         neg = len(outcomes) - pos
@@ -44,6 +47,12 @@ def evaluate(histories, futures, customers, order_count):
 
 
 def simulate(seed, heterogeneous, customers=10000, history_orders=16000, future_orders=1600):
+    if type(heterogeneous) is not bool:
+        raise ValueError("Expected an explicit fixture mode")
+    if (type(customers) is not int or customers < 2
+            or type(history_orders) is not int or history_orders < 0
+            or type(future_orders) is not int or future_orders < 1):
+        raise ValueError("Invalid synthetic cohort dimensions")
     rng = random.Random(seed)
     weights = [1 if not heterogeneous or i % 2 else 16 for i in range(customers)]
 

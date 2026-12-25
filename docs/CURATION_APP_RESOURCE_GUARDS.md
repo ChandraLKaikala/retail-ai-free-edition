@@ -15,3 +15,5 @@ The offline candidate renderer rejects JSON numbers that overflow to infinity du
 ### SDK inline results
 
 The Python SDK can decode absent external links as an empty list. The App and operator scripts accept that representation and null while rejecting nonempty links, malformed link fields, continuation metadata, truncation and contradictory counts. An empty links list alone does not certify a complete result.
+
+The read-only grant review includes inherited permissions reported for the exact workspace users system group returned by a principal-filtered request. It matches the full group name against the connected SDK workspace identity, keeps all inherited privileges in its missing and extra comparisons and omits identifiers from the report. Unknown principals or a different service identity on final readback stop the review. No permissions are modified. Synthetic SDK tests cover this behavior. GitHub validation and live workspace review are separate checks.

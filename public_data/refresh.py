@@ -229,8 +229,7 @@ def preflight(params):
 
 
 def verify(result, count):
-    if (len(result) != 1 or len(result[0]) != 4 or result[0][0:2] != [str(count)] * 2
-            or not 0 < int(result[0][2]) <= count or result[0][3] != "true"):
+    if result != [[str(count), str(count), str(count), "true"]]:
         raise ValueError("Bronze, Silver and Gold projection checks failed")
 
 
@@ -296,6 +295,9 @@ def publish(rows, observed, revision):
     before = preflight(params)
     verify(before, len(rows))
     install()
+    # Bootstrap and preflight may each wait on several warehouse statements.
+    if instant < datetime.now(timezone.utc) - timedelta(minutes=30):
+        raise ValueError("Stale fetch timestamp after warehouse setup")
     # One serialized writer. A retry with the same content does not create another window.
     statement(f"""INSERT INTO {SCHEMA}.snapshots
         SELECT :id, CAST(:observed AS TIMESTAMP), :payload, :name, :url, :revision
