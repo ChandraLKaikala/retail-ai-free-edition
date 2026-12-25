@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 import sys
@@ -32,7 +33,13 @@ def read_json(path):
     def reject_constant(_value):
         raise ValueError("Nonfinite JSON values are not accepted")
 
-    return json.loads(data, object_pairs_hook=unique, parse_constant=reject_constant)
+    def finite_float(raw):
+        value = float(raw)
+        if not math.isfinite(value):
+            reject_constant(raw)
+        return value
+
+    return json.loads(data, object_pairs_hook=unique, parse_constant=reject_constant, parse_float=finite_float)
 
 
 def prepare(money_path, stream_path, output):

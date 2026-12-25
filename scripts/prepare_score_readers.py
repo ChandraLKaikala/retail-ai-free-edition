@@ -105,8 +105,30 @@ def prepare(client, warehouse, catalog):
     source = catalog+".retail_ml.churn_predictions"
     legacy = catalog+".retail_ml.customer_segments"
     def acl(table):
-        assignments = client.grants.get("table",table).privilege_assignments or []
-        return {(g.principal,p.value) for g in assignments for p in (g.privileges or [])}
+        permissions = set()
+        token = None
+        seen = set()
+        for _ in range(20):
+            page = client.grants.get("table", table, max_results=0, page_token=token)
+            for grant in page.privilege_assignments or ():
+                if not isinstance(grant.principal, str) or not grant.principal.strip():
+                    raise RuntimeError("Missing score reader grant principal")
+                permissions.update((grant.principal, privilege.value) for privilege in grant.privileges or ())
+            token = page.next_page_token
+            if token is None or token == "":
+                return permissions
+            if not isinstance(token, str) or not token.strip() or token in seen:
+                break
+            seen.add(token)
+        raise RuntimeError("Incomplete score reader grant inventory")
+
+    def verify_view(new, query):
+        actual = client.tables.get(new)
+        # Case and spaces inside SQL string literals affect emitted events.
+        if not actual.view_definition or actual.view_definition.strip() != query.strip():
+            raise RuntimeError("Existing view definition differs: " + new)
+        return actual.table_id
+
     before = client.tables.get(source)
     source_acl = acl(source)
     if not before.table_id:
@@ -130,19 +152,22 @@ def prepare(client, warehouse, catalog):
         prefix = f"{catalog}.{schema}."
         new = prefix+"active_"+name
         sql(f"CREATE VIEW IF NOT EXISTS {new} AS {query}")
-        actual = client.tables.get(new)
-        if " ".join(actual.view_definition.lower().split()) != " ".join(query.lower().split()):
-            raise RuntimeError("Existing view definition differs: "+new)
-        grants = client.grants.get("table",prefix+name).privilege_assignments or []
+        view_id = verify_view(new, query)
+        if not view_id:
+            raise RuntimeError("Missing score reader view identity")
         original_acl = acl(prefix+name)
         initial_acl = acl(new)
         expected_select = {(principal,permission) for principal,permission in original_acl if permission=="SELECT"}
         if initial_acl - expected_select:
             raise RuntimeError("Existing view has unrecognized grants: "+new)
-        approved = [PermissionsChange(principal=g.principal, add=[Privilege.SELECT]) for g in grants if Privilege.SELECT in (g.privileges or [])]
+        approved = [PermissionsChange(principal=principal, add=[Privilege.SELECT])
+                    for principal, _ in sorted(expected_select - initial_acl)]
+        if acl(prefix + name) != original_acl or verify_view(new, query) != view_id:
+            raise RuntimeError("Reader grants or destination changed before permission update")
         if approved:
             client.grants.update("table",new,changes=approved)
-        if acl(new)!=expected_select or acl(prefix+name)!=original_acl:
+        if (acl(new) != expected_select or acl(prefix + name) != original_acl
+                or verify_view(new, query) != view_id):
             raise RuntimeError("Reader permission verification failed: "+new)
     after = client.tables.get(source)
     if before.table_id!=after.table_id or acl(source)!=source_acl:

@@ -124,6 +124,17 @@ def _execute_sql(sql):
             value = getattr(source, key, None)
             if value is not None and (type(value) is not int or value not in expected):
                 return [{"error": "Retail query result is incomplete."}]
+        chunks = getattr(manifest, "chunks", None)
+        if chunks is not None:
+            declared = getattr(manifest, "total_chunk_count", None)
+            if (not isinstance(chunks, list) or len(chunks) > 1 or (rows and not chunks)
+                    or (declared is not None and len(chunks) != declared)):
+                return [{"error": "Retail query result is incomplete."}]
+            for chunk in chunks:
+                for name, expected in (("chunk_index", 0), ("row_offset", 0), ("row_count", len(rows))):
+                    value = getattr(chunk, name, None)
+                    if type(value) is not int or value != expected:
+                        return [{"error": "Retail query result is incomplete."}]
         result_format = getattr(manifest, "format", None)
         if result_format is not None and getattr(result_format, "value", result_format) != "JSON_ARRAY":
             return [{"error": "Retail query result has an unexpected schema."}]
@@ -144,9 +155,18 @@ def _execute_sql(sql):
                 or any(not isinstance(row, (list, tuple)) or len(row) != len(columns)
                        or any(cell is not None and not isinstance(cell, str) for cell in row) for row in rows)):
             return [{"error": "Retail query result has an unexpected schema."}]
-        if len(rows) > MAX_RESULT_ROWS or len(json.dumps(rows, ensure_ascii=False).encode("utf-8")) > MAX_RESULT_BYTES:
+        if len(rows) > MAX_RESULT_ROWS:
             return [{"error": "Retail query result exceeds the display budget."}]
-        return [dict(zip(columns, row)) for row in rows]
+        # Bound the mapped response including repeated keys and Flask's ASCII escaping.
+        records = []
+        used = 2
+        for row in rows:
+            record = dict(zip(columns, row))
+            used += len(json.dumps(record)) + (2 if records else 0)
+            if used > MAX_RESULT_BYTES:
+                return [{"error": "Retail query result exceeds the display budget."}]
+            records.append(record)
+        return records
     except Exception as exc:
         app.logger.warning("Retail data query failed (%s)", type(exc).__name__)
         return [{"error": "Retail data is unavailable. Check the app logs."}]
@@ -342,6 +362,25 @@ def published_generation(publication):
     return identity, version, stamp
 
 
+def consistent_score_groups(rows, total):
+    run = total.get("scoring_run_id")
+    details = [row for row in rows if str(row.get("is_total")) == "0"]
+    labels = [row.get("segment_label") for row in details]
+    if (not isinstance(run, str) or not run.strip() or len(details) != len(rows) - 1
+            or any(row.get("scoring_run_id") != run for row in details)
+            or any(label not in ("Low frequency", "Medium frequency", "High frequency") for label in labels)
+            or len(set(labels)) != len(labels)):
+        return False
+    fields = ("customers", "churn_count", "anomaly_count")
+    for row in rows:
+        if any(not re.fullmatch(r"0|[1-9][0-9]{0,18}", str(row.get(key))) for key in fields):
+            return False
+        customers = int(row["customers"])
+        if not customers or max(int(row["churn_count"]), int(row["anomaly_count"])) > customers:
+            return False
+    return all(sum(int(row[key]) for row in details) == int(total[key]) for key in fields)
+
+
 def collect_metrics(candidate=None):
     before = read_publication()
     generation = published_generation(before)
@@ -365,7 +404,7 @@ def collect_metrics(candidate=None):
                 result[name] = []
             elif name=="scores":
                 totals = [row for row in rows if str(row.get("is_total"))=="1"]
-                if len(totals)!=1:
+                if len(totals) != 1 or not consistent_score_groups(rows, totals[0]):
                     unavailable.extend(["churn","segments","anomaly"])
                     continue
                 total = totals[0]
