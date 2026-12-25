@@ -188,3 +188,46 @@ def test_unrecognized_notebook_mode_fails_before_maintenance(requested_mode, mon
     with pytest.raises(ValueError, match="Unknown Retail maintenance mode"):
         runpy.run_path(str(SOURCE), init_globals=scope)
     assert statements == ["SELECT current_catalog() AS catalog"]
+
+
+@pytest.mark.parametrize("change", ["new_file", "changed_offset", "padded_generation", "rotated_generation", None])
+def test_stream_maintenance_rechecks_landing_offset_and_exact_marker(change):
+    from datetime import datetime, timezone
+    import runpy
+
+    commit = SimpleNamespace(name="7", modificationTime=int(datetime.now(timezone.utc).timestamp()*1000))
+    finished = False
+
+    def sql(query, args=None):
+        nonlocal finished
+        if "ingestion_manifest" in query:
+            return SimpleNamespace(collect=lambda: [])
+        if "stream_executions" in query:
+            finished = True
+        return SimpleNamespace(first=lambda: {"count": 0})
+
+    def ls(path):
+        if path.endswith("incoming_orders") and finished and change == "new_file":
+            return [SimpleNamespace(name="orders_2026-12-25.json")]
+        return []
+
+    def head(path, limit):
+        if path.endswith("_retail_generation"):
+            marker = "a" * 32
+            if change == "padded_generation":
+                marker += " " * 32 + "trailing data"
+            if change == "rotated_generation" and finished:
+                marker = "b" * 32
+            return marker[:limit]
+        assert path.endswith("/offsets/7")
+        return "8" if change == "changed_offset" and finished else "7"
+
+    scope = dict(spark=SimpleNamespace(sql=sql), CAT="workspace", checkpoint_path="/checkpoints",
+                 dbutils=SimpleNamespace(fs=SimpleNamespace(ls=ls, head=head)),
+                 COMMITTED_ROWS_SQL=runpy.run_path(str(SOURCE.with_name("retail_stream_recovery.py")))["COMMITTED_ROWS_SQL"],
+                 datetime=datetime, timezone=timezone, re=re, certified_checkpoint_end=lambda *_: commit,
+                 committed_source_offset=int, processed_landing_files=lambda *a, **kw: set(),
+                 landing_backlog=lambda landed, processed: landed - processed)
+    node = next(n for n in ast.parse(SOURCE.read_text()).body if getattr(n, "name", "") == "streaming_recovery_eligible")
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), scope)
+    assert scope["streaming_recovery_eligible"]() is (change is None)

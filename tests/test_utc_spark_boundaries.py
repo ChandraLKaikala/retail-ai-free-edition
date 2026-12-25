@@ -164,7 +164,7 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
         TIMESTAMP '2026-12-13 00:00:10', TIMESTAMP '2026-12-13 00:01:00', 1"""
               ).createOrReplaceTempView("test_stream_receipts")
     summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook,
-                   status, rows_written FROM test_stream_receipts"""
+                   status, rows_written, started_at start_time, finished_at end_time FROM test_stream_receipts"""
     spark.sql(summaries).createOrReplaceTempView("test_stream_summaries")
     metrics = """SELECT invocation_id, 'retail_orders_available_now' stream_name, checkpoint_id,
                     status, 0L microbatch_id, rows_written bronze_rows FROM test_stream_receipts"""
@@ -211,7 +211,9 @@ def test_stream_receipt_window_survives_collection_in_driver_timezone(spark, dri
         for bad in (summaries + " WHERE invocation_id <> repeat('a',32)",
                     summaries + " UNION ALL " + summaries + " WHERE invocation_id = repeat('a',32)",
                     summaries.replace("status,", "IF(invocation_id = repeat('a',32), 'FAILED', status) status,"),
-                    summaries.replace("rows_written", "IF(invocation_id = repeat('a',32), 9, 1) rows_written")):
+                    summaries.replace("rows_written", "IF(invocation_id = repeat('a',32), 9, 1) rows_written"),
+                    summaries.replace("started_at start_time", "finished_at start_time"),
+                    summaries.replace("finished_at end_time", "CAST(NULL AS TIMESTAMP) end_time")):
             spark.sql(bad).createOrReplaceTempView("test_stream_summaries")
             exec(compile(ast.Module(body=nodes, type_ignores=[]), "stream_validation", "exec"), scope)
             assert len(scope["attempts"]) == 2
@@ -234,8 +236,8 @@ def test_runtime_current_receipt_requires_commit_evidence(spark):
         ('42', repeat('a',32), 'SUCCEEDED', repeat('b',32), TIMESTAMP '2026-12-14 00:00:10',
          TIMESTAMP '2026-12-14 00:01:00', {rows})
         AS t(workflow_run_id,invocation_id,status,checkpoint_id,started_at,finished_at,rows_written))"""
-    summaries = """(SELECT invocation_id run_id,'06_realtime_streaming' notebook, status, rows_written
-                    FROM test_current_receipts)"""
+    summaries = """(SELECT invocation_id run_id,'06_realtime_streaming' notebook, status, rows_written,
+                    started_at start_time, finished_at end_time FROM test_current_receipts)"""
 
     class Session:
         def sql(self, query, args):
@@ -295,8 +297,8 @@ def test_maintenance_matches_replay_metrics_even_when_terminal_receipts_agree(sp
                           ).createOrReplaceTempView("replay_attempts")
     spark.createDataFrame(metrics, "invocation_id string, stream_name string, checkpoint_id string, "
                           "status string, microbatch_id long, bronze_rows long").createOrReplaceTempView("replay_batches")
-    summaries = """(SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written
-                    FROM replay_attempts WHERE status='SUCCEEDED')"""
+    summaries = """(SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written,
+                    started_at start_time, finished_at end_time FROM replay_attempts WHERE status='SUCCEEDED')"""
 
     class Session:
         def sql(self, query, args):
@@ -334,8 +336,8 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
     spark.createDataFrame(data, "workflow_run_id string, invocation_id string, checkpoint_id string, "
                           "status string, started_at timestamp, finished_at timestamp, rows_written long"
                           ).createOrReplaceTempView("test_maintenance_receipts")
-    summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written
-                   FROM test_maintenance_receipts WHERE status = 'SUCCEEDED'"""
+    summaries = """SELECT invocation_id run_id, '06_realtime_streaming' notebook, status, rows_written,
+                   started_at start_time, finished_at end_time FROM test_maintenance_receipts WHERE status = 'SUCCEEDED'"""
     spark.sql(summaries).createOrReplaceTempView("test_stream_summaries")
 
     class Session:
@@ -360,7 +362,10 @@ def test_maintenance_requires_one_valid_distinct_retry_to_clear_running_attempt(
     for invalid in (summaries + " AND FALSE", summaries + " UNION ALL " + summaries,
                     summaries.replace("06_realtime_streaming", "other"),
                     summaries.replace("status,", "'FAILED' status,"),
-                    summaries.replace("rows_written", "3 rows_written")):
+                    summaries.replace("rows_written", "3 rows_written"),
+                    summaries.replace("started_at start_time", "finished_at start_time"),
+                    summaries.replace("finished_at end_time", "CAST(NULL AS TIMESTAMP) end_time"),
+                    summaries.replace("finished_at end_time", "TIMESTAMP '2199-01-01' end_time")):
         spark.sql(invalid).createOrReplaceTempView("test_stream_summaries")
         result = production_assignments("09_maintenance.py", {"active_attempts"},
                                         scope={"spark": Session(), "CAT": "demo", "generation": generation},
@@ -373,12 +378,12 @@ def test_maintenance_checks_retry_identity_before_checkpoint_filtering(spark):
     t1, t2 = base + timedelta(seconds=1), base + timedelta(seconds=2)
     gen, other = "a" * 32, "b" * 32
     rows, summaries = [], []
-    for i in range(1, 7):
-        workflow = str(i)
+    for i in range(1, 8):
+        workflow = str(i) if i < 7 else str(2**63)
         start, replay, extra = (f"{i*3+j:032x}" for j in range(3))
         rows.append((workflow, start, gen, "RUNNING", base, None, None))
         rows.append((workflow, replay, gen, "SUCCEEDED", t1, t2, 0))
-        summaries.append((replay, "06_realtime_streaming", "SUCCEEDED", 0))
+        summaries.append((replay, "06_realtime_streaming", "SUCCEEDED", 0, base, t2))
         if i == 1:  # reused manual/scheduled receipt ID across checkpoints
             rows.append(("other", start, other, "FAILED", base, t1, None))
         elif i == 2:
@@ -389,12 +394,13 @@ def test_maintenance_checks_retry_identity_before_checkpoint_filtering(spark):
             rows.append((workflow, extra, gen, "FAILED", None, None, None))
         elif i == 5:  # contradictory original receipt
             rows[-2] = (workflow, start, gen, "RUNNING", base, t1, 0)
-        else:  # an unrelated workflow and generation cannot block a valid retry
+        elif i == 6:  # an unrelated workflow and generation cannot block a valid retry
             rows.append(("other", extra, other, "RUNNING", t2, None, None))
     spark.createDataFrame(rows, "workflow_run_id string, invocation_id string, checkpoint_id string, "
                           "status string, started_at timestamp, finished_at timestamp, rows_written long"
                           ).createOrReplaceTempView("retry_evidence")
-    spark.createDataFrame(summaries, "run_id string, notebook string, status string, rows_written long"
+    spark.createDataFrame(summaries, "run_id string, notebook string, status string, rows_written long, "
+                          "start_time timestamp, end_time timestamp"
                           ).createOrReplaceTempView("retry_summaries")
 
     class Session:
@@ -406,7 +412,7 @@ def test_maintenance_checks_retry_identity_before_checkpoint_filtering(spark):
     result = production_assignments("09_maintenance.py", {"active_attempts"},
                                     scope={"spark": Session(), "CAT": "demo", "generation": gen},
                                     function="streaming_recovery_eligible")
-    assert result["active_attempts"] == 5
+    assert result["active_attempts"] == 6
 
 
 def test_maintenance_requires_matching_ordered_microbatch_retry(spark):

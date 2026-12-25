@@ -254,3 +254,26 @@ def test_stream_rejects_bad_recovery_mode_or_date_before_volume_io(recover, toke
     with pytest.raises(ValueError, match="landing recovery"):
         exec(compile(ast.Module(body=tree.body[start:stop + 1], type_ignores=[]), str(path), "exec"), scope)
     spark.sql.assert_not_called()
+
+
+@pytest.mark.parametrize("suffix", [" ", "\n", " " * 32 + "hidden"])
+def test_generation_readers_cannot_normalize_an_invalid_marker(suffix):
+    import ast
+    import re
+    from types import SimpleNamespace
+
+    folder = Path(__file__).resolve().parents[1] / "RetailAI_EndToEnd_Lakehouse"
+    marker = "a" * 32
+    fs = SimpleNamespace(head=lambda path, limit: (marker + suffix)[:limit])
+    scope = dict(dbutils=SimpleNamespace(fs=fs), checkpoint="checkpoint", generation_file="marker", re=re)
+    tree = ast.parse((folder / "06_realtime_streaming.py").read_text())
+    i = next(i for i, n in enumerate(tree.body) if isinstance(n, ast.Assign)
+             and getattr(n.targets[0], "id", "") == "CHECKPOINT_ID")
+    with pytest.raises(RuntimeError, match="generation"):
+        exec(compile(ast.Module(body=tree.body[i:i + 2], type_ignores=[]), "<stream>", "exec"), scope)
+
+    validation = ast.parse((folder / "07_runtime_validation.py").read_text())
+    assignment = next(n for n in ast.walk(validation) if isinstance(n, ast.Assign)
+                      and getattr(n.targets[0], "id", "") == "generation")
+    exec(compile(ast.Module(body=[assignment], type_ignores=[]), "<validation>", "exec"), scope)
+    assert scope["generation"] != marker
