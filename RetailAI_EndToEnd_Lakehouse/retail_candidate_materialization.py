@@ -109,7 +109,7 @@ def prepare_candidate_plan(frames, receipt, target_catalog, candidate_kind):
         raise ValueError("Candidate receipt does not certify completed reconciliation")
     if not isinstance(target_catalog, str) or not re.fullmatch(r"retail_demo_candidate_[a-z][a-z0-9_]{0,31}", target_catalog):
         raise ValueError("Use a separately authorized retail_demo_candidate_<suffix> catalog")
-    if target_catalog in {pin["table"].split(".")[0] for pin in receipt["sources"].values()}:
+    if target_catalog in {pin["table"].split(".")[0].lower() for pin in receipt["sources"].values()}:
         raise ValueError("Candidate outputs must be isolated from every source catalog")
     if not isinstance(frames, dict) or not frames:
         raise ValueError("Candidate output frames are required")

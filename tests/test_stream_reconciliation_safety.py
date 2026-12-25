@@ -143,3 +143,16 @@ def test_invalid_refresh_window_policy_is_rejected_before_source_reads():
         reconcile.run_stream_dry_run(spark, "workspace", spark.pins, START, END, AS_OF, REVISION,
                                     allow_empty_window="true")
     assert not spark.queries and not spark.reads
+
+
+@pytest.mark.parametrize("bad_version", [False, "2", 2.1, -1, 2**63, 0])
+def test_invalid_observed_head_cannot_certify_source_history(monkeypatch, bad_version):
+    spark = NativeMetadataFake()
+    original = spark.sql
+    spark.sql = lambda query: (SimpleNamespace(first=lambda: SimpleNamespace(version=bad_version))
+                               if query.startswith("DESCRIBE HISTORY") else original(query))
+    monkeypatch.setattr(reconcile, "compare_candidate_histories", lambda left, right, *_: (
+        {"order_state": left, "minute_metrics": right}, {}))
+    with pytest.raises(RuntimeError):
+        run(spark)
+    assert not spark.reads

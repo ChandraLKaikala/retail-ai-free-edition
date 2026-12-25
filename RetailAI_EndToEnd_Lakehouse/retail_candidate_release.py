@@ -61,21 +61,26 @@ def _approval(reference, opt_in):
         raise PermissionError("Separate native approval reference and opt_in=True are required")
 
 
+def _validate_table(table):
+    if not isinstance(table, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", table):
+        raise ValueError("Unsafe Delta identifier")
+
+
 def _pin_valid(pin):
     if not isinstance(pin, dict) or set(pin) != {"table", "table_id", "version"}:
         raise ValueError("Expected exact table, UUID and Delta version")
-    if not isinstance(pin["table"], str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", pin["table"]):
-        raise ValueError("Unsafe Delta identifier")
+    _validate_table(pin["table"])
     if type(pin["version"]) is not int or not 0 <= pin["version"] <= MAX_EPOCH:
         raise ValueError("Invalid Delta version")
-    if not isinstance(pin["table_id"], str) or str(UUID(pin["table_id"])) != pin["table_id"]:
+    if (not isinstance(pin["table_id"], str) or not UUID(pin["table_id"]).int
+            or str(UUID(pin["table_id"])) != pin["table_id"]):
         raise ValueError("Invalid canonical Delta identity")
     return pin
 
 
 def table_pin(spark, table):
     # Validate the identifier before any metadata statement is executed.
-    _pin_valid({"table": table, "table_id": "00000000-0000-0000-0000-000000000000", "version": 0})
+    _validate_table(table)
     detail = spark.sql(f"DESCRIBE DETAIL {table}").first()
     history = spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first()
     observed = spark.sql(f"DESCRIBE DETAIL {table}").first()
@@ -130,7 +135,7 @@ def _validate_plan(plan, current_code=False):
     if not isinstance(receipt, dict) or receipt.get("receipt_sha256") != _digest({k: v for k, v in receipt.items() if k != "receipt_sha256"}):
         raise ValueError("Candidate source receipt digest changed")
     _validate_sources(receipt.get("sources"))
-    if plan["target_catalog"] in {p["table"].split(".")[0] for p in receipt["sources"].values()}:
+    if plan["target_catalog"] in {p["table"].split(".")[0].lower() for p in receipt["sources"].values()}:
         raise ValueError("Release target must remain isolated from sources")
     expected_status = {"money": "REQUIRES_REVIEW_AND_NATIVE_CUTOVER_APPROVAL", "stream": "CANDIDATE_PARITY_VERIFIED_REQUIRES_NATIVE_MIGRATION_APPROVAL"}
     if receipt.get("status") != expected_status[plan["candidate_kind"]] or receipt.get("persistent_mutations") is not False:
@@ -222,7 +227,7 @@ def _verify_release(spark, manifest, full_content=False):
 
 def parse_release_head(row, pin):
     _pin_valid(pin)
-    if row.get("candidate_kind") not in candidate.KINDS or type(row.get("epoch")) is not int or not 0 <= row["epoch"] <= MAX_EPOCH:
+    if row.get("candidate_kind") not in candidate.KINDS or type(row.get("epoch")) is not int or not 0 <= row["epoch"] <= pin["version"]:
         raise RuntimeError("Invalid candidate release head")
     try:
         state = json.loads(row["state_json"])
@@ -271,6 +276,21 @@ def read_release_head(spark, target_catalog, candidate_kind, version=None):
     return result
 
 
+def validate_head_manifest(head, manifest):
+    """Bind a selected manifest to this catalog, kind and source high-water marks."""
+    if (manifest["candidate_kind"] != head["candidate_kind"]
+            or manifest["target_catalog"] != head["table"].split(".")[0]
+            or manifest["release_id"] != head["release_id"]):
+        raise ValueError("Release head and manifest scope differ")
+    sources = manifest["plan"]["source_receipt"]["sources"]
+    if head["action"] == "PUBLISH":
+        if head["frontier_sources"] != sources:
+            raise ValueError("Published source frontier differs from manifest")
+    else:
+        # Rollback selects older content but retains the later source frontier.
+        _assert_frontier(head["frontier_sources"], {"epoch": head["epoch"], "frontier_sources": sources})
+
+
 def _load_manifest(spark, head):
     if head is None or head["epoch"] == 0:
         raise RuntimeError("No complete candidate release is published")
@@ -286,6 +306,7 @@ def _load_manifest(spark, head):
     if (row["release_id"] != head["release_id"] or manifest["release_id"] != head["release_id"]
             or _json(manifest) != row["manifest_json"] or table_pin(spark, pin["table"]) != pin):
         raise RuntimeError("Release manifest identity/content changed")
+    validate_head_manifest(head, manifest)
     return manifest
 
 

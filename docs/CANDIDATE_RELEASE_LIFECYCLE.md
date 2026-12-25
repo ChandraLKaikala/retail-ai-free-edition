@@ -121,3 +121,11 @@ Local protocol tests inject partial preparation, manifest interruption, lost ack
 A full refresh rebuilds retained outputs and hashes/sorts their rows; publication/rollback planning and application also verify approved persisted content. This intentionally adds validation work rather than introducing an unmeasured incremental shortcut. The reader path uses bounded metadata checks, not output-wide hashing. Measure native duration, serverless/warehouse quota, metadata round-trips and retained storage before approving an operating cadence. The repository does not promise performance or deployment readiness from offline timings.
 
 A read pin checks that the Delta identity stays stable across history lookup and the versioned metadata read. A recovered publication acknowledgement requires the recorded immutable manifest and a final head read. A no-change apply also rechecks the source frontier and head after resolving the selected release.
+
+## Verifying the reviewed generation
+
+Refresh checks the source interval, source catalog, requested date or source revision and candidate plan against the reviewed receipt before materialization. A no-change result must refer to the exact receipt selected by the current release. A retry can still recover a completed publication. A new write requires the reviewed writer and transformation sources. Regenerate source-bound dry runs and refresh approvals for this revision before any native execution.
+
+Catalog isolation takes case-insensitive Unity Catalog names into account. A release requires nonzero Delta identities and a head epoch no greater than its Delta version. The selected manifest must belong to the same catalog and kind. A published head must carry the manifest’s source versions. Rollback retains an equal or later version for each original source identity. The stream reconciliation checks observed history versions as signed 64-bit integers and rejects a source pin newer than its observed head.
+
+Local regression checks use synthetic versioned storage and generated receipts. They do not establish native concurrency, deployment or live reader acceptance.

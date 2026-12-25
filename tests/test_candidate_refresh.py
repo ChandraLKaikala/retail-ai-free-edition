@@ -231,3 +231,56 @@ def test_no_change_apply_rejects_rotation_during_resolution(monkeypatch, rotatio
     monkeypatch.setattr(release, "resolve_candidate_release", rotate)
     with pytest.raises(RuntimeError, match="No-change receipt is stale"):
         refresh.apply_candidate_refresh(store, no_change, APPROVAL, True)
+
+
+@pytest.mark.parametrize("fault", ["plan", "interval", "catalog"])
+def test_inconsistent_rehashed_refresh_is_stopped_before_persistent_work(monkeypatch, fault):
+    store, review, _ = planned_stream(monkeypatch)
+    before = list(store.writes)
+    if fault == "plan":
+        review["candidate_plan"] = {**review["candidate_plan"], "plan_id": "a" * 64}
+    elif fault == "interval":
+        review["source_interval"]["current"] = {}
+    else:
+        review["request"]["source_catalog"] = "other"
+    review["refresh_id"] = refresh._digest({k: v for k, v in review.items() if k != "refresh_id"})
+    with pytest.raises(ValueError):
+        refresh.apply_candidate_refresh(store, review, APPROVAL, True)
+    assert before == store.writes
+
+
+def test_no_change_must_reference_the_current_release_receipt(monkeypatch):
+    store, review, _ = planned_stream(monkeypatch)
+    refresh.apply_candidate_refresh(store, review, APPROVAL, True)
+    no_change = refresh.plan_stream_refresh(store, "workspace", CAT, START, END, ASOF, REVISION)
+    receipt = no_change["receipt"]
+    receipt["comparisons"] = {"unrelated": True}
+    receipt["receipt_sha256"] = candidate._digest({k: v for k, v in receipt.items() if k != "receipt_sha256"})
+    no_change["refresh_id"] = refresh._digest({k: v for k, v in no_change.items() if k != "refresh_id"})
+    with pytest.raises(RuntimeError, match="stale"):
+        refresh.apply_candidate_refresh(store, no_change, APPROVAL, True)
+
+
+def test_source_catalog_isolation_is_case_insensitive(monkeypatch):
+    store, review, _ = planned_stream(monkeypatch)
+    receipt = review["receipt"]
+    pin = receipt["sources"]["lakeflow"]
+    pin["table"] = pin["table"].replace("workspace.", CAT.upper() + ".")
+    receipt["receipt_sha256"] = candidate._digest({k: v for k, v in receipt.items() if k != "receipt_sha256"})
+    frames = {name: Frame(store, [("27.00",)], "amount string") for name in ("order_state", "minute_metrics")}
+    with pytest.raises(ValueError, match="isolated"):
+        candidate.prepare_candidate_plan(frames, receipt, CAT, "stream")
+
+
+def test_writer_change_does_not_leave_an_unreviewed_candidate(monkeypatch, tmp_path):
+    store, review, _ = planned_stream(monkeypatch)
+    before = list(store.writes)
+    writer = Path(candidate.__file__)
+    replacement = tmp_path / writer.name
+    replacement.write_bytes(writer.read_bytes() + b"\n")
+    for module in review["receipt"]["module_sha256"]:
+        (tmp_path / module).write_bytes(writer.with_name(module).read_bytes())
+    monkeypatch.setattr(candidate, "__file__", str(replacement))
+    with pytest.raises((ValueError, RuntimeError)):
+        refresh.apply_candidate_refresh(store, review, APPROVAL, True)
+    assert before == store.writes
