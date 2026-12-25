@@ -541,3 +541,5 @@ Curation begins with a conditional update against the full predecessor marker: g
 Model registration uses the reviewed per-model artifact path and requires a canonical positive registry version within the signed 64-bit range. Recovery rejects malformed pagination tokens and stops polling if the observed version belongs to a different training run. Daily scoring rejects unsafe run IDs and registries with an invalid version before loading the existing artifacts.
 
 The normal scoring task observes any existing active score generation before writing staging, including first-stage creation. It rechecks curation membership and the active destination after checking staging and before the single final SQL write. These checks detect observed rotations; the bound job’s single-writer policy remains required.
+
+The forecast archive rechecks the physical Delta ID and generation before copying an issue. Both forecast publication and archival require actual integer counts; archival also rejects nonfinite unit forecasts.

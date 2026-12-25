@@ -69,18 +69,22 @@ def require_forecast_coverage(spark, operations_schema, as_of):
 def preserve_issue(spark, table):
     """Copy one complete Delta snapshot per origin under the job's single-writer policy."""
     validate_table_identifier(table)
-    version = getattr(spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first(), "version", None)
-    if type(version) is not int or not 0 <= version <= 2**63 - 1:
-        raise RuntimeError("Invalid published demand snapshot")
+    pin = table_pin(spark, table)
+    version = pin["version"]
     support = spark.sql(f"""
         SELECT COUNT(*) AS total, COUNT(DISTINCT product_id) AS products,
                COUNT(DISTINCT forecast_origin) AS origins,
-               COUNT_IF(forecast_origin IS NULL OR predicted_units IS NULL OR predicted_units < 0) AS invalid
+               COUNT_IF(forecast_origin IS NULL OR predicted_units IS NULL OR isnan(predicted_units)
+                        OR predicted_units < 0 OR predicted_units = CAST('Infinity' AS DOUBLE)) AS invalid
         FROM {table} VERSION AS OF {version}
     """).first()
-    if (support is None or type(support.total) is not int or support.total <= 0
+    if (support is None or any(type(getattr(support, field, None)) is not int
+                              for field in ("total", "products", "origins", "invalid"))
+            or support.total <= 0
             or support.total != support.products or support.origins != 1 or support.invalid != 0):
         raise RuntimeError("Cannot archive an incomplete or mixed demand issue")
+    if table_pin(spark, table) != pin:
+        raise RuntimeError("Published forecast identity or generation changed before archival")
     # Like the active table, the history is a managed Delta table. Never
     # mutate an issued origin or fill it with products from a later revision.
     history = table + "_issues"
@@ -135,7 +139,9 @@ def publish_forecast(spark, table, candidate, as_of, versions, expected_publicat
         )
         SELECT * FROM source CROSS JOIN candidate CROSS JOIN unexpected
     """, args=params).first()
-    if (support is None or not support.total or support.total != support.unique_products
+    if (support is None or any(type(getattr(support, field, None)) is not int for field in
+                              ("total", "unique_products", "forecasts", "products", "invalid", "unexpected_products"))
+            or support.total <= 0 or support.total != support.unique_products
             or support.total != support.forecasts or support.forecasts != support.products
             or support.invalid != 0 or support.unexpected_products != 0):
         raise RuntimeError("Demand baseline has incomplete or ambiguous observations")
