@@ -66,4 +66,12 @@ def checked_inline_rows(response, error, *, require_manifest=False, row_limit=No
                 value = getattr(chunk, name, None)
                 if type(value) is not int or value != expected:
                     raise RuntimeError(error)
+    # SDK None means the optional field was absent. Compare service sizes
+    # to each other because local JSON encoding can have a different size.
+    sizes = [getattr(manifest, "total_byte_count", None), getattr(result, "byte_count", None)]
+    if chunks:
+        sizes.append(getattr(chunks[0], "byte_count", None))
+    sizes = [size for size in sizes if size is not None]
+    if any(type(size) is not int or not 0 <= size <= 2**63 - 1 or size != sizes[0] for size in sizes):
+        raise RuntimeError(error)
     return rows

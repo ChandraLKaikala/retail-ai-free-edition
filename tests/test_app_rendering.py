@@ -981,3 +981,35 @@ def test_score_cache_preserves_half_up_rates_and_bounds_population(monkeypatch):
     assert not valid(32, "3.12")
     assert valid(2**63 - 1, "0")
     assert not valid(2**63, "0")
+
+
+def test_single_chunk_sizes_agree_before_display_or_retention_review(monkeypatch):
+    from types import SimpleNamespace as NS
+    from runpy import run_path
+    import pytest
+
+    app = load_retail_app(monkeypatch)
+    monkeypatch.setattr(app, "warehouse_id", lambda: "test-warehouse")
+    check = run_path(str(Path(__file__).resolve().parents[1] / "scripts/warehouse_inline_rows.py"))["checked_inline_rows"]
+    part = NS(chunk_index=0, row_count=1, row_offset=0, byte_count=10)
+    reply = NS(status=NS(state="SUCCEEDED"),
+               manifest=NS(truncated=False, total_row_count=1, total_chunk_count=1, total_byte_count=10,
+                           schema=NS(column_count=1, columns=[NS(name="n", position=0)]), chunks=[part]),
+               result=NS(chunk_index=0, row_count=1, row_offset=0, data_array=[["1"]], byte_count=10))
+    app.w = NS(statement_execution=NS(execute_statement=lambda **kw: reply))
+    query = app.QUERIES["quality"]
+    assert app.run_sql(query) == [{"n": "1"}]
+    assert check(reply, "invalid", require_manifest=True) == [["1"]]
+    for field, target in (("total_byte_count", reply.manifest), ("byte_count", reply.result), ("byte_count", part)):
+        for invalid in (11, True, "10", -1, 10.0, 2**63):
+            monkeypatch.setattr(target, field, invalid)
+            assert "error" in app.run_sql(query)[0]
+            with pytest.raises(RuntimeError):
+                check(reply, "invalid", require_manifest=True)
+        monkeypatch.setattr(target, field, 10)
+    reply.result.byte_count = part.byte_count = None
+    reply.manifest.total_byte_count = app.MAX_RESULT_BYTES + 1
+    assert "error" in app.run_sql(query)[0]
+    reply.manifest.total_byte_count = 2**63
+    with pytest.raises(RuntimeError):
+        check(reply, "invalid", require_manifest=True)

@@ -140,6 +140,14 @@ def _execute_sql(sql):
                     value = getattr(chunk, name, None)
                     if type(value) is not int or value != expected:
                         return [{"error": "Retail query result is incomplete."}]
+        # SDK None means the optional field was absent. Compare service sizes
+        # to each other because local JSON encoding can have a different size.
+        sizes = [getattr(manifest, "total_byte_count", None), getattr(result, "byte_count", None)]
+        if chunks:
+            sizes.append(getattr(chunks[0], "byte_count", None))
+        sizes = [size for size in sizes if size is not None]
+        if any(type(size) is not int or not 0 <= size <= MAX_RESULT_BYTES or size != sizes[0] for size in sizes):
+            return [{"error": "Retail query result is incomplete."}]
         result_format = getattr(manifest, "format", None)
         if result_format is not None and getattr(result_format, "value", result_format) != "JSON_ARRAY":
             return [{"error": "Retail query result has an unexpected schema."}]
