@@ -6,7 +6,8 @@ SOURCE = (ROOT / "RetailAI_EndToEnd_Lakehouse/02_silver_gold_pipeline.py").read_
 def test_pending_batch_budget_precedes_publication():
     assert "ORDER BY batch_id LIMIT {MAX_CURATION_BATCHES + 1}" in SOURCE
     assert SOURCE.index("if len(batches) > MAX_CURATION_BATCHES:") < SOURCE.index("begin_publication(spark")
-    assert "MAX_CURATION_BATCHES = 1000" in SOURCE
+    assert "from retail_publication import MAX_CURATION_BATCHES" in SOURCE
+    assert "MAX_CURATION_BATCHES = 1000" in (ROOT / "RetailAI_EndToEnd_Lakehouse/retail_publication.py").read_text()
 
 def test_recency_refresh_checks_both_derived_dates():
     assert "OR NOT (days_since_last_order <=> datediff(current_date(), last_order_date))" in SOURCE
