@@ -26,6 +26,7 @@ class RenderingTests(unittest.TestCase):
         public = Path(__file__).resolve().parents[1] / "public_data"
         for path in public.glob("*.lvdash.json"):
             for page in json.loads(path.read_text())["pages"]:
+                self.assertEqual(list(page), ["name", "displayName", "layout", "pageType", "layoutVersion"])
                 for entry in page["layout"]:
                     text = entry["widget"].get("multilineTextboxSpec")
                     if text:
