@@ -121,47 +121,40 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "first_observation_date",
-                    "displayName": "First observed price date",
-                    "type": "string"
+                    "displayName": "First observed price date"
                   },
                   {
                     "fieldName": "latest_observation_date",
-                    "displayName": "Latest observed price date",
-                    "type": "string"
+                    "displayName": "Latest observed price date"
                   },
                   {
                     "fieldName": "observations",
-                    "displayName": "Observations",
-                    "type": "integer"
+                    "displayName": "Observations"
                   },
                   {
                     "fieldName": "countries_with_codes",
-                    "displayName": "Reported countries",
-                    "type": "integer"
+                    "displayName": "Reported countries"
                   },
                   {
                     "fieldName": "currencies",
-                    "displayName": "Currencies",
-                    "type": "integer"
+                    "displayName": "Currencies"
                   },
                   {
                     "fieldName": "undated_observations",
-                    "displayName": "Observations without a date",
-                    "type": "integer"
+                    "displayName": "Observations without a date"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "Dates and coverage of the loaded export"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
@@ -322,52 +315,44 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "month_label",
-                    "displayName": "Month starts",
-                    "type": "string"
+                    "displayName": "Month starts"
                   },
                   {
                     "fieldName": "product_code",
-                    "displayName": "Barcode",
-                    "type": "string"
+                    "displayName": "Barcode"
                   },
                   {
                     "fieldName": "country_code",
-                    "displayName": "Country",
-                    "type": "string"
+                    "displayName": "Country"
                   },
                   {
                     "fieldName": "currency",
-                    "displayName": "Currency",
-                    "type": "string"
+                    "displayName": "Currency"
                   },
                   {
                     "fieldName": "price_unit",
-                    "displayName": "Unit",
-                    "type": "string"
+                    "displayName": "Unit"
                   },
                   {
                     "fieldName": "median_price",
-                    "displayName": "Median price",
-                    "type": "float"
+                    "displayName": "Median price"
                   },
                   {
                     "fieldName": "observations",
-                    "displayName": "Observations",
-                    "type": "integer"
+                    "displayName": "Observations"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "Selected product, median price and sample size"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {

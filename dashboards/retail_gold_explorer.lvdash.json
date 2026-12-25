@@ -298,38 +298,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "scoring_run_id",
-                    "displayName": "Scoring generation",
-                    "type": "string"
+                    "displayName": "Scoring generation"
                   },
                   {
                     "fieldName": "model_version",
-                    "displayName": "Model",
-                    "type": "string"
+                    "displayName": "Model"
                   },
                   {
                     "fieldName": "source_age_days",
-                    "displayName": "Data age (days)",
-                    "type": "integer"
+                    "displayName": "Data age (days)"
                   },
                   {
                     "fieldName": "held_out_pr_auc",
-                    "displayName": "Held-out avg. precision",
-                    "type": "float"
+                    "displayName": "Held-out avg. precision"
                   },
                   {
                     "fieldName": "orders_mean_shift_sd",
-                    "displayName": "Order frequency shift (SD)",
-                    "type": "float"
+                    "displayName": "Order frequency shift (SD)"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Current scoring generation and model metrics"
@@ -378,38 +372,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "forecast_method",
-                    "displayName": "Selected method",
-                    "type": "string"
+                    "displayName": "Selected method"
                   },
                   {
                     "fieldName": "products",
-                    "displayName": "Products",
-                    "type": "integer"
+                    "displayName": "Products"
                   },
                   {
                     "fieldName": "wape_products",
-                    "displayName": "Products with defined WAPE",
-                    "type": "integer"
+                    "displayName": "Products with defined WAPE"
                   },
                   {
                     "fieldName": "mean_product_wape_pct",
-                    "displayName": "Mean product WAPE (%)",
-                    "type": "float"
+                    "displayName": "Mean product WAPE (%)"
                   },
                   {
                     "fieldName": "mean_daily_bias_units",
-                    "displayName": "Mean daily bias (units/product)",
-                    "type": "float"
+                    "displayName": "Mean daily bias (units/product)"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Forecast accuracy by method · 7-day holdout"
@@ -462,43 +450,36 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "scoring_date",
-                    "displayName": "Scoring date",
-                    "type": "string"
+                    "displayName": "Scoring date"
                   },
                   {
                     "fieldName": "model_version",
-                    "displayName": "Model",
-                    "type": "string"
+                    "displayName": "Model"
                   },
                   {
                     "fieldName": "sampled_customers",
-                    "displayName": "Sampled customers",
-                    "type": "integer"
+                    "displayName": "Sampled customers"
                   },
                   {
                     "fieldName": "observed_customers",
-                    "displayName": "Observed customers",
-                    "type": "integer"
+                    "displayName": "Observed customers"
                   },
                   {
                     "fieldName": "observed_inactivity_pct",
-                    "displayName": "Observed inactivity (%)",
-                    "type": "float"
+                    "displayName": "Observed inactivity (%)"
                   },
                   {
                     "fieldName": "observed_f1",
-                    "displayName": "Observed F1",
-                    "type": "float"
+                    "displayName": "Observed F1"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Customer inactivity outcomes by scoring date · latest 30 cohorts"
