@@ -22,6 +22,16 @@ TABLES = {
 
 
 class RenderingTests(unittest.TestCase):
+    def test_public_descriptions_survive_workspace_line_serialization(self):
+        public = Path(__file__).resolve().parents[1] / "public_data"
+        for path in public.glob("*.lvdash.json"):
+            for page in json.loads(path.read_text())["pages"]:
+                for entry in page["layout"]:
+                    text = entry["widget"].get("multilineTextboxSpec")
+                    if text:
+                        lines = text["lines"]
+                        self.assertEqual(lines, "".join(lines).splitlines(keepends=True), path.name)
+
     def test_all_tables_bind_the_requested_fields(self):
         for filename, names in TABLES.items():
             doc = json.loads((Path(__file__).resolve().parents[1] / filename).read_text())
