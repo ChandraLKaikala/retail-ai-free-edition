@@ -25,3 +25,5 @@ SELECT observed_at, source_name, snapshot_id, source_revision
 FROM workspace.retail_public.snapshots
 ORDER BY observed_at DESC LIMIT 5
 ```
+
+The full-history publisher checks a canonical GitHub run and attempt before creating warehouse objects. Its upload is hashed and read through the same file handle. Before merging, readback rejects malformed counts, nonpositive observation keys, future UTC dates and negative prices while preserving eligible records with missing optional metadata. A failure launching one publisher is recorded independently of the other lane.

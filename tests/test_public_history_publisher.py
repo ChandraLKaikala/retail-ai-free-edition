@@ -40,7 +40,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "5"]], matches, [], [["1", "1", "0"]],
+                    [["1", "1", "0"]], matches, [], [["1", "1", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -145,3 +145,75 @@ class HistoryPublicationTest(unittest.TestCase):
         with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid", "DATABRICKS_TOKEN": "test"}):
             with self.assertRaisesRegex(ValueError, "authorized workspace"):
                 publisher.files_request("PUT", "/Volumes/example/project/staging/a.parquet", Path("not-opened"))
+
+    def test_only_canonical_positive_workflow_attempts_reach_sql(self):
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "batch.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(batch)
+            for run_id, attempt in (("0", "1"), ("042", "1"), ("42", "0"), ("42", "01")):
+                with (
+                    self.subTest(run_id=run_id, attempt=attempt),
+                    patch.dict(os.environ, {"GITHUB_RUN_ID": run_id, "GITHUB_RUN_ATTEMPT": attempt}),
+                    patch.object(publisher.refresh, "statement", return_value=[]) as sql,
+                ):
+                    with self.assertRaisesRegex(ValueError, "run attempt"):
+                        publisher.publish(batch, "a" * 40, digest)
+                    sql.assert_not_called()
+
+    def test_changed_file_cannot_reach_the_upload_request(self):
+        workspace = publisher.refresh.WORKSPACE
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "batch.parquet"
+            batch.write_bytes(b"PAR1oldpayloadPAR1")
+            digest = publisher.file_digest(batch)
+            batch.write_bytes(b"PAR1newpayloadPAR1")
+            with (
+                patch.dict(os.environ, {"DATABRICKS_HOST": workspace, "DATABRICKS_TOKEN": "fixture"}),
+                patch.object(publisher, "build_opener") as opener,
+            ):
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    publisher.files_request("PUT", "/Volumes/workspace/project/staging/a.parquet",
+                                            batch, expected_digest=digest)
+                opener.return_value.open.assert_not_called()
+
+    def test_history_cannot_publish_unvalidated_observation_fields(self):
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "batch.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(batch)
+            with (
+                patch.object(publisher, "files_request"),
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [["1", "1", "1"]], [["1", "1"]], [], [["1", "1", "0"]],
+                ]) as sql,
+            ):
+                with self.assertRaisesRegex(ValueError, "invalid history observation"):
+                    publisher.publish(batch, "a" * 40, digest)
+                statement = sql.call_args_list[5].args[0]
+                self.assertIn("observation_id <= 0", statement)
+                self.assertIn("observation_date >", statement)
+                self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
+
+    def test_history_preflight_rejects_noncanonical_or_incomplete_sql_counts(self):
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "batch.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(batch)
+            for summary in ([["01", "01", "0"]], [["1", "1"]], [["1", "1", None]]):
+                with (
+                    self.subTest(summary=summary),
+                    patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+                    patch.object(publisher, "files_request"),
+                    patch.object(publisher.refresh, "statement", side_effect=[
+                        [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                        summary, [["01", "01"]], [], [["01", "01", "0"]],
+                    ]) as sql,
+                ):
+                    with self.assertRaisesRegex(ValueError, "invalid history observations"):
+                        publisher.publish(batch, "a" * 40, digest)
+                    self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))

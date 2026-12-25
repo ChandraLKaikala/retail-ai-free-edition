@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from urllib.error import HTTPError
@@ -39,34 +40,51 @@ def sql_contract():
     return columns, primary_key
 
 
+def file_evidence(data):
+    metadata = os.fstat(data.fileno())
+    size = metadata.st_size
+    if not stat.S_ISREG(metadata.st_mode) or not 12 <= size <= MAX_BYTES:
+        raise ValueError("Public Parquet batch is not a reviewed regular file or exceeds its size limit")
+    if data.read(4) != b"PAR1":
+        raise ValueError("Expected a Parquet file")
+    data.seek(-4, 2)
+    if data.read(4) != b"PAR1":
+        raise ValueError("Incomplete Parquet file")
+    data.seek(0)
+    digest = hashlib.sha256()
+    seen = 0
+    while block := data.read(1024 * 1024):
+        seen += len(block)
+        if seen > size:
+            raise ValueError("Public Parquet file size changed while checking its digest")
+        digest.update(block)
+    if seen != size or os.fstat(data.fileno()).st_mtime_ns != metadata.st_mtime_ns:
+        raise ValueError("Public Parquet file changed while checking its digest")
+    data.seek(0)
+    return size, digest.hexdigest()
+
+
 def file_digest(path):
-    if not 12 <= path.stat().st_size <= MAX_BYTES:
-        raise ValueError("Public Parquet batch is missing or oversized")
     with path.open("rb") as data:
-        if data.read(4) != b"PAR1":
-            raise ValueError("Expected a Parquet file")
-        data.seek(-4, 2)
-        if data.read(4) != b"PAR1":
-            raise ValueError("Incomplete Parquet file")
-        data.seek(0)
-        return hashlib.file_digest(data, "sha256").hexdigest()
+        return file_evidence(data)[1]
 
 
-def files_request(method, remote, local=None):
+def files_request(method, remote, local=None, *, expected_digest=None):
     host = os.getenv("DATABRICKS_HOST", "").rstrip("/")
     token = os.getenv("DATABRICKS_TOKEN")
     if host != refresh.WORKSPACE or not token:
         raise ValueError("Expected the authorized workspace credentials")
     target = host + "/api/2.0/fs/files" + remote
     headers = {"Authorization": "Bearer " + token}
-    if local is not None:
-        headers.update({"Content-Type": "application/octet-stream",
-                        "Content-Length": str(local.stat().st_size)})
     opener = build_opener(refresh.NoRedirect())
     if local is None:
         with opener.open(Request(target, method=method, headers=headers), timeout=45):
             return
     with local.open("rb") as payload:
+        size, digest = file_evidence(payload)
+        if digest != expected_digest:
+            raise ValueError("Public Parquet upload digest differs from the reviewed file")
+        headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(size)})
         with opener.open(Request(target, method=method, headers=headers, data=payload), timeout=90):
             return
 
@@ -107,7 +125,7 @@ def publish(path, revision, expected_digest):
         raise ValueError("Staged history file did not match the protected revision or digest")
     comparable = comparable_columns(columns, primary_key)
     attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-    if not re.fullmatch(r"[0-9]{1,20}-[0-9]{1,12}", attempt):
+    if not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,11}", attempt):
         raise ValueError("Unexpected GitHub run attempt")
     sql = refresh.statement
     schema = refresh.SCHEMA + "_history"
@@ -141,11 +159,18 @@ def publish(path, revision, expected_digest):
     # Unique per workflow attempt. Avoid reuse after a partial or unacknowledged upload.
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
-    files_request("PUT", remote, path)
-    result = sql(f"SELECT count(*), count(DISTINCT {primary_key}), min(length(trim(CAST({primary_key} AS STRING)))) FROM {staging}")
-    if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
-            or result[0][0] != result[0][1] or int(result[0][2]) < 1):
-        raise ValueError("History batch keys are missing, duplicated or oversized")
+    files_request("PUT", remote, path, expected_digest=expected_digest)
+    result = sql(f"""SELECT count(*), count(DISTINCT {primary_key}),
+count_if({primary_key} IS NULL OR {primary_key} <= 0
+    OR observation_date > to_date(convert_timezone('UTC', CAST(current_timestamp() AS TIMESTAMP_NTZ)))
+    OR price < 0 OR price_without_discount < 0)
+FROM {staging}""")
+    if (len(result) != 1 or len(result[0]) != 3
+            or not isinstance(result[0][0], str)
+            or not re.fullmatch(r"[1-9][0-9]{0,6}", result[0][0])
+            or int(result[0][0]) > MAX_ROWS
+            or result[0][0] != result[0][1] or result[0][2] != "0"):
+        raise ValueError("Duplicate keys, out-of-budget rows, or invalid history observations")
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
 FROM {staging} src
