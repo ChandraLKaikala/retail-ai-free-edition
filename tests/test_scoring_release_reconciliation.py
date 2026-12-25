@@ -99,7 +99,8 @@ def test_staged_features_match_the_pinned_customer_inputs(changed, tenure):
         return Row(first=lambda: Row(n=1, unique_ids=1, bad=0))
 
     scope = dict(spark=Row(sql=sql), stage_table="demo.stage", RUN_ID="score", as_of="cutoff",
-                 release={"churn_model": {"run_id": "train", "version": "1"}, "segmentation_model": {"version": "1"}},
+                 release={"churn_model": {"run_id": "train", "version": "1"}, "segmentation_model": {"version": "1"},
+                          "labels": {"0": "Low frequency", "1": "High frequency", "2": "Medium frequency"}},
                  source_versions={"fact_orders": 1, "dim_customers": 1}, publication_id="curation",
                  features=lambda _: expected, churn=Row(feature_names_in_=["tenure_days"] if tenure else []),
                  FEAT=["orders_90d", "active_days_90d", "recency_days", "orders_30d"])

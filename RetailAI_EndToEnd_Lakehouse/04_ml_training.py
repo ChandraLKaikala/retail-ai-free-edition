@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # Retail model release and daily inference
 # MAGIC The task reconciles each staged customer and its feature values against pinned inputs. It rechecks the staging and active Delta identities and versions before replacing scores. Same-cutoff retries preserve prior sampled customers and fill only remaining slots.
-# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation, gate and final cutoffs are 30 days apart. The weekly release records verified registry versions and the original runs. Daily scoring reloads this release.
+# MAGIC The synthetic churn target is no order placed in the following 30 days. Training, validation, gate and final cutoffs are 30 days apart. Daily release selection verifies monitoring metrics, segment labels and the training run date before scoring.
 
 # MAGIC Validation prefers models that detect both classes above chance before comparing F1. Promotion still requires the separate untouched gate. Class probability columns must correspond to labels 0 and 1 in order.
 
@@ -34,7 +34,7 @@ from sklearn.preprocessing import StandardScaler
 from mlflow.exceptions import MlflowException
 from retail_candidate_release import table_pin
 from retail_publication import read_publication
-from retail_score_contract import decode_model_release
+from retail_score_contract import decode_model_release, validate_scoring_metadata
 from retail_demand_forecast import (
     FORECAST_HISTORY_DAYS, FORECAST_TARGET_DAYS, pinned_forecast_versions, publish_forecast, require_forecast_coverage,
 )
@@ -212,6 +212,19 @@ def load_release(payload, *, incumbent_only=False):
     return (verified_churn,
             mlflow.sklearn.load_model(payload["segmentation_model"]["uri"]),
             mlflow.sklearn.load_model(payload["anomaly_uri"]))
+
+def load_scoring_release(payload):
+    validate_scoring_metadata(payload)
+    models = load_release(payload)
+    # Check the profile date inside release selection, while fallback is still possible.
+    run_id = payload["churn_model"]["run_id"]
+    info = getattr(registry.get_run(run_id), "info", None)
+    start_ms = getattr(info, "start_time", None)
+    if (getattr(info, "run_id", None) != run_id or getattr(info, "status", None) != "FINISHED"
+            or type(start_ms) is not int or not 0 < start_ms <= int(datetime.now(timezone.utc).timestamp() * 1000)):
+        raise ValueError("Invalid scoring training run evidence")
+    return (*models, datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc).date())
+
 
 def artifact_digest(uri):
     with tempfile.TemporaryDirectory() as tmp:
@@ -461,6 +474,7 @@ def publish_release(run_id):
                    or any(type(value) not in (int, float) for value in record.values())
                    for record in records)):
         raise ValueError("Missing or invalid training artifact verification examples")
+    validate_scoring_metadata(metadata)
     examples = pd.DataFrame(records)
     result = dict(metadata)
     for name,path in [("churn_model","churn_pipeline"),("segmentation_model","segmentation_pipeline")]:
@@ -660,7 +674,7 @@ if evaluation_only:
 
 active_table = f"{ML}.churn_predictions"
 active_predecessor = table_pin(spark, active_table) if spark.catalog.tableExists(active_table) else None
-release, (churn, segment, anomaly), fallback_reason = select_release(get_or_train, previous_release, load_release)
+release, (churn, segment, anomaly, release_date), fallback_reason = select_release(get_or_train, previous_release, load_scoring_release)
 def score_batches(frames):
     for frame in frames:
         for start in range(0, len(frame), 512):
@@ -712,6 +726,7 @@ def reconcile_stage(stage_pin):
     counts = spark.sql(f"""SELECT count(*) n,count(DISTINCT customer_id) unique_ids,
       count_if((:uses_tenure AND (tenure_days IS NULL OR tenure_days < 0)) OR
       (NOT :uses_tenure AND tenure_days IS NOT NULL) OR scoring_run_id <> :run OR scoring_run_id IS NULL OR segment_label IS NULL OR
+      NOT (segment_label <=> CASE cluster WHEN 0 THEN :label0 WHEN 1 THEN :label1 WHEN 2 THEN :label2 END) OR
       churn_probability IS NULL OR isnan(churn_probability) OR churn_probability NOT BETWEEN 0 AND 1 OR
       NOT (churn_predicted <=> CASE WHEN churn_probability >= 0.5 THEN 1 ELSE 0 END) OR
       anomaly_score_raw IS NULL OR isnan(anomaly_score_raw)
@@ -722,6 +737,7 @@ def reconcile_stage(stage_pin):
       OR NOT (feature_cutoff <=> :cutoff) OR NOT (scoring_publication_id <=> :publication)
       OR NOT (scoring_orders_version <=> :orders_version) OR NOT (scoring_customers_version <=> :customers_version)) bad
       FROM {stage_source}""",args={"uses_tenure":uses_tenure,"run":RUN_ID,"modelrun":release["churn_model"]["run_id"],
+      "label0":release["labels"]["0"],"label1":release["labels"]["1"],"label2":release["labels"]["2"],
       "churn_version":release["churn_model"]["version"],"segment_version":release["segmentation_model"]["version"],
       "cutoff":as_of,"publication":publication_id,"orders_version":source_versions["fact_orders"],
       "customers_version":source_versions["dim_customers"]}).first()
@@ -777,12 +793,19 @@ def commit_stage(stage_pin):
 
 expected_rows = publish_scores(stage_scores, reconcile_stage, commit_stage)
 active_pin = table_pin(spark, active_table)
+if active_predecessor is not None and (
+        active_pin["table_id"] != active_predecessor["table_id"]
+        or active_pin["version"] <= active_predecessor["version"]):
+    raise RuntimeError("Score publication did not advance the original active table")
 score_source = f"{active_table} VERSION AS OF {active_pin['version']}"
 active = spark.sql(f"""SELECT count(*) AS n,
  count_if(NOT(scoring_run_id <=> :run)) AS foreign_rows
  FROM {score_source}""", args={"run":RUN_ID}).first()
 if active.n != expected_rows or active.foreign_rows:
     raise RuntimeError("Published score generation differs from the reconciled stage")
+if (table_pin(spark, active_table) != active_pin
+        or published_input() != (curation_version, publication_id)):
+    raise RuntimeError("Scoring or curation generation changed during score readback")
 for name, query in output_queries(active_table).items():
     output_schema = "retail_ml" if name in {"customer_segments","anomaly_scores"} else "retail_monitoring" if name=="anomaly_events" else "retail_gold"
     spark.sql(f"CREATE VIEW IF NOT EXISTS {CAT}.{output_schema}.active_{name} AS {query}")
@@ -955,7 +978,7 @@ profile = spark.sql(f"""SELECT scoring_run_id,model_version,model_run_id,feature
  percentile_approx(recency_days,array(.1,.5,.9)) AS recency_days_p10_p50_p90,
  IF(count(tenure_days)=0,NULL,percentile_approx(tenure_days,array(.1,.5,.9))) AS tenure_days_p10_p50_p90
  FROM {score_source} GROUP BY scoring_run_id,model_version,model_run_id,feature_cutoff""",
- args={"reason":fallback_reason,"release_date":datetime.fromtimestamp(registry.get_run(release["churn_model"]["run_id"]).info.start_time/1000,tz=timezone.utc).date()})
+ args={"reason":fallback_reason,"release_date":release_date})
 # Repeating the write after a lost acknowledgement preserves the first profile.
 profile.createOrReplaceTempView("ml_scoring_profile")
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {ML}.scoring_feature_profiles

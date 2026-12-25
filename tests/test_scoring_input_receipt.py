@@ -51,6 +51,12 @@ def test_nullable_additions_and_projection_use_the_pinned_scoring_inputs():
         ({"anomaly_score_raw": 0.1, "is_anomaly": 0}, 1),
         ({"is_anomaly": None}, 1),
         ({"is_anomaly": 2}, 1),
+        ({"cluster": None}, 1),
+        ({"cluster": 3}, 1),
+        ({"cluster": 1}, 1),
+        ({"segment_label": "unknown"}, 1),
+        ({"cluster": 1, "segment_label": "High frequency"}, 0),
+        ({"cluster": 2, "segment_label": "Medium frequency"}, 0),
     ],
 )
 def test_staged_predictions_require_valid_model_outputs(change, expected):
@@ -63,7 +69,7 @@ def test_staged_predictions_require_valid_model_outputs(change, expected):
         **RECEIPT,
         "tenure_days": None,
         "scoring_run_id": "score",
-        "segment_label": "Group",
+        "segment_label": "Low frequency", "cluster": 0,
         "churn_probability": .75,
         "churn_predicted": 1,
         "anomaly_score_raw": .1,
@@ -72,6 +78,7 @@ def test_staged_predictions_require_valid_model_outputs(change, expected):
     }
     values = ", ".join(f":row_{name} AS {name}" for name in fields)
     args = {**PARAMS, "uses_tenure": False, "run": "score",
+            "label0": "Low frequency", "label1": "High frequency", "label2": "Medium frequency",
             **{"row_" + k: v for k, v in fields.items()}}
     with sqlite3.connect(":memory:") as conn:
         conn.create_function("isnan", 1, lambda value: value is not None and math.isnan(value))

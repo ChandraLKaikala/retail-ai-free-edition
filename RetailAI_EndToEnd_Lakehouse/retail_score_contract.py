@@ -1,6 +1,7 @@
 """Public projections of one canonical Retail score snapshot."""
 
 import json
+import math
 import re
 
 MAX_MODEL_RELEASE_BYTES = 2_000_000
@@ -23,6 +24,20 @@ def decode_model_release(payload):
     if not isinstance(value, dict) or not value:
         raise ValueError("Malformed model release metadata")
     return value
+
+
+def validate_scoring_metadata(payload):
+    """Require every field consumed by segmentation and the post-write monitor."""
+    labels = payload.get("labels")
+    if (not isinstance(labels, dict) or set(labels) != {"0", "1", "2"}
+            or not all(isinstance(label, str) for label in labels.values())
+            or set(labels.values()) != {"Low frequency", "Medium frequency", "High frequency"}):
+        raise ValueError("Invalid release segment labels")
+    for field in ("f1", "pr_auc", "baseline_orders_90d", "baseline_sd_orders_90d"):
+        value = payload.get(field)
+        upper = 1 if field in ("f1", "pr_auc") else 2**63 - 1
+        if type(value) not in (int, float) or not 0 <= value <= upper or not math.isfinite(value):
+            raise ValueError("Invalid release monitoring metrics")
 
 
 def output_queries(scores):
