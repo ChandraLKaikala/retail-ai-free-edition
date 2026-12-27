@@ -77,21 +77,21 @@ def feed(fetch, today):
     for record in items:
         if not isinstance(record, dict):
             raise ValueError("Open Prices returned an invalid observation")
-        duplicate = record.get("duplicate_of")
-        if duplicate is not None:
-            if type(duplicate) is not int or not 0 < duplicate < 2**63 or duplicate == record.get("id"):
-                raise ValueError("Open Prices returned an invalid duplicate reference")
-            continue
-        observation_date = _observation_date(record.get("date"), today)
-        if observation_date < earliest_date:
-            continue
-
         observation_id = record.get("id")
         if type(observation_id) is not int or not 0 < observation_id < 2**63:
             raise ValueError("Open Prices returned an invalid observation ID")
         if observation_id in observation_ids:
             raise ValueError("Open Prices repeated an observation ID within the page")
         observation_ids.add(observation_id)
+
+        duplicate = record.get("duplicate_of")
+        if duplicate is not None:
+            if type(duplicate) is not int or not 0 < duplicate < 2**63 or duplicate == observation_id:
+                raise ValueError("Open Prices returned an invalid duplicate reference")
+            continue
+        observation_date = _observation_date(record.get("date"), today)
+        if observation_date < earliest_date:
+            continue
 
         currency = record.get("currency")
         if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
