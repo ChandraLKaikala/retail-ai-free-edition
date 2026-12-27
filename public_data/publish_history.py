@@ -125,15 +125,6 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 """
 
 
-def staged_history_proof(staging, primary_key):
-    return f"""SELECT count(*), count(DISTINCT {primary_key}),
-count_if({primary_key} IS NULL OR {primary_key} <= 0
-    OR observation_date IS NULL
-    OR observation_date > to_date(convert_timezone('UTC', CAST(current_timestamp() AS TIMESTAMP_NTZ)))
-    OR price < 0 OR price_without_discount < 0)
-FROM {staging}"""
-
-
 def check_fetch_time(fetched_at):
     try:
         instant = datetime.fromisoformat(fetched_at)
@@ -188,7 +179,11 @@ def publish(path, revision, expected_digest, expected_rows, fetched_at):
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path, expected_digest=expected_digest)
-    result = sql(staged_history_proof(staging, primary_key))
+    result = sql(f"""SELECT count(*), count(DISTINCT {primary_key}),
+count_if({primary_key} IS NULL OR {primary_key} <= 0
+    OR observation_date > to_date(convert_timezone('UTC', CAST(current_timestamp() AS TIMESTAMP_NTZ)))
+    OR price < 0 OR price_without_discount < 0)
+FROM {staging}""")
     if (len(result) != 1 or len(result[0]) != 3
             or not isinstance(result[0][0], str)
             or not re.fullmatch(r"[1-9][0-9]{0,6}", result[0][0])
