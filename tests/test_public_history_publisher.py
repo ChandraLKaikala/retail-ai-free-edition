@@ -11,6 +11,17 @@ from unittest.mock import patch
 from public_data import publish_history as publisher
 
 
+class CountTrue:
+    def __init__(self):
+        self.count = 0
+
+    def step(self, value):
+        self.count += value is not None and bool(value)
+
+    def finalize(self):
+        return self.count
+
+
 class HistoryPublicationTest(unittest.TestCase):
     def test_merge_uses_stable_key_and_changes_only(self):
         columns = ("source_key", "price", "reference_date")
@@ -265,6 +276,18 @@ class HistoryPublicationTest(unittest.TestCase):
                 self.assertIn("observation_id <= 0", statement)
                 self.assertIn("observation_date >", statement)
                 self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
+
+    def test_staged_sql_rejects_missing_observation_dates(self):
+        import sqlite3
+
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE staged(observation_id, observation_date, price, price_without_discount)")
+            db.executemany("INSERT INTO staged VALUES (?, ?, ?, ?)", [(1, None, 0, None), (2, "2024-01-01", 10, None)])
+            sql = publisher.staged_history_proof("staged", "observation_id").replace(
+                "to_date(convert_timezone('UTC', CAST(current_timestamp() AS TIMESTAMP_NTZ)))", "CURRENT_DATE"
+            )
+            db.create_aggregate("count_if", 1, CountTrue)
+            self.assertEqual(db.execute(sql).fetchone(), (2, 2, 1))
 
     def test_history_preflight_rejects_noncanonical_or_incomplete_sql_counts(self):
         marker = publisher.MARKER

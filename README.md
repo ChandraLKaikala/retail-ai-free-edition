@@ -59,3 +59,5 @@ remain prerequisites for activating any migration or live reader change.
 Candidate monetary averages use exact cent totals and integral counts so they
 round once at the published cent boundary. The [monetary guide](docs/MONETARY_MIGRATION.md)
 records the corrected average calculation and historical comparison procedure.
+
+The Free Edition compatibility tests scan Python and SQL in the runtime sources, extensions, scripts, synthetic fixtures and public data adapters. Driver collection and cross joins are flagged for review of their input bounds.
