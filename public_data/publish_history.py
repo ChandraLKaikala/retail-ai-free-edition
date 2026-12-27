@@ -7,6 +7,7 @@ import re
 import stat
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -124,7 +125,18 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 """
 
 
-def publish(path, revision, expected_digest, expected_rows):
+def check_fetch_time(fetched_at):
+    try:
+        instant = datetime.fromisoformat(fetched_at)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid public history fetch time") from None
+    now = datetime.now(timezone.utc)
+    if instant.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= instant <= now:
+        raise ValueError("Stale or invalid public history fetch time")
+
+
+def publish(path, revision, expected_digest, expected_rows, fetched_at):
+    check_fetch_time(fetched_at)
     columns, primary_key = sql_contract()
     if type(expected_rows) is not int or not 1 <= expected_rows <= MAX_ROWS:
         raise ValueError("Invalid certified history row count")
@@ -189,6 +201,7 @@ LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
 FROM {staging} WHERE FALSE""")
+    check_fetch_time(fetched_at)
     sql(merge_sql(table, staging, columns, primary_key),
         {"digest": expected_digest, "revision": revision})
     changed = differences(comparable)
@@ -220,13 +233,15 @@ def main(command):
     if command == "fetch":
         if any(item.exists() or item.is_symlink() for item in (path, receipt)):
             raise ValueError("Public history scratch file already exists")
+        fetched_at = datetime.now(timezone.utc).isoformat()
         details = history.build(path)
         rows = details.get("rows")
         upstream_revision = details.get("source_revision")
         if (type(rows) is not int or not 1 <= rows <= MAX_ROWS
                 or not isinstance(upstream_revision, str) or not re.fullmatch(r"[0-9a-f]{40}", upstream_revision)):
             raise ValueError("Invalid public history diagnostics")
-        manifest = {"revision": revision, "digest": file_digest(path), "upstream_revision": upstream_revision, "rows": rows}
+        manifest = {"revision": revision, "digest": file_digest(path), "upstream_revision": upstream_revision,
+                    "rows": rows, "fetched_at": fetched_at}
         refresh.stage_receipt(receipt, json.dumps(manifest).encode("utf-8"))
         print("Validated source batch rows", rows, flush=True)
         print("Upstream dataset revision", upstream_revision, flush=True)
@@ -237,14 +252,14 @@ def main(command):
             raise ValueError("Unverified public history manifest")
         refresh.verify_fetch_digest(raw_manifest, "FETCH_HISTORY_SHA256")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
-        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "upstream_revision", "rows"}
+        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "upstream_revision", "rows", "fetched_at"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])
                 or type(manifest["rows"]) is not int or not 1 <= manifest["rows"] <= MAX_ROWS
                 or not isinstance(manifest["upstream_revision"], str)
                 or not re.fullmatch(r"[0-9a-f]{40}", manifest["upstream_revision"])):
             raise ValueError("Unverified public history manifest")
-        publish(path, revision, manifest["digest"], manifest["rows"])
+        publish(path, revision, manifest["digest"], manifest["rows"], manifest["fetched_at"])
         print("Published history from upstream dataset revision", manifest["upstream_revision"], flush=True)
     else:
         raise ValueError("Expected fetch or publish")

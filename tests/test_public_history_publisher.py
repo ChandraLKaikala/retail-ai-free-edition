@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -32,7 +33,7 @@ class HistoryPublicationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(publisher.refresh, "statement") as sql:
             file = Path(directory) / "batch.parquet"
             with self.assertRaises(ValueError):
-                publisher.publish(file, "invalid", "missing", 1)
+                publisher.publish(file, "invalid", "missing", 1, datetime.now(timezone.utc).isoformat())
             sql.assert_not_called()
 
     def test_existing_keys_are_checked_before_the_merge(self):
@@ -52,10 +53,10 @@ class HistoryPublicationTest(unittest.TestCase):
                     patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
                 ):
                     if can_merge:
-                        publisher.publish(batch, "a" * 40, digest, 1)
+                        publisher.publish(batch, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                     else:
                         with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
-                            publisher.publish(batch, "a" * 40, digest, 1)
+                            publisher.publish(batch, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                 queries = [call.args[0] for call in sql.call_args_list]
                 self.assertIn("LEFT JOIN", queries[6])
                 self.assertTrue(queries[6].startswith("SELECT count(*)"))
@@ -83,10 +84,10 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "invalid", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "run attempt"):
-                    publisher.publish(path, "a" * 40, digest, 1)
+                    publisher.publish(path, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                 with patch.object(publisher.history, "METADATA_COLUMNS", ("missing",), create=True):
                     with self.assertRaisesRegex(ValueError, "metadata contract"):
-                        publisher.publish(path, "a" * 40, digest, 1)
+                        publisher.publish(path, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                 sql.assert_not_called()
 
     def test_external_delta_cannot_be_adopted_using_only_a_marker(self):
@@ -103,13 +104,14 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "Unrecognized public history table"):
-                    publisher.publish(path, "a" * 40, digest, 1)
+                    publisher.publish(path, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                 files.assert_not_called()
 
     def test_manifest_rejects_duplicate_unknown_and_oversized_fields(self):
         revision = "a" * 40
         digest = "b" * 64
-        manifest = {"revision": revision, "digest": digest, "upstream_revision": "e" * 40, "rows": 3}
+        manifest = {"revision": revision, "digest": digest, "upstream_revision": "e" * 40, "rows": 3,
+                    "fetched_at": datetime.now(timezone.utc).isoformat()}
         valid = json.dumps(manifest)
         invalid = (
             valid.replace('"digest"', '"revision": "wrong", "digest"'),
@@ -134,7 +136,50 @@ class HistoryPublicationTest(unittest.TestCase):
             receipt.write_text(valid)
             os.environ["FETCH_HISTORY_SHA256"] = publisher.refresh.digest(valid)
             publisher.main("publish")
-            publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest, 3)
+            publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest, 3, manifest["fetched_at"])
+
+    def test_history_manifest_needs_fresh_utc_fetch_before_publication(self):
+        revision = "a" * 40
+        manifest = {"revision": revision, "digest": "b" * 64, "upstream_revision": "c" * 40, "rows": 1}
+        now = datetime.now(timezone.utc)
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"RUNNER_TEMP": directory, "GITHUB_SHA": revision,
+                                    "GITHUB_REF": "refs/heads/main"}),
+            patch.object(publisher.refresh, "statement") as sql,
+        ):
+            receipt = Path(directory) / "public-history.json"
+            receipt.with_suffix(".parquet").write_bytes(b"PAR1fixturePAR1")
+            manifest["digest"] = publisher.file_digest(receipt.with_suffix(".parquet"))
+            for stamp in (None, True, "bad", now.replace(tzinfo=None).isoformat(),
+                          (now + timedelta(hours=1)).isoformat(), (now - timedelta(minutes=31)).isoformat()):
+                raw = json.dumps(manifest if stamp is None else dict(manifest, fetched_at=stamp))
+                receipt.write_text(raw)
+                os.environ["FETCH_HISTORY_SHA256"] = publisher.refresh.digest(raw)
+                with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "manifest|fetch time"):
+                    publisher.main("publish")
+            sql.assert_not_called()
+
+    def test_fetch_expiring_during_preflight_never_merges(self):
+        marker = publisher.MARKER
+        now = datetime.now(timezone.utc)
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            patch.object(publisher, "files_request"),
+            patch.object(publisher, "datetime", wraps=datetime) as clock,
+            patch.object(publisher.refresh, "statement", side_effect=[
+                [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                [["1", "1", "0"]], [["1", "1"]],
+            ]) as sql,
+        ):
+            batch = Path(directory) / "batch.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            clock.now.side_effect = [now, now + timedelta(minutes=30, microseconds=1)]
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                publisher.publish(batch, "a" * 40, publisher.file_digest(batch), 1, now.isoformat())
+            self.assertEqual(sql.call_count, 7)
+            self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
 
     def test_runner_requires_validated_local_count_and_upstream_revision(self):
         with (
@@ -181,7 +226,7 @@ class HistoryPublicationTest(unittest.TestCase):
                     patch.object(publisher.refresh, "statement", return_value=[]) as sql,
                 ):
                     with self.assertRaisesRegex(ValueError, "run attempt"):
-                        publisher.publish(batch, "a" * 40, digest, 1)
+                        publisher.publish(batch, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                     sql.assert_not_called()
 
     def test_changed_file_cannot_reach_the_upload_request(self):
@@ -215,7 +260,7 @@ class HistoryPublicationTest(unittest.TestCase):
                 ]) as sql,
             ):
                 with self.assertRaisesRegex(ValueError, "invalid history observation"):
-                    publisher.publish(batch, "a" * 40, digest, 1)
+                    publisher.publish(batch, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                 statement = sql.call_args_list[5].args[0]
                 self.assertIn("observation_id <= 0", statement)
                 self.assertIn("observation_date >", statement)
@@ -238,5 +283,5 @@ class HistoryPublicationTest(unittest.TestCase):
                     ]) as sql,
                 ):
                     with self.assertRaisesRegex(ValueError, "invalid history observations"):
-                        publisher.publish(batch, "a" * 40, digest, 1)
+                        publisher.publish(batch, "a" * 40, digest, 1, datetime.now(timezone.utc).isoformat())
                     self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))

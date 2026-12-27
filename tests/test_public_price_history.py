@@ -140,6 +140,17 @@ class OpenPricesProjectionTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), b"prior artifact")
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
+    def test_invalid_keys_cannot_be_hidden_by_duplicate_filter(self):
+        self.path.write_bytes(b"verified")
+        for key, marker in ((None, 1), (0, 1), (-1, 1), (3, 1), (2, 2), (2, -1), (2, 0)):
+            self.connection.execute("UPDATE fixture SET id = ?, duplicate_of = ? WHERE duplicate_of IS NOT NULL",
+                                    [key, marker])
+            with self.subTest(key=key, marker=marker), patch.object(
+                    history, "_download_export", side_effect=self._fixture_download):
+                with self.assertRaisesRegex(ValueError, "invalid observation identifiers"):
+                    history.build(self.path)
+                self.assertEqual(self.path.read_bytes(), b"verified")
+
     def test_historical_negative_reference_price_keeps_verified_artifact(self):
         self.connection.execute("UPDATE fixture SET price_without_discount = -0.01 WHERE id = 1")
         self.path.write_bytes(b"verified")

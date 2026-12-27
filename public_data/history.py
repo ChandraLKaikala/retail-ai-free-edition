@@ -166,13 +166,18 @@ def _project(raw_path, output_path):
             raise ValueError("Open Prices export has incompatible observation column types")
         raw.create_view("raw_prices")
         connection.execute(f"CREATE TEMP TABLE observations AS {_PROJECT_SQL}")
-        source_rows, duplicate_rows, invalid_amounts = connection.execute("""
-            SELECT count(*), count(duplicate_of), count(*) FILTER (
-                WHERE duplicate_of IS NULL AND (price < 0 OR price_without_discount < 0
-                    OR price <> CAST(price AS DECIMAL(18,8))
-                    OR price_without_discount <> CAST(price_without_discount AS DECIMAL(18,8)))
-            ) FROM raw_prices
+        source_rows, duplicate_rows, unique_ids, invalid_ids, invalid_amounts = connection.execute("""
+            SELECT count(*), count(duplicate_of), count(DISTINCT id),
+                count(*) FILTER (WHERE id <= 0 OR duplicate_of <= 0 OR duplicate_of = id),
+                count(*) FILTER (
+                    WHERE duplicate_of IS NULL AND (price < 0 OR price_without_discount < 0
+                        OR price <> CAST(price AS DECIMAL(18,8))
+                        OR price_without_discount <> CAST(price_without_discount AS DECIMAL(18,8)))
+                ) FROM raw_prices
         """).fetchall()[0]
+        # Marked duplicates have their own source identity even though they are excluded.
+        if unique_ids != source_rows or invalid_ids:
+            raise ValueError("Open Prices export has invalid observation identifiers or duplicate references")
         metrics = connection.execute("""
             SELECT count(*), count(DISTINCT observation_id),
                    count(*) FILTER (WHERE observation_id <= 0),

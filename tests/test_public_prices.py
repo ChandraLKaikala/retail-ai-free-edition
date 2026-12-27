@@ -53,6 +53,15 @@ class PublicPricesTests(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, "duplicate reference"):
                 source.feed(lambda url: page([product(duplicate_of=marker), product(id=2)]), TODAY)
 
+    def test_filtered_prices_still_require_unique_valid_ids(self):
+        for exclusion in ({"date": "2025-01-01"}, {"duplicate_of": 7}):
+            for identity in (1, None, False, -1, 0, 2**63, "1"):
+                records = [product(), product(id=identity, **exclusion)]
+                for rows in (records, records[::-1]):
+                    with self.subTest(exclusion=exclusion, identity=identity), self.assertRaisesRegex(
+                            ValueError, "observation ID"):
+                        source.feed(lambda url: page(rows), TODAY)
+
     def test_projects_only_allowed_fields_and_preserves_currency_and_unit(self):
         calls = []
 
