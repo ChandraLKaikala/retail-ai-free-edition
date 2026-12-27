@@ -33,6 +33,15 @@ class RenderingTests(unittest.TestCase):
                         lines = text["lines"]
                         self.assertEqual(lines, "".join(lines).splitlines(keepends=True), path.name)
 
+    def test_price_snapshot_time_is_distinct_from_poll_time(self):
+        path = Path(__file__).resolve().parents[1] / "public_data/market_prices.lvdash.json"
+        widgets = {item["widget"]["name"]: item["widget"] for item in json.loads(
+            path.read_text())["pages"][0]["layout"]}
+        columns = widgets["freshness"]["spec"]["encodings"]["columns"]
+        labels = {column["fieldName"]: column["displayName"] for column in columns}
+        self.assertEqual(labels["fetched_at"], "Snapshot first seen")
+        self.assertIn("unchanged", "".join(widgets["scope"]["multilineTextboxSpec"]["lines"]))
+
     def test_all_tables_bind_the_requested_fields(self):
         for filename, names in TABLES.items():
             doc = json.loads((Path(__file__).resolve().parents[1] / filename).read_text())

@@ -63,13 +63,24 @@ def feed(fetch, today):
     if not isinstance(items, list) or not 1 <= len(items) <= PAGE_SIZE:
         raise ValueError("Open Prices returned an invalid observation page")
 
+    # Validate the source page before exclusions can conceal a truncated response.
+    total = page.get("total")
+    if (any(type(page.get(key)) is not int for key in ("page", "pages", "size", "total"))
+            or page["page"] != 1 or page["size"] != PAGE_SIZE or total <= 0
+            or page["pages"] != (total + PAGE_SIZE - 1) // PAGE_SIZE
+            or len(items) != min(total, PAGE_SIZE)):
+        raise ValueError("Open Prices returned inconsistent pagination")
+
     earliest_date = today - timedelta(days=WINDOW_DAYS - 1)
     observations = []
     observation_ids = set()
     for record in items:
         if not isinstance(record, dict):
             raise ValueError("Open Prices returned an invalid observation")
-        if record.get("duplicate_of") is not None:
+        duplicate = record.get("duplicate_of")
+        if duplicate is not None:
+            if type(duplicate) is not int or not 0 < duplicate < 2**63 or duplicate == record.get("id"):
+                raise ValueError("Open Prices returned an invalid duplicate reference")
             continue
         observation_date = _observation_date(record.get("date"), today)
         if observation_date < earliest_date:
