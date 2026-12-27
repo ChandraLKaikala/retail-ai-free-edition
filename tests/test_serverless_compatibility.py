@@ -7,7 +7,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_DIRS = ['RetailAI_EndToEnd_Lakehouse']
+SOURCE_DIRS = ['RetailAI_EndToEnd_Lakehouse', 'extensions', 'scripts', 'synthetic', 'public_data']
 SPARK_ATTRIBUTES = {
     "rdd", "RDD", "SparkContext", "sparkContext", "_jvm", "_jdf", "_jsparkSession", "_jsc", "_gateway",
 }
@@ -119,7 +119,7 @@ def notebook_findings(source):
         attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
         if (isinstance(node.func, ast.Name) and node.func.id == "getattr"
                 and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
-                and isinstance(node.args[1].value, str) and node.args[1].value in SPARK_ATTRIBUTES):
+                and isinstance(node.args[1].value, str) and isinstance(node.args[1].value, str) and node.args[1].value in SPARK_ATTRIBUTES):
             violations.append((node.lineno, "unsupported dynamic Spark access"))
         if attr == "sql" and node.args:
             expression = node.args[0]
@@ -182,9 +182,36 @@ def notebook_findings(source):
     return sorted(set(violations)), sorted(set(review))
 
 
+def source_paths(root, suffix, folders=SOURCE_DIRS):
+    return sorted({path for folder in folders for path in (root / folder).rglob(f"*{suffix}")})
+
+
 class ServerlessCompatibilityTests(unittest.TestCase):
+    def test_runtime_scan_covers_additional_roots(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for folder in ("extensions", "scripts", "synthetic", "public_data"):
+                directory = root / folder
+                directory.mkdir()
+                (directory / "bad.py").write_text("getattr(df, 'rdd')", encoding="utf-8")
+                (directory / "bad.sql").write_text("CACHE TABLE values_table", encoding="utf-8")
+            python_files = source_paths(root, ".py")
+            sql_files = source_paths(root, ".sql", (*SOURCE_DIRS, "sql"))
+            self.assertEqual(len(python_files), 4)
+            self.assertEqual(len(sql_files), 4)
+            for path in python_files:
+                self.assertTrue(notebook_findings(path.read_text(encoding="utf-8"))[0])
+            for path in sql_files:
+                self.assertTrue(sql_findings(path.read_text(encoding="utf-8"), 1))
+
+    def test_dynamic_spark_validation_checks_string_attributes(self):
+        violations, _ = notebook_findings("getattr(df, 1)\ngetattr(df, 'rdd')")
+        self.assertEqual(violations, [(2, "unsupported dynamic Spark access")])
+
     def test_tracked_runtime_notebooks_and_sql(self):
-        files = sorted({path for folder in SOURCE_DIRS for path in (ROOT / folder).rglob("*.py")})
+        files = source_paths(ROOT, ".py")
         self.assertTrue(files, "No notebook sources found")
         failures, review_counts = [], {}
         for path in files:
@@ -201,7 +228,7 @@ class ServerlessCompatibilityTests(unittest.TestCase):
                 if operation == "SQL CROSS JOIN":
                     print(f"Review {path.relative_to(ROOT)}:{line}: {operation}")
                 review_counts[operation] = review_counts.get(operation, 0) + 1
-        for path in sorted((ROOT / "sql").rglob("*.sql")):
+        for path in source_paths(ROOT, ".sql", (*SOURCE_DIRS, "sql")):
             lines = path.read_text(encoding="utf-8").splitlines()
             sql = "\n".join("" if line.lstrip().startswith("--") else line for line in lines)
             failures.extend(f"{path.relative_to(ROOT)}:{n}: {rule}" for n, rule in sql_findings(sql, 1))
