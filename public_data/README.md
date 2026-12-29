@@ -53,3 +53,5 @@ Keep each text widget line in its own JSON array entry, including blank lines. D
 Preserve the exported page key order as well. Databricks writes layout before pageType and layoutVersion. Git compares the serialized bytes even when two definitions parse to identical JSON.
 
 For a single inline SQL result, any byte counts supplied by the manifest, its chunk description and the result must agree and be nonnegative signed 64-bit integers. Missing counts are allowed. An absent, null or empty external link list is compatible with inline data. Nonempty links, malformed lists and continuation markers still block publication. These cases were tested with synthetic responses.
+
+Open `market_prices` for both the **Current** and **History** tabs. The standalone `price_history` dashboard retains its existing links. Both history views use the same archive queries.
