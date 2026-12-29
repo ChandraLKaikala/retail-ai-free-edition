@@ -92,12 +92,20 @@ class PublicWindowTests(unittest.TestCase):
         paths = [path for path in Path(runner.__file__).parent.glob("*.lvdash.json")
                  if not path.name.endswith("_history.lvdash.json")]
         self.assertEqual(len(paths), 1)
-        datasets = json.loads(paths[0].read_text())["datasets"]
-        self.assertGreater(len(datasets), 1)
-        for ds in datasets:
-            query = "".join(ds["queryLines"]).replace("`", "")
-            self.assertIn(runner.SCHEMA + ".gold", query)
-            self.assertTrue(query.startswith("SELECT "))
+        dashboard = json.loads(paths[0].read_text())
+        datasets = {item["name"]: item for item in dashboard["datasets"]}
+        referenced = set()
+        for page in dashboard["pages"]:
+            source = {"Current": runner.SCHEMA + ".gold",
+                      "History": runner.SCHEMA + "_history.observations"}[page["displayName"]]
+            for entry in page["layout"]:
+                for widget_query in entry["widget"].get("queries", []):
+                    name = widget_query["query"]["datasetName"]
+                    referenced.add(name)
+                    query = "".join(datasets[name]["queryLines"]).replace("`", "")
+                    self.assertIn(source, query)
+                    self.assertTrue(query.startswith(("SELECT ", "WITH ")))
+        self.assertEqual(referenced, set(datasets))
 
     def test_fetch_keeps_full_decimal_precision_for_validation(self):
         from decimal import Decimal
