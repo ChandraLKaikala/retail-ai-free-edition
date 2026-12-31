@@ -29,8 +29,8 @@ from databricks_release_check import (
 class DeploymentPlanTests(unittest.TestCase):
     def setUp(self):
         self.plan = {
-            "plan_version": 2,
-            "cli_version": "1.30.0",
+            "plan_version": 3,
+            "cli_version": "1.32.0",
             "plan": {
                 f"resources.{resource}": {
                     "action": "skip",
@@ -170,13 +170,50 @@ class DeploymentPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "changes the protected resource binding"):
             check_plan(self.plan)
 
-    def test_plan_version_must_be_an_integer(self):
-        with self.assertRaisesRegex(SystemExit, "plan format"):
-            check_plan({**self.plan, "plan_version": 2.0})
+    def test_plan_format_and_cli_are_pinned_independently(self):
+        for version in (2, 3.0, "3", True, None, 4):
+            with self.subTest(plan_version=version), self.assertRaisesRegex(SystemExit, "plan format"):
+                check_plan({**self.plan, "plan_version": version})
+        for version in ("1.30.0", "1.31.0", "1.32.1", None):
+            with self.subTest(cli_version=version), self.assertRaisesRegex(SystemExit, "CLI version"):
+                check_plan({**self.plan, "cli_version": version})
+
+    def test_identity_change_flags_must_be_absent_or_literal_false(self):
+        for resource, actions in ((self.protected, ("skip", "update")),
+                                  ("resources.jobs.other", ("skip", "update", "create"))):
+            for action in actions:
+                plan = copy.deepcopy(self.plan)
+                entry = plan["plan"].setdefault(resource, {})
+                entry["action"] = action
+                change = {"action": "update", "old": {"changes_id": True}, "new": {}}
+                entry["changes"] = {"settings": change}
+                check_plan(plan)
+                for level, target in (("entry", entry), ("field", change)):
+                    target["changes_id"] = False
+                    check_plan(plan)
+                    for invalid in (True, 0, 1, None, "false", [], {}):
+                        target["changes_id"] = invalid
+                        with self.subTest(resource=resource, action=action, level=level, value=invalid):
+                            with self.assertRaisesRegex(SystemExit, "changes_id"):
+                                check_plan(plan)
+                    target["changes_id"] = False
+
+    def test_invalid_change_metadata_is_rejected(self):
+        for invalid in (None, [], "bad", False, 0):
+            for changes in (invalid, {"name": invalid}):
+                self.plan["plan"][self.protected]["changes"] = changes
+                with self.subTest(changes=changes), self.assertRaisesRegex(SystemExit, "change"):
+                    check_plan(self.plan)
+        for invalid in ({}, {"action": "update_id"}, {"action": "unknown"},
+                        {"action": None}, {"action": False}, {"action": 0}, {"action": []}):
+            self.plan["plan"][self.protected]["changes"] = {"name": invalid}
+            with self.subTest(descriptor=invalid), self.assertRaisesRegex(SystemExit, "change descriptor"):
+                check_plan(self.plan)
+        for action in ("skip", "update", "create", "recreate", "delete"):
+            self.plan["plan"][self.protected]["changes"] = {"name": {"action": action}}
+            check_plan(self.plan)
 
     def test_invalid_plan_is_rejected(self):
-        with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
-            check_plan({**self.plan, "cli_version": "1.31.0"})
         with self.assertRaisesRegex(SystemExit, "empty or invalid"):
             check_plan({**self.plan, "plan": {}})
 

@@ -112,7 +112,7 @@ class DatabricksCliInstallerTests(unittest.TestCase):
             wrappers = {
                 "curl": '''#!/usr/bin/env python3
 import os, sys
-url = "https://github.com/databricks/cli/releases/download/v1.30.0/databricks_cli_1.30.0_linux_amd64.zip"
+url = "https://github.com/databricks/cli/releases/download/v1.32.0/databricks_cli_1.32.0_linux_amd64.zip"
 args = sys.argv[1:]
 args[args.index(url)] = os.environ["FIXTURE_URL"]
 curl = os.environ["REAL_CURL"]
@@ -124,7 +124,7 @@ from pathlib import Path
 import os, sys
 assert sys.argv[1:] == ["--check", "--status"]
 digest, path = sys.stdin.read().strip().split("  ", 1)
-assert digest == "ce4f36656f5089b264516db962f43c8eac2430a0fa921e0deb10dbd9a46181ce"
+assert digest == "78834faf550f393cc3d9e27962e0f45cf562c5b28a173f9ce446e981bd8ee466"
 sys.exit(sha256(Path(path).read_bytes()).hexdigest() != os.environ["FIXTURE_DIGEST"])
 ''',
             }

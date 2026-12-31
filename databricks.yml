@@ -1,6 +1,7 @@
 bundle:
   name: retail_ai_free_edition
   engine: direct
+  databricks_cli_version: '>= 1.32.0'
 
 # Databricks Asset Bundle (DAB) for the RetailAI End-to-End Lakehouse.
 #
