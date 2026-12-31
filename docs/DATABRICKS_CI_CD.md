@@ -19,9 +19,17 @@ CI retries the pinned Gitleaks download up to twice for transient HTTP failures,
 timeouts or refused connections. A failed download or checksum mismatch blocks
 validation. Both Git history and the current checkout must pass the scan.
 
+## Saved plan compatibility
+
+The bundle requires CLI 1.32.0 or newer, including local validation. Use
+exactly CLI 1.32.0 for the guarded preview and deployment. Regenerate any older saved
+plan: the release check accepts only plan format 3 from this exact CLI.
+An update can now change a resource ID. The guard stops for review unless
+`changes_id` is absent or exactly `false` on every resource and field change.
+
 ## One-time setup
 
-1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
+1. Use Databricks CLI 1.32.0. Authenticate to the Free Edition workspace as the
    user who owns the current deployment. The bundle state and workspace paths
    are scoped to that identity. Use the same identity in GitHub Actions.
 2. Check the existing resource ownership and run the adoption checks below.

@@ -10,7 +10,7 @@
 
 # MAGIC %md
 # MAGIC ## Review the existing deployment first
-# MAGIC Use Databricks CLI 1.30.0 and the deployment owner identity. Read `docs/DATABRICKS_CI_CD.md` before changing resources. The adopted `free` deployment expects job `811838708955398` and pipeline `1db25312-b953-48a5-8a4f-93911b371c9d`. These are repository expectations; confirm them with current read-only workspace evidence.
+# MAGIC The bundle requires Databricks CLI 1.32.0 or newer; use exactly 1.32.0 for guarded plan and deployment, and use the deployment owner identity. Read `docs/DATABRICKS_CI_CD.md` before changing resources. The adopted `free` deployment expects job `811838708955398` and pipeline `1db25312-b953-48a5-8a4f-93911b371c9d`. These are repository expectations; confirm them with current read-only workspace evidence.
 # MAGIC From the repository root, validate and inspect the existing bindings before planning a change:
 # MAGIC 
 # MAGIC ```bash

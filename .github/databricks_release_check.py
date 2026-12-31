@@ -134,7 +134,7 @@ def check_compatibility(config):
 
 def check_plan(plan):
     entries = plan.get("plan")
-    if type(plan.get("plan_version")) is not int or plan["plan_version"] != 2 or plan.get("cli_version") != "1.30.0":
+    if type(plan.get("plan_version")) is not int or plan["plan_version"] != 3 or plan.get("cli_version") != "1.32.0":
         sys.exit("Unexpected Databricks deployment plan format or CLI version.")
     if not isinstance(entries, dict) or not entries:
         sys.exit("Databricks returned an empty or invalid deployment plan.")
@@ -142,6 +142,20 @@ def check_plan(plan):
     for resource, entry in entries.items():
         if not isinstance(entry, dict):
             sys.exit(f"Invalid Databricks deployment plan entry: {resource}")
+        # Plan v3 replaces update_id with flags on resources and field changes.
+        # Only an absent flag or JSON false is safe (0 compares equal to False).
+        if entry.get("changes_id", False) is not False:
+            sys.exit(f"Review required for deployment changes_id on {resource}.")
+        changes = entry.get("changes", {})
+        if not isinstance(changes, dict):
+            sys.exit(f"Invalid deployment changes on {resource}.")
+        for change in changes.values():
+            if not isinstance(change, dict) or change.get("action") not in (
+                "skip", "update", "create", "recreate", "delete"
+            ):
+                sys.exit(f"Invalid deployment change descriptor on {resource}.")
+            if change.get("changes_id", False) is not False:
+                sys.exit(f"Review required for field changes_id on {resource}.")
         for state_name in ("remote_state", "new_state"):
             state = entry.get(state_name)
             if state is not None and not isinstance(state, dict):
